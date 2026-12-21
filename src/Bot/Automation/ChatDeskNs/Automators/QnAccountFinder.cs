@@ -2,6 +2,7 @@
 using Bot.Common;
 using BotLib;
 using BotLib.Extensions;
+using Bot.ShopScope;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -32,6 +33,7 @@ namespace Bot.Automation.ChatDeskNs.Automators
             public int Hwnd { get; set; }
             public string Title { get; set; }
             public string Seller { get; set; }
+            public string ShopKey { get; set; }
             public int Score { get; set; }
         }
 
@@ -158,6 +160,85 @@ namespace Bot.Automation.ChatDeskNs.Automators
             return (nativeWindowTitle ?? string.Empty).Trim();
         }
 
+        // Resolve a native reception HWND to exactly one canonical ShopKey.
+        // Prefer the stable TargetId in this HWND's own caption; nicknames are display
+        // data and may be shared by distinct authenticated shops.
+        public static string ResolveShopKeyForWindow(int pid, int hwnd, string nativeWindowTitle)
+        {
+            if (IsSystemNotificationTitle(nativeWindowTitle) || IsNonReceptionWorkbenchTitle(nativeWindowTitle))
+                return string.Empty;
+
+            var qns = GetRuntimeQns();
+            if (qns.Count == 0) return string.Empty;
+
+            var targetMatches = qns
+                .Where(qn => qn.Seller != null && ContainsIdentity(nativeWindowTitle, qn.Seller.TargetId))
+                .Select(ResolveShopKeyForQn).Where(x => x.Length > 0)
+                .Distinct(StringComparer.Ordinal).ToList();
+            if (targetMatches.Count == 1) return targetMatches[0];
+            if (targetMatches.Count > 1)
+            {
+                Log.ErrorWithMaxCount("千牛窗口身份诊断: status=ambiguous_target_id_shopkey, candidateShopCount="
+                    + targetMatches.Count + ", hwnd=" + hwnd, 10);
+                return string.Empty;
+            }
+
+            var displayMatches = qns
+                .Where(qn => qn.Seller != null && ContainsIdentity(nativeWindowTitle, qn.Seller.Display))
+                .Select(ResolveShopKeyForQn).Where(x => x.Length > 0)
+                .Distinct(StringComparer.Ordinal).ToList();
+            if (displayMatches.Count == 1) return displayMatches[0];
+            if (displayMatches.Count > 1)
+            {
+                Log.ErrorWithMaxCount("千牛窗口身份诊断: status=ambiguous_display_shopkey, candidateShopCount="
+                    + displayMatches.Count + ", hwnd=" + hwnd, 10);
+                return string.Empty;
+            }
+
+            var nickMatches = qns
+                .Where(qn => qn.Seller != null && ContainsIdentity(nativeWindowTitle, qn.Seller.Nick))
+                .Select(ResolveShopKeyForQn).Where(x => x.Length > 0)
+                .Distinct(StringComparer.Ordinal).ToList();
+            if (nickMatches.Count == 1) return nickMatches[0];
+            if (nickMatches.Count > 1)
+            {
+                Log.ErrorWithMaxCount("千牛窗口身份诊断: status=ambiguous_nickname_shopkey, candidateShopCount="
+                    + nickMatches.Count + ", hwnd=" + hwnd, 10);
+                return string.Empty;
+            }
+
+            var processMatches = qns
+                .Where(qn => HasSellerWindowEvidence(pid, qn))
+                .Select(ResolveShopKeyForQn).Where(x => x.Length > 0)
+                .Distinct(StringComparer.Ordinal).ToList();
+            if (processMatches.Count == 1) return processMatches[0];
+            if (processMatches.Count > 1)
+            {
+                Log.ErrorWithMaxCount("千牛窗口身份诊断: status=ambiguous_process_shopkey, candidateShopCount="
+                    + processMatches.Count + ", pid=" + pid + ", hwnd=" + hwnd, 10);
+                return string.Empty;
+            }
+
+            var allShopKeys = qns.Select(ResolveShopKeyForQn)
+                .Where(x => x.Length > 0).Distinct(StringComparer.Ordinal).ToList();
+            return allShopKeys.Count == 1 && GetReceptionCandidateCount() == 1
+                ? allShopKeys[0]
+                : string.Empty;
+        }
+
+        private static string ResolveShopKeyForQn(QN qn)
+        {
+            try
+            {
+                var context = ShopContextLocator.ResolveRuntimeBySeller(qn);
+                return context == null ? string.Empty : (context.ShopKey ?? string.Empty).Trim();
+            }
+            catch
+            {
+                return string.Empty;
+            }
+        }
+
         private static IList<QN> GetRuntimeQns()
         {
             try
@@ -166,8 +247,6 @@ namespace Bot.Automation.ChatDeskNs.Automators
                     .Where(qn => qn != null
                         && qn.Seller != null
                         && !string.IsNullOrWhiteSpace(qn.Seller.Nick))
-                    .GroupBy(qn => qn.Seller.Nick.Trim(), StringComparer.Ordinal)
-                    .Select(group => group.First())
                     .ToList();
             }
             catch
@@ -179,8 +258,6 @@ namespace Bot.Automation.ChatDeskNs.Automators
                         .Where(qn => qn != null
                             && qn.Seller != null
                             && !string.IsNullOrWhiteSpace(qn.Seller.Nick))
-                        .GroupBy(qn => qn.Seller.Nick.Trim(), StringComparer.Ordinal)
-                        .Select(group => group.First())
                         .ToList();
                 }
                 catch
@@ -300,12 +377,14 @@ namespace Bot.Automation.ChatDeskNs.Automators
 
                             var seller = ResolveSellerNameForWindow(pid, qnHwnd, nativeTitle);
                             if (string.IsNullOrWhiteSpace(seller)) return;
+                            var shopKey = ResolveShopKeyForWindow(pid, qnHwnd, nativeTitle);
                             candidates.Add(new ReceptionCandidate
                             {
                                 Pid = pid,
                                 Hwnd = qnHwnd,
                                 Title = nativeTitle,
                                 Seller = seller.Trim(),
+                                ShopKey = (shopKey ?? string.Empty).Trim(),
                                 Score = GetReceptionEvidenceScore(nativeTitle, qns)
                             });
                         },
@@ -318,13 +397,17 @@ namespace Bot.Automation.ChatDeskNs.Automators
             }
 
             return candidates
-                .GroupBy(candidate => candidate.Seller, StringComparer.Ordinal)
+                .GroupBy(candidate => candidate.ShopKey.Length > 0
+                    ? "shop:" + candidate.ShopKey
+                    : "unresolved:" + candidate.Pid + ":" + candidate.Hwnd,
+                    StringComparer.Ordinal)
                 .Select(group => group
                     .OrderByDescending(candidate => candidate.Score)
                     .ThenBy(candidate => candidate.Pid)
                     .ThenBy(candidate => candidate.Hwnd)
                     .First())
-                .Select(candidate => new QnChatWnd(candidate.Seller, candidate.Hwnd, candidate.Pid))
+                .Select(candidate => new QnChatWnd(
+                    candidate.Seller, candidate.Hwnd, candidate.Pid, candidate.ShopKey))
                 .OrderBy(x => x.Pid)
                 .ThenBy(x => x.Hwnd)
                 .ToList();

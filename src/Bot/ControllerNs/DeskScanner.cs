@@ -60,8 +60,11 @@ namespace Bot.ControllerNs
                     // still ambiguous the shell remains attached but business routing stays closed.
                     if (desk != null && !QnAccountFinder.IsGenericReceptionTitle(chatWnd.Name))
                     {
-                        var bound = DeskSellerBindingRegistry.BindResolvedSeller(
-                            desk, chatWnd.Name, "native-window-identity");
+                        var bound = chatWnd.ShopKey.Length > 0
+                            ? DeskSellerBindingRegistry.BindResolvedSeller(
+                                desk, chatWnd.Name, "native-window-shopkey-identity", chatWnd.ShopKey)
+                            : DeskSellerBindingRegistry.BindResolvedSeller(
+                                desk, chatWnd.Name, "native-window-identity");
                         if (bound != null) desk = bound;
                     }
 

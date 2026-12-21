@@ -2,6 +2,7 @@ using Bot.Automation.ChatDeskNs;
 using Bot.Automation.ChatDeskNs.Automators;
 using Bot.ChromeNs;
 using Bot.Options;
+using Bot.ShopScope;
 using System.Windows;
 
 namespace Bot.AssistWindow.Widget
@@ -14,26 +15,44 @@ namespace Bot.AssistWindow.Widget
             if (desk == null || desk.Hwnd == null) return;
 
             var seller = DeskSellerBindingRegistry.GetSeller(desk);
-            if (string.IsNullOrWhiteSpace(seller))
+            var shopKey = DeskSellerBindingRegistry.GetShopKey(desk);
+            if (string.IsNullOrWhiteSpace(shopKey))
             {
-                seller = QnAccountFinder.ResolveSellerNameForWindow(
-                    desk.ProcessId,
-                    desk.Hwnd.Handle,
-                    desk.WndTitle);
-                if (!QnAccountFinder.IsGenericReceptionTitle(seller))
+                shopKey = QnAccountFinder.ResolveShopKeyForWindow(
+                    desk.ProcessId, desk.Hwnd.Handle, desk.WndTitle);
+                if (!string.IsNullOrWhiteSpace(shopKey))
                 {
-                    var bound = DeskSellerBindingRegistry.BindResolvedSeller(
-                        desk, seller, "settings-window-identity");
-                    if (bound == null) seller = string.Empty;
+                    try
+                    {
+                        var context = ShopContextLocator.ResolveRuntimeByShopKey(shopKey);
+                        seller = (context.SellerNick ?? string.Empty).Trim();
+                        if (DeskSellerBindingRegistry.BindResolvedSeller(
+                            desk, seller, "settings-window-shopkey-identity", shopKey) == null)
+                        {
+                            seller = string.Empty;
+                            shopKey = string.Empty;
+                        }
+                    }
+                    catch
+                    {
+                        seller = string.Empty;
+                        shopKey = string.Empty;
+                    }
                 }
             }
+            else if (string.IsNullOrWhiteSpace(seller))
+            {
+                try { seller = (ShopContextLocator.ResolveRuntimeByShopKey(shopKey).SellerNick ?? string.Empty).Trim(); }
+                catch { seller = string.Empty; }
+            }
 
-            if (string.IsNullOrWhiteSpace(seller) || QnAccountFinder.IsGenericReceptionTitle(seller))
+            if (string.IsNullOrWhiteSpace(seller) || string.IsNullOrWhiteSpace(shopKey)
+                || QnAccountFinder.IsGenericReceptionTitle(seller))
             {
                 MessageBox.Show(
-                    "当前千牛接待窗口已经检测到，但还没有确认当前可见的客服账号。\n\n"
-                    + "请回到这个千牛窗口，切换到目标客服标签并点击一次任意买家会话；Bot 会根据千牛的客服/买家会话切换事件确认当前活动 seller。\n"
-                    + "同一个千牛接待窗口可以承载多个客服账号；Bot 只允许当前活动客服使用当前可见输入框，避免跨客服串号。",
+                    "当前千牛接待窗口已经检测到，但尚未能唯一确认对应的店铺身份。\n\n"
+                    + "请确保该窗口标题或当前活动会话能够提供对应的店铺身份信息。若多个店铺使用相同昵称，系统必须依靠稳定 TargetId/ShopKey 区分，不能仅凭昵称猜测。\n"
+                    + "在身份确认前，Bot 不会打开可能属于其他店铺的设置，也不会放宽跨店安全校验。",
                     "正在识别当前客服身份",
                     MessageBoxButton.OK,
                     MessageBoxImage.Information);
@@ -44,19 +63,40 @@ namespace Bot.AssistWindow.Widget
             // Desk. Make that seller the authoritative settings scope before WndOption opens, so a
             // stale ActiveShopSessionRegistry value from another customer-service tab can never
             // replace the seller selected by the visible native composer.
-            var qn = QN.FindExistingBySellerNick(seller);
-            if (qn != null && qn.Seller != null)
-            {
-                ActiveShopSessionRegistry.ActivateFromFocusedWebView(
+            var qn = ShopContextLocator.FindConnectedQnByShopKey(shopKey);
+            if (qn == null || qn.Seller == null
+                || !ActiveShopSessionRegistry.ActivateFromFocusedWebView(
                     qn,
                     qn.CDP == null ? string.Empty : qn.CDP.SessionId,
                     qn.Seller.TargetId,
                     string.Empty,
-                    "settings-visible-desk");
-                ActiveShopSessionRegistry.ReassertCurrent("settings-visible-desk");
+                    "settings-visible-desk"))
+            {
+                MessageBox.Show(
+                    "已经识别到店铺身份，但对应的权威千牛会话尚未就绪。请等待店铺连接恢复后重试。",
+                    "店铺会话尚未就绪",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Information);
+                return;
             }
-
-            WndOption.MyShow(seller, Wnd);
+            ActiveShopSessionRegistry.ReassertCurrent("settings-visible-desk");
+            // 只允许当前活动客服使用当前可见输入框；将已验证的 ShopContext
+            // 直接传给设置窗口，避免再次通过可能重复的 seller nickname 解析身份。
+            ShopContext shopContext;
+            try
+            {
+                shopContext = ShopContextLocator.ResolveRuntimeByShopKey(shopKey);
+            }
+            catch
+            {
+                MessageBox.Show(
+                    "已确认店铺会话，但无法恢复对应的店铺配置身份。为避免打开错误店铺的设置，本次操作已停止。",
+                    "店铺配置身份无法恢复",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Warning);
+                return;
+            }
+            WndOption.MyShow(shopContext, Wnd);
         }
     }
 }
