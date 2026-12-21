@@ -37,7 +37,8 @@ def test_conversation_change_recovers_active_seller_from_authoritative_or_duplic
 def test_settings_click_promotes_visible_desk_seller_before_opening_window():
     source = text(SETTINGS)
     assert "var seller = DeskSellerBindingRegistry.GetSeller(desk)" in source
-    assert "QN.FindExistingBySellerNick(seller)" in source
+    assert "ShopContextLocator.FindConnectedQnByShopKey(shopKey)" in source
+    assert "QnAccountFinder.ResolveShopKeyForWindow(" in source
     assert "ActiveShopSessionRegistry.ActivateFromFocusedWebView(" in source
     assert '"settings-visible-desk"' in source
     assert 'ReassertCurrent("settings-visible-desk")' in source
