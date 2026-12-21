@@ -779,3 +779,12 @@ def test_incremental_upload_omits_known_cloud_blob_and_can_request_missing_blob(
     assert "pending.CloudRevision > 0" in service
     assert 'response["needs_blob"]' in service
     assert "CloudRevision=0,SyncDirty=1" in service
+
+
+def test_cloud_acknowledged_image_hash_is_persisted_for_upload_deduplication():
+    service = read("src/Bot/ChromeNs/VisualImageKnowledgeService.cs")
+    assert "CloudImageSha256" in service
+    assert "add column CloudImageSha256" in service
+    assert "pending.CloudImageSha256, digest" in service
+    assert "CloudImageSha256=?" in service
+    assert "CloudImageSha256=''" in service
