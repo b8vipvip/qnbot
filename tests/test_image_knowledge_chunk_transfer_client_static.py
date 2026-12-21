@@ -68,6 +68,9 @@ def test_windows_client_uses_resumable_range_download_for_cloud_blobs():
     assert "X-Image-SHA256" in sync
     assert "ComputeImageChunkSha256(File.ReadAllBytes(tempPath))" in sync
     assert "GetRangeDownloadTempPath" in visual
+    assert "CleanupStaleRangeDownloadTemps" in visual
+    assert "DateTime.UtcNow.AddHours(-24)" in visual
+    assert "CleanupStaleRangeDownloadTemps(" in sync
     assert "HasVerifiedLocalImage" in visual
     assert "reusableLocalEntityId" in sync
     assert "(string)conflict[\"local_id\"]" in sync
