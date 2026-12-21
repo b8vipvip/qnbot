@@ -186,7 +186,7 @@ def test_cloud_image_sync_streams_event_metadata_before_loading_page_blobs():
     assert "SELECT revision,'upsert' AS kind,id FROM bot_web_image_knowledge" in sync
     assert "UNION ALL" in sync
     assert "for event in events:" in sync
-    assert "SELECT length(image_bytes) AS size" in sync
+    assert "length(image_bytes) AS image_size" in sync
     assert "SELECT * FROM bot_web_image_knowledge" in sync
     assert "event_rows" not in sync and "delete_rows" not in sync
     assert "events = conn.execute" in sync
@@ -756,7 +756,8 @@ def test_image_sync_advertises_local_hashes_and_omits_known_image_blobs():
     service = read("src/Bot/ChromeNs/VisualImageKnowledgeService.cs")
     assert "known_images: List[Dict[str, Any]]" in api
     assert "known_image_hashes" in api
-    assert "not client_has_image(row)" in api
+    assert "known_image = client_has_image(row)" in api
+    assert "if not known_image:" in api
     assert '"known_images"] = knownImages' in service
     assert "Metadata-only delta" in service
     assert "expectedSha" in service
