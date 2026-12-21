@@ -1215,6 +1215,7 @@ namespace Bot.ChromeNs
                 + Uri.EscapeDataString(state.Shop.SellerNick);
             long totalBytes = -1;
             long offset = File.Exists(tempPath) ? new FileInfo(tempPath).Length : 0L;
+            var restartedAfterInvalidOffset = false;
             if (offset > VisualImageKnowledgeService.MaxImageBytes)
             {
                 File.Delete(tempPath);
@@ -1238,6 +1239,15 @@ namespace Bot.ChromeNs
                         }
                     }).ConfigureAwait(false))
                 {
+                    if (response.StatusCode == HttpStatusCode.RequestedRangeNotSatisfiable
+                        && offset > 0 && !restartedAfterInvalidOffset)
+                    {
+                        try { if (File.Exists(tempPath)) File.Delete(tempPath); } catch { }
+                        offset = 0;
+                        totalBytes = -1;
+                        restartedAfterInvalidOffset = true;
+                        continue;
+                    }
                     if (response.StatusCode == HttpStatusCode.Forbidden)
                     {
                         state.ImageKnowledgeForbiddenCount = Math.Min(12, state.ImageKnowledgeForbiddenCount + 1);
