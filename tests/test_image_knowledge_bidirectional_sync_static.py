@@ -769,3 +769,13 @@ def test_image_blob_reuse_is_scoped_by_sha256_not_record_id():
     assert "known_image_hashes" in api
     assert "return str(row[\"image_sha256\"] or \"\").lower() in known_image_hashes" in api
     assert 'Select("where ImageSha256=? and ShopKey=? and Seller=? limit 1"' in service
+
+
+def test_incremental_upload_omits_known_cloud_blob_and_can_request_missing_blob():
+    api = read("services/api-control-plane/bot_web_conversation_knowledge.py")
+    service = read("src/Bot/ChromeNs/VisualImageKnowledgeService.cs")
+    assert "elif current and not tombstone and current_revision == base_revision" in api
+    assert '"needs_blob": needs_blob' in api
+    assert "pending.CloudRevision > 0" in service
+    assert 'response["needs_blob"]' in service
+    assert "CloudRevision=0,SyncDirty=1" in service
