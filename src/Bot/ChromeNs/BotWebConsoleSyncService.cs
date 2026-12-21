@@ -1001,6 +1001,10 @@ namespace Bot.ChromeNs
             if (state == null || state.Shop == null) return;
             var payload = VisualImageKnowledgeService.BuildCloudSyncRequest(
                 state.Shop.ShopKey, state.Shop.SellerNick);
+            var requestSinceRevision = payload.Value<long?>("since_revision") ?? 0L;
+            var requestUpserts = payload["upserts"] as JArray ?? new JArray();
+            var requestImageBase64Chars = requestUpserts.OfType<JObject>()
+                .Sum(x => ((string)x["image_base64"] ?? string.Empty).Length);
             ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
             using (var handler = new HttpClientHandler { UseProxy = true, Proxy = WebRequest.DefaultWebProxy })
             using (var http = new HttpClient(handler))
@@ -1028,8 +1032,34 @@ namespace Bot.ChromeNs
                     var body = await response.Content.ReadAsStringAsync();
                     if (!response.IsSuccessStatusCode)
                         throw new Exception("HTTP " + (int)response.StatusCode + " " + Safe(body, 300));
+                    var syncResponse = JObject.Parse(body);
                     VisualImageKnowledgeService.ApplyCloudSyncResponse(
-                        state.Shop.ShopKey, state.Shop.SellerNick, JObject.Parse(body));
+                        state.Shop.ShopKey, state.Shop.SellerNick, syncResponse);
+                    var responseUpserts = syncResponse["upserts"] as JArray ?? new JArray();
+                    var responseConflicts = syncResponse["conflicts"] as JArray ?? new JArray();
+                    var responseImageBase64Chars = responseUpserts.OfType<JObject>()
+                        .Sum(x => ((string)x["image_base64"] ?? string.Empty).Length)
+                        + responseConflicts.OfType<JObject>()
+                            .Sum(x => ((string)(x["item"] as JObject)?["image_base64"] ?? string.Empty).Length);
+                    var appliedRevision = VisualImageKnowledgeService.GetLastCloudRevision(
+                        state.Shop.ShopKey, state.Shop.SellerNick);
+                    if (requestUpserts.Count > 0 || responseUpserts.Count > 0 || responseConflicts.Count > 0
+                        || syncResponse.Value<bool?>("reset_cursor") == true || responseImageBase64Chars > 0)
+                    {
+                        Log.Info("图片知识云同步流量诊断: shopRef=" + Hash(state.Shop.ShopKey).Substring(0, 12)
+                            + ", requestSinceRevision=" + requestSinceRevision
+                            + ", requestUpserts=" + requestUpserts.Count
+                            + ", requestImageBytesApprox=" + (requestImageBase64Chars * 3L / 4L)
+                            + ", responseRevision=" + (syncResponse.Value<long?>("revision") ?? 0L)
+                            + ", responseCurrentRevision=" + (syncResponse.Value<long?>("current_revision") ?? 0L)
+                            + ", responseUpserts=" + responseUpserts.Count
+                            + ", responseDeletes=" + ((syncResponse["deletes"] as JArray) ?? new JArray()).Count
+                            + ", responseConflicts=" + responseConflicts.Count
+                            + ", responseImageBytesApprox=" + (responseImageBase64Chars * 3L / 4L)
+                            + ", resetCursor=" + (syncResponse.Value<bool?>("reset_cursor") == true)
+                            + ", hasMore=" + (syncResponse.Value<bool?>("has_more") == true)
+                            + ", appliedRevision=" + appliedRevision);
+                    }
                 }
             }
         }
