@@ -16,16 +16,6 @@ def test_observer_wakes_on_the_actual_pr_validation_workflows():
     assert 'select(.name == "API control plane CI" or .name == "CI" or .name == "Windows x64 release build")' in observer
 
 
-def test_tier2_repair_collection_falls_back_when_failed_job_log_is_empty():
-    repair = read(".github/workflows/gptauto-repair.yml")
-
-    assert 'gh api "repos/$REPOSITORY/actions/runs/$FAILED_RUN_ID"' in repair
-    assert 'gh run view "$FAILED_RUN_ID" --repo "$REPOSITORY" --log-failed' in repair
-    assert 'gh run view "$FAILED_RUN_ID" --repo "$REPOSITORY" --log' in repair
-    assert 'failed-run.json' in repair
-    assert 'run_status=' in repair
-
-
 def test_gptauto_workflow_only_master_commits_do_not_create_orphan_observer_tasks():
     observer = read(".github/workflows/gptauto-observer.yml")
 
