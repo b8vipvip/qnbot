@@ -239,6 +239,10 @@ async def _stream_chat_impl(
     total_budget = min(requested_budget, _streaming_budget_cap(routes))
     deadline = time.monotonic() + total_budget
     failures: List[Dict[str, Any]] = []
+    # A provider-level 401/403 is a credential/permission failure, not a transient
+    # model or protocol failure. Do not fan out the same invalid secret across every
+    # model URL; continue only with other independently configured providers.
+    blocked_provider_ids = set()
     has_chat2api_route = any(_is_chat2api_provider(provider) for provider, _model, _protocol in routes)
     connection_timeout = min(
         10.0,
@@ -254,6 +258,8 @@ async def _stream_chat_impl(
 
     async with httpx.AsyncClient(timeout=timeout_config, follow_redirects=True) as http:
         for provider, model, protocol in routes:
+            if provider.get("id") in blocked_provider_ids:
+                continue
             if await request.is_disconnected():
                 return
             first_event_timeout, idle_timeout = _stream_timeouts_for_provider(provider)
@@ -314,6 +320,17 @@ async def _stream_chat_impl(
                             attempt["latency_ms"] = int((time.monotonic() - attempt_started) * 1000)
                             failures.append(dict(attempt))
                             control_plane.log_request(client_name, "text-stream", requested_model, attempt)
+                            if response.status_code in (401, 403):
+                                attempt["terminal_provider_failure"] = True
+                                attempt["terminal_provider_failure_reason"] = (
+                                    "provider_authentication_failed" if response.status_code == 401
+                                    else "provider_access_forbidden"
+                                )
+                                failures[-1] = dict(attempt)
+                                if provider.get("id") is not None:
+                                    blocked_provider_ids.add(provider["id"])
+                                # Stop trying alternate URLs for this provider too.
+                                break
                             continue
 
                         content_type = (response.headers.get("content-type") or "").lower()
