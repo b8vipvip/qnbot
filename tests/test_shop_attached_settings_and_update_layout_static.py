@@ -157,7 +157,7 @@ def test_attached_bot_auto_reply_toggle_reads_and_writes_exact_shop_scope():
     params = read("src/Bot/StartUp/Params.cs")
 
     resolver = panel.split("internal ShopContext ResolvePanelShopContext()", 1)[1].split(
-        "private void RefreshSwitches()", 1
+        "internal void RefreshSwitches()", 1
     )[0]
     refresh = panel.split("private void RefreshSwitches()", 1)[1].split(
         "private void rectWiden_MouseLeftButtonDown", 1
@@ -177,7 +177,7 @@ def test_attached_bot_auto_reply_toggle_reads_and_writes_exact_shop_scope():
     assert "activeShopKey.Length > 0" in resolver
     assert "IsBoundToDeskForReadOnlyUi(desk, seller, boundShopKey)" in resolver
     assert "ResolveRuntimeByShopKey(boundShopKey)" in resolver
-    assert "Never fall back to a stale HWND mapping" in resolver
+    assert "stale previous tab" in resolver
     assert "ShopSettingsScope.Enter(shop, false)" in refresh
     assert "Params.Robot.GetIsAutoReply()" in refresh
     assert "ShopSettingsScope.Enter(shop, false)" in auto_toggle
