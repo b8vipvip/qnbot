@@ -209,3 +209,23 @@ def test_client_and_shop_settings_are_separated_in_navigation_and_tray():
     assert 'CreateItem("关于与版本更新", OnAboutClicked)' in tray
     assert "WndOption.MyShow(seller, null, OptionEnum.AboutUpdate)" not in update
     assert "new BotUpdateOptionsControl()" in update
+
+def test_attached_panel_refreshes_from_authenticated_active_shopkey_during_focus_handoff():
+    registry = read("src/Bot/Automation/ChatDeskNs/DeskSellerBindingRegistry.cs")
+    panel = read("src/Bot/AssistWindow/Widget/RightPanel.xaml.cs")
+    status = read("src/Bot/AssistWindow/Widget/Robot/CtlRobot.ControlPlaneStatus.cs")
+
+    mapped = registry.split(
+        "internal static bool IsMappedToDeskForReadOnlyUi", 1
+    )[1].split("internal static bool IsSellerForDesk", 1)[0]
+    resolver = panel.split("internal ShopContext ResolvePanelShopContext()", 1)[1].split(
+        "internal void RefreshSwitches()", 1
+    )[0]
+
+    assert "IsAuthenticatedShop(shop.SellerNick, shop.ShopKey)" in mapped
+    assert "ShopToHwnd.TryGetValue(shop.ShopKey, out mappedHwnd)" in mapped
+    assert "mappedHwnd == desk.Hwnd.Handle" in mapped
+    assert resolver.index("GetActiveShopKey()") < resolver.index("GetSeller(desk)")
+    assert "IsMappedToDeskForReadOnlyUi(desk, activeShop)" in resolver
+    assert "if (_rightPanel != null) _rightPanel.RefreshSwitches();" in status
+    assert "_rightPanel.ResolvePanelShopContext()" in status
