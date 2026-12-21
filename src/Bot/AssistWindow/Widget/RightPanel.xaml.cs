@@ -407,7 +407,8 @@ namespace Bot.AssistWindow.Widget
             // authenticated ShopKey and HWND mapping above were both verified.
             var seller = (DeskSellerBindingRegistry.GetSeller(desk) ?? string.Empty).Trim();
             if (seller.Length > 0
-                && !string.Equals(boundShop.SellerNick, seller, StringComparison.Ordinal))
+                && (!string.Equals(boundShop.SellerNick, seller, StringComparison.Ordinal)
+                    || !DeskSellerBindingRegistry.IsBoundToDeskForReadOnlyUi(desk, seller, boundShopKey)))
                 return null;
 
             return boundShop;
