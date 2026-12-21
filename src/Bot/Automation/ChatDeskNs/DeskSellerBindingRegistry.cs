@@ -140,6 +140,21 @@ namespace Bot.Automation.ChatDeskNs
             return true;
         }
 
+        // The elected ActiveShopSessionRegistry key is already the canonical shop identity.
+        // During WebView focus hand-off, GetSeller/GetShopKey may intentionally return empty
+        // until the CDP session probe catches up. The attached panel can still safely resolve
+        // its shop when that exact active ShopKey is mapped to this same native Desk.
+        internal static bool IsMappedToDeskForReadOnlyUi(Desk desk, ShopContext shop)
+        {
+            if (desk == null || !desk.IsAlive || desk.Hwnd == null || shop == null
+                || string.IsNullOrWhiteSpace(shop.ShopKey)
+                || string.IsNullOrWhiteSpace(shop.SellerNick)) return false;
+            if (!IsAuthenticatedShop(shop.SellerNick, shop.ShopKey)) return false;
+            int mappedHwnd;
+            return ShopToHwnd.TryGetValue(shop.ShopKey, out mappedHwnd)
+                && mappedHwnd == desk.Hwnd.Handle;
+        }
+
         internal static bool IsSellerForDesk(Desk desk, string seller)
         {
             return IsSellerForDesk(desk, seller, ResolveUniqueShopKey(seller));
