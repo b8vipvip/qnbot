@@ -280,7 +280,7 @@ def complete_upload(
         data = image_api.ImageKnowledgeSyncInput(
             shop_key=shop_key, seller=row["seller"], since_revision=int(metadata.get("since_revision", 0)),
             upserts=[{**metadata, "base_revision": int(metadata["base_revision"])}],
-            deletes=[], known_images=[],
+            deletes=[], known_images=[{"id": row["image_id"], "image_sha256": row["image_sha256"]}],
         )
         result = image_api.runtime_image_knowledge_sync(data, request, client)
         serialized = json.dumps(result, ensure_ascii=False)

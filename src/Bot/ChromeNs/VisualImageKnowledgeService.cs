@@ -100,6 +100,55 @@ namespace Bot.ChromeNs
         private static readonly ShopScopedPathProvider Paths = new ShopScopedPathProvider();
         private static int _schemaReady;
 
+        public static bool HasVerifiedLocalImage(string shopKey, string seller, string entityId, string imageSha256)
+        {
+            var shop = ResolveScope(shopKey, seller);
+            seller = (shop.SellerNick ?? string.Empty).Trim();
+            if (!IsSafeEntityId(entityId) || string.IsNullOrWhiteSpace(imageSha256)) return false;
+            EnsureSchema();
+            lock (Sync)
+            {
+                var local = Select("where EntityId=? and ShopKey=? and Seller=? limit 1",
+                    entityId, shop.ShopKey, seller).FirstOrDefault();
+                if (local == null || !string.Equals(local.ImageSha256, imageSha256, StringComparison.OrdinalIgnoreCase)
+                    || !IsManagedImagePath(local.ImagePath, GetImageDirectory(shop)) || !File.Exists(local.ImagePath))
+                    return false;
+                try { return string.Equals(ComputeSha256(local.ImagePath), imageSha256, StringComparison.OrdinalIgnoreCase); }
+                catch { return false; }
+            }
+        }
+
+        public static string GetRangeDownloadTempPath(string shopKey, string seller, string entityId, string imageSha256)
+        {
+            var shop = ResolveScope(shopKey, seller);
+            if (!IsSafeEntityId(entityId) || string.IsNullOrWhiteSpace(imageSha256)
+                || imageSha256.Length != 64 || imageSha256.Any(c => !Uri.IsHexDigit(c)))
+                throw new InvalidOperationException("图片知识下载身份或 SHA-256 无效。");
+            var root = GetImageDirectory(shop);
+            Directory.CreateDirectory(root);
+            return Path.Combine(root, ".range-" + entityId + "-" + imageSha256.ToLowerInvariant() + ".part");
+        }
+
+        public static int CleanupStaleRangeDownloadTemps(string shopKey, string seller)
+        {
+            var shop = ResolveScope(shopKey, seller);
+            var root = GetImageDirectory(shop);
+            if (!Directory.Exists(root)) return 0;
+            var removed = 0;
+            var cutoffUtc = DateTime.UtcNow.AddHours(-24);
+            foreach (var path in Directory.GetFiles(root, ".range-*.part"))
+            {
+                try
+                {
+                    if (File.GetLastWriteTimeUtc(path) >= cutoffUtc) continue;
+                    File.Delete(path);
+                    removed++;
+                }
+                catch { }
+            }
+            return removed;
+        }
+
         public static List<VisualImageKnowledgeEntry> Load(string shopKey, string seller)
         {
             var shop = ResolveScope(shopKey, seller);

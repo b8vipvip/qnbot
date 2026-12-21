@@ -948,7 +948,7 @@ namespace Bot.ChromeNs
                     using (var http = new HttpClient(handler))
                     {
                         // A single original image attachment may add up to 8 MB to this request.
-                        http.Timeout = TimeSpan.FromSeconds(45);
+                        http.Timeout = TimeSpan.FromSeconds(120);
                         using (var response = await ShopRuntimeCredentialAuthority.SendWithUnauthorizedRecoveryAsync(
                             state.Shop,
                             token,
@@ -1189,12 +1189,163 @@ namespace Bot.ChromeNs
             VisualImageKnowledgeService.ClearUploadSession(shopKey, seller, entityId);
         }
 
+        private static async Task<string> DownloadImageKnowledgeBlobRangeAsync(
+            ShopWebState state, string serverUrl, string token, HttpClient http, JObject item,
+            string reusableLocalEntityId = null)
+        {
+            var entityId = (string)item["id"] ?? string.Empty;
+            var imageSha = ((string)item["image_sha256"] ?? string.Empty).Trim().ToLowerInvariant();
+            if (VisualImageKnowledgeService.HasVerifiedLocalImage(
+                    state.Shop.ShopKey, state.Shop.SellerNick, entityId, imageSha)
+                || (!string.IsNullOrWhiteSpace(reusableLocalEntityId)
+                    && VisualImageKnowledgeService.HasVerifiedLocalImage(
+                        state.Shop.ShopKey, state.Shop.SellerNick, reusableLocalEntityId, imageSha)))
+                return string.Empty;
+
+            var tempPath = VisualImageKnowledgeService.GetRangeDownloadTempPath(
+                state.Shop.ShopKey, state.Shop.SellerNick, entityId, imageSha);
+            if (File.Exists(tempPath))
+            {
+                var existingBytes = File.ReadAllBytes(tempPath);
+                if (existingBytes.Length > 0 && existingBytes.Length <= VisualImageKnowledgeService.MaxImageBytes
+                    && string.Equals(ComputeImageChunkSha256(existingBytes), imageSha, StringComparison.OrdinalIgnoreCase))
+                {
+                    item["image_base64"] = Convert.ToBase64String(existingBytes);
+                    return tempPath;
+                }
+            }
+            var root = serverUrl.TrimEnd('/') + "/api/runtime/v1/bot-web/image-knowledge/"
+                + Uri.EscapeDataString(entityId) + "/blob?seller="
+                + Uri.EscapeDataString(state.Shop.SellerNick);
+            long totalBytes = -1;
+            long offset = File.Exists(tempPath) ? new FileInfo(tempPath).Length : 0L;
+            var restartedAfterInvalidOffset = false;
+            if (offset > VisualImageKnowledgeService.MaxImageBytes)
+            {
+                File.Delete(tempPath);
+                offset = 0;
+            }
+
+            while (totalBytes < 0 || offset < totalBytes)
+            {
+                var end = offset + ImageKnowledgeChunkBytes - 1;
+                using (var response = await ShopRuntimeCredentialAuthority.SendWithUnauthorizedRecoveryAsync(
+                    state.Shop, token, async requestToken =>
+                    {
+                        using (var request = new HttpRequestMessage(HttpMethod.Get, root))
+                        {
+                            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", requestToken);
+                            request.Headers.TryAddWithoutValidation("Accept", "application/octet-stream");
+                            request.Headers.TryAddWithoutValidation("User-Agent", "qianniu-bot-image-knowledge-sync/2.0");
+                            request.Headers.TryAddWithoutValidation("X-Shop-Key", state.Shop.ShopKey);
+                            request.Headers.Range = new RangeHeaderValue(offset, end);
+                            return await http.SendAsync(request).ConfigureAwait(false);
+                        }
+                    }).ConfigureAwait(false))
+                {
+                    if (response.StatusCode == HttpStatusCode.RequestedRangeNotSatisfiable
+                        && offset > 0 && !restartedAfterInvalidOffset)
+                    {
+                        try { if (File.Exists(tempPath)) File.Delete(tempPath); } catch { }
+                        offset = 0;
+                        totalBytes = -1;
+                        restartedAfterInvalidOffset = true;
+                        continue;
+                    }
+                    if (response.StatusCode == HttpStatusCode.Forbidden)
+                    {
+                        state.ImageKnowledgeForbiddenCount = Math.Min(12, state.ImageKnowledgeForbiddenCount + 1);
+                        var delaySeconds = Math.Min(1800, 30 * Math.Pow(2, state.ImageKnowledgeForbiddenCount - 1));
+                        state.ImageKnowledgeForbiddenUntilUtc = DateTime.UtcNow.AddSeconds(delaySeconds);
+                        throw new Exception("图片知识 Range 下载收到 HTTP 403，已暂停本店重试 " + (int)delaySeconds + " 秒。");
+                    }
+                    if (response.StatusCode != HttpStatusCode.PartialContent)
+                        throw new Exception("图片知识 Range 下载要求 HTTP 206，实际 HTTP " + (int)response.StatusCode);
+                    var contentRange = response.Content.Headers.ContentRange;
+                    if (contentRange == null || !string.Equals(contentRange.Unit, "bytes", StringComparison.OrdinalIgnoreCase)
+                        || contentRange.From != offset || !contentRange.Length.HasValue || !contentRange.To.HasValue
+                        || contentRange.To.Value < offset)
+                        throw new InvalidOperationException("图片知识 Range 响应 Content-Range 与请求 offset 不一致。");
+                    var responseTotalBytes = contentRange.Length.Value;
+                    if (totalBytes >= 0 && totalBytes != responseTotalBytes)
+                        throw new InvalidOperationException("图片知识 Range 下载期间服务端图片长度发生变化。");
+                    totalBytes = responseTotalBytes;
+                    if (totalBytes <= 0 || totalBytes > VisualImageKnowledgeService.MaxImageBytes
+                        || contentRange.To.Value >= totalBytes)
+                        throw new InvalidOperationException("图片知识 Range 响应总长度无效。");
+                    var responseSha = response.Headers.Contains("X-Image-SHA256")
+                        ? response.Headers.GetValues("X-Image-SHA256").FirstOrDefault()
+                        : null;
+                    if (!string.IsNullOrWhiteSpace(responseSha)
+                        && !string.Equals(responseSha, imageSha, StringComparison.OrdinalIgnoreCase))
+                        throw new InvalidOperationException("图片知识 Range 响应声明的整图 SHA-256 不匹配。");
+                    var bytes = await response.Content.ReadAsByteArrayAsync().ConfigureAwait(false);
+                    if (bytes.Length == 0 || bytes.Length != contentRange.To.Value - offset + 1
+                        || bytes.Length > ImageKnowledgeChunkBytes)
+                        throw new InvalidOperationException("图片知识 Range 分块长度无效。");
+                    var expectedChunkSha = response.Headers.Contains("X-Chunk-SHA256")
+                        ? response.Headers.GetValues("X-Chunk-SHA256").FirstOrDefault()
+                        : null;
+                    if (!string.IsNullOrWhiteSpace(expectedChunkSha)
+                        && !string.Equals(ComputeImageChunkSha256(bytes), expectedChunkSha, StringComparison.OrdinalIgnoreCase))
+                        throw new InvalidOperationException("图片知识 Range 分块 SHA-256 校验失败。");
+                    using (var stream = new FileStream(tempPath, FileMode.Append, FileAccess.Write, FileShare.None))
+                        await stream.WriteAsync(bytes, 0, bytes.Length).ConfigureAwait(false);
+                    offset += bytes.Length;
+                }
+            }
+
+            if (offset != totalBytes || !string.Equals(ComputeImageChunkSha256(File.ReadAllBytes(tempPath)), imageSha, StringComparison.OrdinalIgnoreCase))
+            {
+                try { if (File.Exists(tempPath)) File.Delete(tempPath); } catch { }
+                throw new InvalidOperationException("图片知识 Range 下载完成后长度或整图 SHA-256 校验失败；临时文件已清理，下轮从零重新下载。");
+            }
+            item["image_base64"] = Convert.ToBase64String(File.ReadAllBytes(tempPath));
+            return tempPath;
+        }
+
+        private static async Task PrepareRangeDownloadedImagesAsync(
+            ShopWebState state, string serverUrl, string token, HttpClient http, JObject syncResponse,
+            IList<string> stagedFiles)
+        {
+            var upserts = syncResponse["upserts"] as JArray ?? new JArray();
+            foreach (var item in upserts.OfType<JObject>())
+            {
+                if (!string.IsNullOrEmpty((string)item["image_base64"])) continue;
+                var temp = await DownloadImageKnowledgeBlobRangeAsync(
+                    state, serverUrl, token, http, item).ConfigureAwait(false);
+                if (!string.IsNullOrEmpty(temp)) stagedFiles.Add(temp);
+            }
+
+            var conflicts = syncResponse["conflicts"] as JArray ?? new JArray();
+            foreach (var conflict in conflicts.OfType<JObject>())
+            {
+                if (!string.Equals((string)conflict["kind"], "upsert", StringComparison.OrdinalIgnoreCase)) continue;
+                var item = conflict["item"] as JObject;
+                if (item == null || !string.IsNullOrEmpty((string)item["image_base64"])) continue;
+                var temp = await DownloadImageKnowledgeBlobRangeAsync(
+                    state, serverUrl, token, http, item, (string)conflict["local_id"]).ConfigureAwait(false);
+                if (!string.IsNullOrEmpty(temp)) stagedFiles.Add(temp);
+            }
+        }
+
         private static async Task SyncImageKnowledgeAsync(
             ShopWebState state, string serverUrl, string token)
         {
             if (state == null || state.Shop == null) return;
             if (state.ImageKnowledgeForbiddenUntilUtc > DateTime.UtcNow)
                 return;
+            try
+            {
+                var staleDownloads = VisualImageKnowledgeService.CleanupStaleRangeDownloadTemps(
+                    state.Shop.ShopKey, state.Shop.SellerNick);
+                if (staleDownloads > 0)
+                    Log.Info("图片知识同步已清理本店过期 Range 临时文件：" + staleDownloads);
+            }
+            catch (Exception cleanupError)
+            {
+                Log.ErrorWithMaxCount("图片知识 Range 临时文件清理异常：" + cleanupError.Message, 3);
+            }
             var payload = VisualImageKnowledgeService.BuildCloudSyncRequest(
                 state.Shop.ShopKey, state.Shop.SellerNick);
             var requestSinceRevision = payload.Value<long?>("since_revision") ?? 0L;
@@ -1220,6 +1371,7 @@ namespace Bot.ChromeNs
                     }
                 }
                 payload["upserts"] = metadataUpserts;
+                payload["prefer_range_download"] = true;
                 using (var response = await ShopRuntimeCredentialAuthority.SendWithUnauthorizedRecoveryAsync(
                     state.Shop,
                     token,
@@ -1255,8 +1407,16 @@ namespace Bot.ChromeNs
                     state.ImageKnowledgeForbiddenCount = 0;
                     state.ImageKnowledgeForbiddenUntilUtc = DateTime.MinValue;
                     var syncResponse = JObject.Parse(body);
+                    var stagedDownloadFiles = new List<string>();
+                    await PrepareRangeDownloadedImagesAsync(
+                        state, serverUrl, token, http, syncResponse, stagedDownloadFiles).ConfigureAwait(false);
                     VisualImageKnowledgeService.ApplyCloudSyncResponse(
                         state.Shop.ShopKey, state.Shop.SellerNick, syncResponse);
+                    foreach (var stagedFile in stagedDownloadFiles)
+                    {
+                        try { if (File.Exists(stagedFile)) File.Delete(stagedFile); }
+                        catch (Exception cleanupError) { Log.ErrorWithMaxCount("图片知识 Range 临时文件清理失败：" + cleanupError.Message, 3); }
+                    }
                     var responseUpserts = syncResponse["upserts"] as JArray ?? new JArray();
                     var responseConflicts = syncResponse["conflicts"] as JArray ?? new JArray();
                     var responseImageBase64Chars = responseUpserts.OfType<JObject>()
