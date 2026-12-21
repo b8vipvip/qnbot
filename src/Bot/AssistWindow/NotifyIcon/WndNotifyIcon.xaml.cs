@@ -162,12 +162,20 @@ namespace Bot.AssistWindow.NotifyIcon
                     catch { }
                 }
 
+                // Tray shop labels are a view of currently logged-in Qianniu sessions,
+                // never a projection of historical local profiles. A stale profile may remain
+                // on disk after uninstall/reinstall or data migration; it must not make a
+                // never-authorized client look as if a shop is configured.
                 if (contexts.Count == 0)
                 {
-                    var profiles = new ShopProfileStore(new ShopScopedPathProvider()).GetAll();
-                    if (profiles.Count > 0) contexts.Add(profiles[0].ToContext());
+                    await Dispatcher.InvokeAsync(() =>
+                    {
+                        foreach (var tag in _boundShopMenuTags.ToList())
+                            notifyIcon.RemoveItem(tag);
+                        _boundShopMenuTags.Clear();
+                    });
+                    return;
                 }
-                if (contexts.Count == 0) return;
 
                 var bound = await ShopBindingManagementService.GetBoundShopKeysAsync(contexts[0]).ConfigureAwait(false);
                 var profilesByKey = new ShopProfileStore(new ShopScopedPathProvider()).GetAll()
