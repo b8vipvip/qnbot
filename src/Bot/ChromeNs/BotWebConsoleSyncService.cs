@@ -1200,6 +1200,16 @@ namespace Bot.ChromeNs
 
             var tempPath = VisualImageKnowledgeService.GetRangeDownloadTempPath(
                 state.Shop.ShopKey, state.Shop.SellerNick, entityId, imageSha);
+            if (File.Exists(tempPath))
+            {
+                var existingBytes = File.ReadAllBytes(tempPath);
+                if (existingBytes.Length > 0 && existingBytes.Length <= VisualImageKnowledgeService.MaxImageBytes
+                    && string.Equals(ComputeImageChunkSha256(existingBytes), imageSha, StringComparison.OrdinalIgnoreCase))
+                {
+                    item["image_base64"] = Convert.ToBase64String(existingBytes);
+                    return tempPath;
+                }
+            }
             var root = serverUrl.TrimEnd('/') + "/api/runtime/v1/bot-web/image-knowledge/"
                 + Uri.EscapeDataString(entityId) + "/blob?seller="
                 + Uri.EscapeDataString(state.Shop.SellerNick);
@@ -1242,10 +1252,19 @@ namespace Bot.ChromeNs
                         || contentRange.From != offset || !contentRange.Length.HasValue || !contentRange.To.HasValue
                         || contentRange.To.Value < offset)
                         throw new InvalidOperationException("图片知识 Range 响应 Content-Range 与请求 offset 不一致。");
-                    totalBytes = contentRange.Length.Value;
+                    var responseTotalBytes = contentRange.Length.Value;
+                    if (totalBytes >= 0 && totalBytes != responseTotalBytes)
+                        throw new InvalidOperationException("图片知识 Range 下载期间服务端图片长度发生变化。");
+                    totalBytes = responseTotalBytes;
                     if (totalBytes <= 0 || totalBytes > VisualImageKnowledgeService.MaxImageBytes
                         || contentRange.To.Value >= totalBytes)
                         throw new InvalidOperationException("图片知识 Range 响应总长度无效。");
+                    var responseSha = response.Headers.Contains("X-Image-SHA256")
+                        ? response.Headers.GetValues("X-Image-SHA256").FirstOrDefault()
+                        : null;
+                    if (!string.IsNullOrWhiteSpace(responseSha)
+                        && !string.Equals(responseSha, imageSha, StringComparison.OrdinalIgnoreCase))
+                        throw new InvalidOperationException("图片知识 Range 响应声明的整图 SHA-256 不匹配。");
                     var bytes = await response.Content.ReadAsByteArrayAsync().ConfigureAwait(false);
                     if (bytes.Length == 0 || bytes.Length != contentRange.To.Value - offset + 1
                         || bytes.Length > ImageKnowledgeChunkBytes)
@@ -1259,12 +1278,6 @@ namespace Bot.ChromeNs
                     using (var stream = new FileStream(tempPath, FileMode.Append, FileAccess.Write, FileShare.None))
                         await stream.WriteAsync(bytes, 0, bytes.Length).ConfigureAwait(false);
                     offset += bytes.Length;
-                    var responseSha = response.Headers.Contains("X-Image-SHA256")
-                        ? response.Headers.GetValues("X-Image-SHA256").FirstOrDefault()
-                        : null;
-                    if (!string.IsNullOrWhiteSpace(responseSha)
-                        && !string.Equals(responseSha, imageSha, StringComparison.OrdinalIgnoreCase))
-                        throw new InvalidOperationException("图片知识 Range 响应声明的整图 SHA-256 不匹配。");
                 }
             }
 
