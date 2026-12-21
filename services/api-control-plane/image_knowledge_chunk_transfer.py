@@ -79,7 +79,7 @@ def init_db() -> None:
             );
         """)
         conn.execute(
-            "DELETE FROM bot_web_image_upload_sessions WHERE expires_at<=? AND state<>'completed'",
+            "DELETE FROM bot_web_image_upload_sessions WHERE expires_at<=?",
             (time.time(),),
         )
 
@@ -96,7 +96,7 @@ def _session(conn, client_id: int, shop_key: str, upload_id: str):
     ).fetchone()
     if not row:
         raise HTTPException(status_code=404, detail="图片上传会话不存在")
-    if float(row["expires_at"] or 0) <= time.time() and row["state"] != "completed":
+    if float(row["expires_at"] or 0) <= time.time():
         conn.execute(
             "DELETE FROM bot_web_image_upload_sessions WHERE client_id=? AND shop_key=? AND upload_id=?",
             (client_id, shop_key, upload_id),
@@ -126,6 +126,7 @@ def create_upload(
     metadata.pop("seller", None)
     with core._cp.db() as conn:
         conn.execute("BEGIN IMMEDIATE")
+        conn.execute("DELETE FROM bot_web_image_upload_sessions WHERE expires_at<=?", (now,))
         canonical = _shop(client_id, data.shop_key, data.seller, conn)
         conn.execute(
             """INSERT INTO bot_web_image_upload_sessions
