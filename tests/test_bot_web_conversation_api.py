@@ -526,6 +526,7 @@ def test_runtime_image_sync_replay_of_identical_payload_is_noop_and_acknowledged
         )
         assert second["revision"] == 1
         assert second["current_revision"] == 1
+        normalized_updated_at = conversations._sync_timestamp(payload["updated_at"], "updated_at", "")
         assert second["acknowledged"] == [{
             "id": "image-replay",
             "revision": 1,
@@ -536,7 +537,7 @@ def test_runtime_image_sync_replay_of_identical_payload_is_noop_and_acknowledged
             "hit_info": "same hit",
             "description": "same description",
             "enabled": True,
-            "updated_at": payload["updated_at"],
+            "updated_at": normalized_updated_at,
         }]
         with cp.db() as conn:
             count = conn.execute(

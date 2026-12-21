@@ -975,32 +975,38 @@ def runtime_image_knowledge_sync(
         upserts: List[Dict[str, Any]] = []
         deletes: List[Dict[str, Any]] = []
         response_bytes = 0
+        blob_upserts = 0
         page_revision = since_revision
         for event in events:
             revision = int(event["revision"] or 0)
             image_id = str(event["id"])
             if event["kind"] == "upsert":
-                size_row = conn.execute(
-                    """SELECT length(image_bytes) AS size FROM bot_web_image_knowledge
-                       WHERE client_id=? AND shop_key=? AND id=? AND revision=?""",
-                    (client_id, data.shop_key, image_id, revision),
-                ).fetchone()
-                if not size_row:
-                    raise HTTPException(status_code=500, detail="图片知识同步事件已丢失")
-                raw_size = int(size_row["size"] or 0)
-                if raw_size <= 0 or raw_size > 8 * 1024 * 1024:
-                    raise HTTPException(status_code=500, detail="云端图片知识数据大小无效")
-                if response_bytes and response_bytes + raw_size > 8 * 1024 * 1024:
-                    break
                 row = conn.execute(
-                    """SELECT * FROM bot_web_image_knowledge
+                    """SELECT id,image_name,mime_type,image_sha256,ocr_text,hit_info,description,
+                              enabled,revision,updated_at,length(image_bytes) AS image_size
+                       FROM bot_web_image_knowledge
                        WHERE client_id=? AND shop_key=? AND id=? AND revision=?""",
                     (client_id, data.shop_key, image_id, revision),
                 ).fetchone()
                 if not row:
                     raise HTTPException(status_code=500, detail="图片知识同步事件已丢失")
-                upserts.append(_image_row_payload(row, not client_has_image(row)))
-                response_bytes += raw_size
+                known_image = client_has_image(row)
+                if not known_image:
+                    raw_size = int(row["image_size"] or 0)
+                    if raw_size <= 0 or raw_size > 8 * 1024 * 1024:
+                        raise HTTPException(status_code=500, detail="云端图片知识数据大小无效")
+                    if blob_upserts >= 5 or (response_bytes and response_bytes + raw_size > 8 * 1024 * 1024):
+                        break
+                    response_bytes += raw_size
+                    blob_upserts += 1
+                    row = conn.execute(
+                        """SELECT * FROM bot_web_image_knowledge
+                           WHERE client_id=? AND shop_key=? AND id=? AND revision=?""",
+                        (client_id, data.shop_key, image_id, revision),
+                    ).fetchone()
+                    if not row:
+                        raise HTTPException(status_code=500, detail="图片知识同步事件已丢失")
+                upserts.append(_image_row_payload(row, not known_image))
             else:
                 row = conn.execute(
                     """SELECT id,revision,deleted_at FROM bot_web_image_knowledge_tombstones
@@ -1011,7 +1017,7 @@ def runtime_image_knowledge_sync(
                     raise HTTPException(status_code=500, detail="图片知识删除同步事件已丢失")
                 deletes.append(_image_tombstone_payload(row))
             page_revision = revision
-            if len(upserts) >= 5 or len(deletes) >= 50:
+            if len(upserts) >= 50 or len(deletes) >= 50:
                 break
         if not events or page_revision == since_revision:
             page_revision = current_revision
