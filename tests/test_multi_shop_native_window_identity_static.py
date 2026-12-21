@@ -93,3 +93,36 @@ def test_settings_resolve_active_shopkey_after_desk_registration_race():
         "internal static string GetShopKey(Desk desk)", 1
     )[0]
     assert get_seller.index("TryGetActiveSessionForDesk") < get_seller.index("ActiveSellerByHwnd.TryGetValue")
+
+
+
+def test_native_desk_window_resolves_exact_shopkey_even_when_seller_nick_is_shared():
+    finder = read("src/Bot/Automation/ChatDeskNs/Automators/QnAccountFinder.cs")
+    resolver = finder[
+        finder.index("public static string ResolveShopKeyForWindow"):
+        finder.index("public static string ResolveSellerNameForWindow")
+    ]
+    runtime_qns = finder[
+        finder.index("private static IList<QN> GetRuntimeQns"):
+        finder.index("private static string MatchUniqueSellerFromTitle")
+    ]
+
+    assert "SellerTokens(qn).Any(token => ContainsIdentity(nativeWindowTitle, token))" in resolver
+    assert "ResolveShopKeyForQn" in resolver
+    assert "ShopContextLocator.ResolveRuntimeBySeller(qn)" in resolver
+    assert "Distinct(StringComparer.Ordinal)" in resolver
+    assert "ambiguous_title_shopkey" in resolver
+    assert "ambiguous_process_shopkey" in resolver
+    assert ".GroupBy(qn => qn.Seller.Nick.Trim()" not in runtime_qns
+    assert ".GroupBy(qn => qn.Seller.Nick.Trim()" not in finder
+
+
+def test_settings_entry_uses_exact_shopkey_not_seller_nickname_lookup():
+    settings = read("src/Bot/AssistWindow/Widget/RightPanel.SettingsEntry.cs")
+    assert "DeskSellerBindingRegistry.GetShopKey(desk)" in settings
+    assert "QnAccountFinder.ResolveShopKeyForWindow(" in settings
+    assert "DeskSellerBindingRegistry.BindResolvedSeller(" in settings
+    assert '"settings-window-shopkey-identity", shopKey' in settings
+    assert "ShopContextLocator.FindConnectedQnByShopKey(shopKey)" in settings
+    assert "QN.FindExistingBySellerNick(seller)" not in settings
+    assert "ShopKey/TargetId" in settings or "TargetId/ShopKey" in settings
