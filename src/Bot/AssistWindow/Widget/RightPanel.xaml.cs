@@ -368,10 +368,8 @@ namespace Bot.AssistWindow.Widget
         {
             var window = Window.GetWindow(this);
             var attached = ShopScopedUiBridge.Get(window);
-            if (attached != null) return attached;
-
             var desk = Wnd == null ? null : Wnd.Desk;
-            if (desk == null) return ShopSettingsScope.Current;
+            if (desk == null) return attached ?? ShopSettingsScope.Current;
 
             var activeShopKey = (ActiveShopSessionRegistry.GetActiveShopKey() ?? string.Empty).Trim();
             if (activeShopKey.Length > 0)
@@ -386,6 +384,10 @@ namespace Bot.AssistWindow.Widget
                     ? activeShop
                     : null;
             }
+
+            // A window-attached context can belong to a stale previous tab. Only use
+            // it when no active ShopKey is available to establish the current scope.
+            if (attached != null) return attached;
 
             // The native Desk registry keeps the last authenticated ShopKey mapped to
             // this HWND. During a WebView focus hand-off its seller/title may be empty,
