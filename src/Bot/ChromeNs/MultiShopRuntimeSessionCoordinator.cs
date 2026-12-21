@@ -578,6 +578,19 @@ namespace Bot.ChromeNs
             var foregroundDeskProvesSeller = desk != null
                 && DeskSellerBindingRegistry.IsSellerForDesk(desk, seller, shopKey);
 
+            // Resolve buyer aliases outside the global active-session lock. Alias resolution
+            // may consult the shop profile store; never hold Sync across that work.
+            if (!string.IsNullOrWhiteSpace(expectedBuyer))
+            {
+                var currentBuyer = qn.Buyer == null ? string.Empty : (qn.Buyer.Nick ?? string.Empty).Trim();
+                if (currentBuyer.Length == 0
+                    || !BuyerIdentityAliasService.AreEquivalent(seller, currentBuyer, expectedBuyer))
+                {
+                    reason = "当前买家会话与待发送目标不一致或缺失";
+                    return false;
+                }
+            }
+
             lock (Sync)
             {
                 if (_activeSeller.Length == 0) { reason = "尚未确认当前活动店铺"; return false; }
@@ -592,16 +605,6 @@ namespace Bot.ChromeNs
                 if (_activeSessionId.Length == 0 || sessionId.Length == 0
                     || !string.Equals(_activeSessionId, sessionId, StringComparison.Ordinal))
                 { reason = "CDP会话不一致或缺失: activeSession=" + _activeSessionId + ", targetSession=" + sessionId; return false; }
-                if (!string.IsNullOrWhiteSpace(expectedBuyer))
-                {
-                    var currentBuyer = qn.Buyer == null ? string.Empty : (qn.Buyer.Nick ?? string.Empty).Trim();
-                    if (currentBuyer.Length == 0
-                        || !BuyerIdentityAliasService.AreEquivalent(seller, currentBuyer, expectedBuyer))
-                    {
-                        reason = "当前买家会话与待发送目标不一致或缺失";
-                        return false;
-                    }
-                }
                 if (!HasFreshFocusProofLocked() && !foregroundDeskProvesSeller)
                 { reason = "WebView焦点证明已过期且前台千牛窗口未能证明当前seller/ShopKey绑定，已阻止发送"; return false; }
                 return true;
