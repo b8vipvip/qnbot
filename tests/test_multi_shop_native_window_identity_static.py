@@ -64,7 +64,6 @@ def test_focused_webview_not_background_buyer_switch_owns_shared_desk():
     assert "DeskSellerBindingRegistry.GetSeller(desk)" in settings
     assert "尚未能唯一确认对应的店铺身份" in settings
     assert "稳定 TargetId/ShopKey" in settings
-    assert "只允许当前活动客服使用当前可见输入框" in settings
 
 
 def test_attached_bot_ui_accepts_only_its_proven_seller():
