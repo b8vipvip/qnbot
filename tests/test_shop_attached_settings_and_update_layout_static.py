@@ -171,6 +171,10 @@ def test_attached_bot_auto_reply_toggle_reads_and_writes_exact_shop_scope():
     assert "ShopScopedUiBridge.Get(window)" in resolver
     assert "ActiveShopSessionRegistry.GetActiveShopKey()" in resolver
     assert "ResolveRuntimeByShopKey(activeShopKey)" in resolver
+    assert "DeskSellerBindingRegistry.GetShopKey(desk)" in resolver
+    assert "IsBoundToDeskForReadOnlyUi(desk, seller, boundShopKey)" in resolver
+    assert "ResolveRuntimeByShopKey(boundShopKey)" in resolver
+    assert "Never fall back to a stale HWND mapping" in resolver
     assert "ShopSettingsScope.Enter(shop, false)" in refresh
     assert "Params.Robot.GetIsAutoReply()" in refresh
     assert "ShopSettingsScope.Enter(shop, false)" in auto_toggle
