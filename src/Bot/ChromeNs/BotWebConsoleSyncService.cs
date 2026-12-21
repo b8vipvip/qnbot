@@ -1335,6 +1335,17 @@ namespace Bot.ChromeNs
             if (state == null || state.Shop == null) return;
             if (state.ImageKnowledgeForbiddenUntilUtc > DateTime.UtcNow)
                 return;
+            try
+            {
+                var staleDownloads = VisualImageKnowledgeService.CleanupStaleRangeDownloadTemps(
+                    state.Shop.ShopKey, state.Shop.SellerNick);
+                if (staleDownloads > 0)
+                    Log.Info("图片知识同步已清理本店过期 Range 临时文件：" + staleDownloads);
+            }
+            catch (Exception cleanupError)
+            {
+                Log.ErrorWithMaxCount("图片知识 Range 临时文件清理异常：" + cleanupError.Message, 3);
+            }
             var payload = VisualImageKnowledgeService.BuildCloudSyncRequest(
                 state.Shop.ShopKey, state.Shop.SellerNick);
             var requestSinceRevision = payload.Value<long?>("since_revision") ?? 0L;
