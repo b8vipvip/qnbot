@@ -997,6 +997,198 @@ namespace Bot.ChromeNs
             }
         }
 
+        private const int ImageKnowledgeChunkBytes = 1024 * 1024;
+
+        private static string ComputeImageChunkSha256(byte[] bytes)
+        {
+            using (var sha = SHA256.Create())
+                return BitConverter.ToString(sha.ComputeHash(bytes ?? new byte[0])).Replace("-", string.Empty).ToLowerInvariant();
+        }
+
+        private static async Task<HttpResponseMessage> SendImageTransferRequestAsync(
+            ShopWebState state, string token, HttpClient http, HttpMethod method, string url,
+            string shopKey, byte[] body, string contentType, string chunkSha256)
+        {
+            var response = await ShopRuntimeCredentialAuthority.SendWithUnauthorizedRecoveryAsync(
+                state.Shop, token, async requestToken =>
+                {
+                    using (var request = new HttpRequestMessage(method, url))
+                    {
+                        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", requestToken);
+                        request.Headers.TryAddWithoutValidation("Accept", "application/json");
+                        request.Headers.TryAddWithoutValidation("User-Agent", "qianniu-bot-image-knowledge-sync/2.0");
+                        request.Headers.TryAddWithoutValidation("X-Shop-Key", shopKey);
+                        if (!string.IsNullOrWhiteSpace(chunkSha256))
+                            request.Headers.TryAddWithoutValidation("X-Chunk-SHA256", chunkSha256);
+                        if (body != null)
+                            request.Content = new ByteArrayContent(body);
+                        if (request.Content != null && !string.IsNullOrWhiteSpace(contentType))
+                            request.Content.Headers.ContentType = new MediaTypeHeaderValue(contentType);
+                        return await http.SendAsync(request).ConfigureAwait(false);
+                    }
+                }).ConfigureAwait(false);
+            if (response.StatusCode == HttpStatusCode.Forbidden)
+            {
+                state.ImageKnowledgeForbiddenCount = Math.Min(12, state.ImageKnowledgeForbiddenCount + 1);
+                var delaySeconds = Math.Min(1800, 30 * Math.Pow(2, state.ImageKnowledgeForbiddenCount - 1));
+                state.ImageKnowledgeForbiddenUntilUtc = DateTime.UtcNow.AddSeconds(delaySeconds);
+                Log.ErrorWithMaxCount("图片知识分块传输收到HTTP 403，已暂停本店自动重试 "
+                    + ((int)delaySeconds) + " 秒；请检查当前客户端令牌与ShopKey授权。shopRef="
+                    + Hash(state.Shop.ShopKey).Substring(0, 12), 5);
+            }
+            return response;
+        }
+
+        private static async Task UploadImageKnowledgeChunkedAsync(
+            ShopWebState state, string serverUrl, string token, HttpClient http,
+            JObject item, long sinceRevision)
+        {
+            var imageBase64 = (string)item["image_base64"] ?? string.Empty;
+            if (imageBase64.Length == 0) return;
+            byte[] imageBytes;
+            try { imageBytes = Convert.FromBase64String(imageBase64); }
+            catch { throw new InvalidOperationException("图片知识本地图片编码无效，已停止同步。"); }
+            if (imageBytes.Length <= 0 || imageBytes.Length > 8 * 1024 * 1024)
+                throw new InvalidOperationException("图片知识原图大小超出分块同步限制。");
+            var imageSha = ((string)item["image_sha256"] ?? string.Empty).Trim().ToLowerInvariant();
+            if (imageSha.Length != 64 || !string.Equals(ComputeImageChunkSha256(imageBytes), imageSha, StringComparison.Ordinal))
+                throw new InvalidOperationException("图片知识原图 SHA-256 校验失败，拒绝上传。");
+
+            var shopKey = state.Shop.ShopKey;
+            var seller = state.Shop.SellerNick;
+            var entityId = (string)item["id"] ?? string.Empty;
+            var baseRevision = item.Value<long?>("base_revision") ?? 0L;
+            var session = VisualImageKnowledgeService.GetUploadSession(shopKey, seller, entityId);
+            if (session != null && (!string.Equals(session.ImageSha256, imageSha, StringComparison.OrdinalIgnoreCase)
+                || session.TotalBytes != imageBytes.Length || session.BaseRevision != baseRevision))
+            {
+                VisualImageKnowledgeService.ClearUploadSession(shopKey, seller, entityId);
+                session = null;
+            }
+
+            var root = serverUrl.TrimEnd('/') + "/api/runtime/v1/bot-web/image-knowledge/uploads";
+            if (session != null)
+            {
+                using (var status = await SendImageTransferRequestAsync(
+                    state, token, http, HttpMethod.Get, root + "/" + Uri.EscapeDataString(session.UploadId),
+                    shopKey, null, null, null).ConfigureAwait(false))
+                {
+                    if (status.StatusCode == HttpStatusCode.NotFound || (int)status.StatusCode == 410)
+                    {
+                        VisualImageKnowledgeService.ClearUploadSession(shopKey, seller, entityId);
+                        session = null;
+                    }
+                    else
+                    {
+                        var statusBody = await status.Content.ReadAsStringAsync().ConfigureAwait(false);
+                        if (!status.IsSuccessStatusCode)
+                            throw new Exception("图片分块续传状态查询失败 HTTP " + (int)status.StatusCode + " " + Safe(statusBody, 240));
+                        var statusJson = JObject.Parse(statusBody);
+                        if (string.Equals((string)statusJson["state"], "completed", StringComparison.OrdinalIgnoreCase))
+                        {
+                            using (var complete = await SendImageTransferRequestAsync(
+                                state, token, http, HttpMethod.Post, root + "/" + Uri.EscapeDataString(session.UploadId) + "/complete",
+                                shopKey, new byte[0], "application/json", null).ConfigureAwait(false))
+                            {
+                                var completedBody = await complete.Content.ReadAsStringAsync().ConfigureAwait(false);
+                                if (!complete.IsSuccessStatusCode)
+                                    throw new Exception("图片分块完成确认失败 HTTP " + (int)complete.StatusCode + " " + Safe(completedBody, 240));
+                                VisualImageKnowledgeService.ApplyCloudSyncResponse(shopKey, seller, JObject.Parse(completedBody));
+                            }
+                            VisualImageKnowledgeService.ClearUploadSession(shopKey, seller, entityId);
+                            return;
+                        }
+                    }
+                }
+            }
+
+            if (session == null)
+            {
+                var create = new JObject
+                {
+                    ["shop_key"] = shopKey,
+                    ["seller"] = seller,
+                    ["image_id"] = entityId,
+                    ["image_sha256"] = imageSha,
+                    ["total_bytes"] = imageBytes.Length,
+                    ["mime_type"] = (string)item["mime_type"] ?? "application/octet-stream",
+                    ["image_name"] = (string)item["image_name"] ?? string.Empty,
+                    ["base_revision"] = baseRevision,
+                    ["since_revision"] = sinceRevision,
+                    ["ocr_text"] = (string)item["ocr_text"] ?? string.Empty,
+                    ["hit_info"] = (string)item["hit_info"] ?? string.Empty,
+                    ["description"] = (string)item["description"] ?? string.Empty,
+                    ["enabled"] = item.Value<bool?>("enabled") ?? true
+                };
+                using (var response = await SendImageTransferRequestAsync(
+                    state, token, http, HttpMethod.Post, root, shopKey,
+                    Encoding.UTF8.GetBytes(create.ToString(Formatting.None)), "application/json", null).ConfigureAwait(false))
+                {
+                    var body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+                    if (!response.IsSuccessStatusCode)
+                        throw new Exception("创建图片分块上传会话失败 HTTP " + (int)response.StatusCode + " " + Safe(body, 240));
+                    var result = JObject.Parse(body);
+                    session = new VisualImageKnowledgeUploadSession
+                    {
+                        EntityId = entityId,
+                        ShopKey = shopKey,
+                        Seller = seller,
+                        UploadId = (string)result["upload_id"],
+                        ImageSha256 = imageSha,
+                        TotalBytes = imageBytes.Length,
+                        BaseRevision = baseRevision,
+                        SinceRevision = sinceRevision,
+                        CreatedAtTicks = DateTime.UtcNow.Ticks
+                    };
+                    VisualImageKnowledgeService.SaveUploadSession(shopKey, seller, session);
+                }
+            }
+
+            long nextOffset = 0;
+            using (var status = await SendImageTransferRequestAsync(
+                state, token, http, HttpMethod.Get, root + "/" + Uri.EscapeDataString(session.UploadId),
+                shopKey, null, null, null).ConfigureAwait(false))
+            {
+                var body = await status.Content.ReadAsStringAsync().ConfigureAwait(false);
+                if (!status.IsSuccessStatusCode)
+                    throw new Exception("读取图片分块续传位置失败 HTTP " + (int)status.StatusCode + " " + Safe(body, 240));
+                nextOffset = JObject.Parse(body).Value<long?>("next_offset") ?? 0L;
+            }
+            if (nextOffset < 0 || nextOffset > imageBytes.Length || (nextOffset != imageBytes.Length && nextOffset % ImageKnowledgeChunkBytes != 0))
+                throw new InvalidOperationException("服务端返回的图片续传 offset 无效。");
+
+            while (nextOffset < imageBytes.Length)
+            {
+                var count = (int)Math.Min(ImageKnowledgeChunkBytes, imageBytes.Length - nextOffset);
+                var chunk = new byte[count];
+                Buffer.BlockCopy(imageBytes, (int)nextOffset, chunk, 0, count);
+                var chunkSha = ComputeImageChunkSha256(chunk);
+                using (var response = await SendImageTransferRequestAsync(
+                    state, token, http, HttpMethod.Put,
+                    root + "/" + Uri.EscapeDataString(session.UploadId) + "/chunk?offset=" + nextOffset,
+                    shopKey, chunk, "application/octet-stream", chunkSha).ConfigureAwait(false))
+                {
+                    var body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+                    if (!response.IsSuccessStatusCode)
+                        throw new Exception("上传图片分块失败 HTTP " + (int)response.StatusCode + " " + Safe(body, 240));
+                    var result = JObject.Parse(body);
+                    nextOffset = result.Value<long?>("next_offset") ?? (nextOffset + count);
+                }
+            }
+
+            using (var response = await SendImageTransferRequestAsync(
+                state, token, http, HttpMethod.Post,
+                root + "/" + Uri.EscapeDataString(session.UploadId) + "/complete",
+                shopKey, new byte[0], "application/json", null).ConfigureAwait(false))
+            {
+                var body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+                if (!response.IsSuccessStatusCode)
+                    throw new Exception("提交图片分块上传失败 HTTP " + (int)response.StatusCode + " " + Safe(body, 240));
+                VisualImageKnowledgeService.ApplyCloudSyncResponse(shopKey, seller, JObject.Parse(body));
+            }
+            VisualImageKnowledgeService.ClearUploadSession(shopKey, seller, entityId);
+        }
+
         private static async Task SyncImageKnowledgeAsync(
             ShopWebState state, string serverUrl, string token)
         {
@@ -1013,7 +1205,21 @@ namespace Bot.ChromeNs
             using (var handler = new HttpClientHandler { UseProxy = true, Proxy = WebRequest.DefaultWebProxy })
             using (var http = new HttpClient(handler))
             {
-                http.Timeout = TimeSpan.FromSeconds(35);
+                http.Timeout = TimeSpan.FromSeconds(45);
+                var metadataUpserts = new JArray();
+                foreach (var item in requestUpserts.OfType<JObject>())
+                {
+                    if (!string.IsNullOrEmpty((string)item["image_base64"]))
+                    {
+                        await UploadImageKnowledgeChunkedAsync(
+                            state, serverUrl, token, http, item, requestSinceRevision).ConfigureAwait(false);
+                    }
+                    else
+                    {
+                        metadataUpserts.Add(item);
+                    }
+                }
+                payload["upserts"] = metadataUpserts;
                 using (var response = await ShopRuntimeCredentialAuthority.SendWithUnauthorizedRecoveryAsync(
                     state.Shop,
                     token,
@@ -1025,15 +1231,15 @@ namespace Bot.ChromeNs
                         {
                             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", requestToken);
                             request.Headers.TryAddWithoutValidation("Accept", "application/json");
-                            request.Headers.TryAddWithoutValidation("User-Agent", "qianniu-bot-image-knowledge-sync/1.0");
+                            request.Headers.TryAddWithoutValidation("User-Agent", "qianniu-bot-image-knowledge-sync/2.0");
                             request.Headers.TryAddWithoutValidation("X-Shop-Key", state.Shop.ShopKey);
                             request.Headers.TryAddWithoutValidation("X-Shop-Seller", state.Shop.SellerNick);
                             request.Content = new StringContent(payload.ToString(Formatting.None), Encoding.UTF8, "application/json");
                             return await http.SendAsync(request).ConfigureAwait(false);
                         }
-                    }))
+                    }).ConfigureAwait(false))
                 {
-                    var body = await response.Content.ReadAsStringAsync();
+                    var body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
                     if (response.StatusCode == HttpStatusCode.Forbidden)
                     {
                         state.ImageKnowledgeForbiddenCount = Math.Min(12, state.ImageKnowledgeForbiddenCount + 1);
@@ -1065,6 +1271,7 @@ namespace Bot.ChromeNs
                         Log.Info("图片知识云同步流量诊断: shopRef=" + Hash(state.Shop.ShopKey).Substring(0, 12)
                             + ", requestSinceRevision=" + requestSinceRevision
                             + ", requestUpserts=" + requestUpserts.Count
+                            + ", chunkedUploads=" + requestUpserts.OfType<JObject>().Count(x => !string.IsNullOrEmpty((string)x["image_base64"]))
                             + ", requestImageBytesApprox=" + (requestImageBase64Chars * 3L / 4L)
                             + ", responseRevision=" + (syncResponse.Value<long?>("revision") ?? 0L)
                             + ", responseCurrentRevision=" + (syncResponse.Value<long?>("current_revision") ?? 0L)
