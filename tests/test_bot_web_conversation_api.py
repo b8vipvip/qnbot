@@ -461,6 +461,12 @@ def test_runtime_image_sync_streams_revision_events_and_returns_bounded_blob_pag
                     "SELECT id,image_sha256 FROM bot_web_image_knowledge WHERE client_id=1 AND shop_key='shop-a'"
                 ).fetchall()
             ]
+        # SHA-256 is the identity for blob reuse; the local and cloud record IDs
+        # may legitimately differ after conflict reconciliation/re-keying.
+        known_images = [
+            {"id": "local-copy-" + item["id"], "image_sha256": item["image_sha256"]}
+            for item in known_images
+        ]
         metadata_only = conversations.runtime_image_knowledge_sync(
             types.SimpleNamespace(
                 shop_key="shop-a", seller="seller-a", since_revision=0,
