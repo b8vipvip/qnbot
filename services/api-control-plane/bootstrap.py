@@ -106,7 +106,7 @@ def initialize_control_plane_extensions() -> None:
     bot_shop_authorization.init_db()
     bot_web_bot_enabled.init_db()
     bot_web_conversation_knowledge.init_db()
-image_knowledge_chunk_transfer.init_db()
+    image_knowledge_chunk_transfer.init_db()
     client_data_backup.init_db()
     store_rule_sync.init_db()
     message_processing_traces.init_db()
