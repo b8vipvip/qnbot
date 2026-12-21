@@ -70,3 +70,12 @@ def test_range_download_negotiation_omits_base64_for_deltas_and_conflicts():
     assert 'getattr(data, "prefer_range_download", False)' in api
     assert 'and not getattr(data, "prefer_range_download", False)' in api
     assert "_image_row_payload(row, not known_image" in api
+
+
+def test_chunk_upload_complete_acknowledges_its_own_blob_without_echoing_base64():
+    module = read("services/api-control-plane/image_knowledge_chunk_transfer.py")
+    complete = module.split("def complete_upload(", 1)[1].split(
+        "@router.delete", 1
+    )[0]
+    assert 'known_images=[{"id": row["image_id"], "image_sha256": row["image_sha256"]}]' in complete
+    assert "image_api.runtime_image_knowledge_sync(data, request, client)" in complete
