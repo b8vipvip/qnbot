@@ -34,15 +34,15 @@ def test_conversation_change_recovers_active_seller_from_authoritative_or_duplic
     assert "return Activate(qn, sessionId, eventTargetId, true," in activate
 
 
-def test_settings_click_promotes_visible_desk_seller_before_opening_window():
+def test_settings_click_uses_exact_shop_scope_without_promoting_runtime_active_seller():
     source = text(SETTINGS)
     assert "var seller = DeskSellerBindingRegistry.GetSeller(desk)" in source
-    assert "ShopContextLocator.FindConnectedQnByShopKey(shopKey)" in source
     assert "QnAccountFinder.ResolveShopKeyForWindow(" in source
-    assert "ActiveShopSessionRegistry.ActivateFromFocusedWebView(" in source
-    assert '"settings-visible-desk"' in source
-    assert 'ReassertCurrent("settings-visible-desk")' in source
-    assert source.index("ActiveShopSessionRegistry.ActivateFromFocusedWebView(") < source.index("WndOption.MyShow(shopContext, Wnd)")
+    assert "DeskSellerBindingRegistry.IsMappedToDeskForReadOnlyUi(desk, shopContext)" in source
+    assert "WndOption.MyShow(shopContext, Wnd)" in source
+    assert "ActiveShopSessionRegistry.ActivateFromFocusedWebView(" not in source
+    assert "ReassertCurrent(" not in source
+    assert "settings-visible-desk" not in source
 
 
 def test_shop_runtime_logs_are_materialized_and_mirrored_by_live_seller_identity():

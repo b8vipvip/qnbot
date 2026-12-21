@@ -1,4 +1,5 @@
 using Bot.Automation.ChatDeskNs;
+using BotLib;
 using Bot.Automation.ChatDeskNs.Automators;
 using Bot.ChromeNs;
 using Bot.Options;
@@ -59,29 +60,10 @@ namespace Bot.AssistWindow.Widget
                 return;
             }
 
-            // Clicking Settings from the Bot panel is explicit user interaction with this visible
-            // Desk. Make that seller the authoritative settings scope before WndOption opens, so a
-            // stale ActiveShopSessionRegistry value from another customer-service tab can never
-            // replace the seller selected by the visible native composer.
-            var qn = ShopContextLocator.FindConnectedQnByShopKey(shopKey);
-            if (qn == null || qn.Seller == null
-                || !ActiveShopSessionRegistry.ActivateFromFocusedWebView(
-                    qn,
-                    qn.CDP == null ? string.Empty : qn.CDP.SessionId,
-                    qn.Seller.TargetId,
-                    string.Empty,
-                    "settings-visible-desk"))
-            {
-                MessageBox.Show(
-                    "已经识别到店铺身份，但对应的权威千牛会话尚未就绪。请等待店铺连接恢复后重试。",
-                    "店铺会话尚未就绪",
-                    MessageBoxButton.OK,
-                    MessageBoxImage.Information);
-                return;
-            }
-            ActiveShopSessionRegistry.ReassertCurrent("settings-visible-desk");
-            // 只允许当前活动客服使用当前可见输入框；将已验证的 ShopContext
-            // 直接传给设置窗口，避免再次通过可能重复的 seller nickname 解析身份。
+            // Settings are scoped by the exact ShopContext and Desk mapping. Opening a
+            // settings dialog is not evidence that the embedded WebView is focused and must
+            // not manufacture a fresh runtime focus proof or steal the active seller from
+            // another ShopKey.
             ShopContext shopContext;
             try
             {
@@ -90,12 +72,29 @@ namespace Bot.AssistWindow.Widget
             catch
             {
                 MessageBox.Show(
-                    "已确认店铺会话，但无法恢复对应的店铺配置身份。为避免打开错误店铺的设置，本次操作已停止。",
+                    "已识别到店铺身份，但无法恢复对应的店铺配置身份。为避免打开错误店铺的设置，本次操作已停止。",
                     "店铺配置身份无法恢复",
                     MessageBoxButton.OK,
                     MessageBoxImage.Warning);
                 return;
             }
+
+            if (!DeskSellerBindingRegistry.IsMappedToDeskForReadOnlyUi(desk, shopContext))
+            {
+                Log.Info("店铺设置入口拒绝：当前Desk未绑定到所选ShopKey: status=settings_scope_desk_mapping_missing"
+                    + ", shopRef=" + MyWebSocketServer.DiagnosticRef("shop", shopKey)
+                    + ", processId=" + desk.ProcessId
+                    + ", hwnd=" + desk.Hwnd.Handle);
+                MessageBox.Show(
+                    "已识别到店铺身份，但当前千牛接待窗口尚未建立与该店铺的精确绑定。请先在对应店铺的千牛窗口中切换一次客服/买家会话，再重新打开店铺设置。系统不会仅凭昵称猜测店铺，也不会伪造活动 WebView 焦点。",
+                    "店铺窗口尚未完成身份绑定",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Information);
+                return;
+            }
+
+            // The exact ShopContext is passed directly. This opens the selected store's
+            // settings without mutating the global active-session arbitration state.
             WndOption.MyShow(shopContext, Wnd);
         }
     }
