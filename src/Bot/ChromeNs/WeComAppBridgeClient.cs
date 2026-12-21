@@ -4,10 +4,12 @@ using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using System;
 using System.Collections.Generic;
+using System.Collections.Concurrent;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
+using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -19,6 +21,10 @@ namespace Bot.ChromeNs
         private static readonly ShopScopedPathProvider Paths = new ShopScopedPathProvider();
         private static readonly ShopProfileStore Profiles = new ShopProfileStore(Paths);
         private static int _started;
+        private static readonly ConcurrentDictionary<string, DateTime> ForbiddenUntilUtc =
+            new ConcurrentDictionary<string, DateTime>(StringComparer.Ordinal);
+        private static readonly ConcurrentDictionary<string, int> ForbiddenCounts =
+            new ConcurrentDictionary<string, int>(StringComparer.Ordinal);
 
         public static void Start()
         {
@@ -130,22 +136,45 @@ namespace Bot.ChromeNs
 
         private static async Task PollOnceAsync(ShopContext shop, string serverUrl, string token)
         {
+            if (shop == null) return;
+            var shopRef = Convert.ToBase64String(SHA256.Create().ComputeHash(
+                Encoding.UTF8.GetBytes(shop.ShopKey ?? string.Empty))).Substring(0, 12);
+            DateTime forbiddenUntil;
+            if (ForbiddenUntilUtc.TryGetValue(shopRef, out forbiddenUntil)
+                && forbiddenUntil > DateTime.UtcNow)
+                return;
             var next = await SendJsonAsync(
                 shop,
                 HttpMethod.Get,
                 serverUrl + "/api/runtime/v1/handoff/replies/next",
                 token,
                 null);
-            if (next.StatusCode == HttpStatusCode.NoContent) return;
+            if (next.StatusCode == HttpStatusCode.NoContent)
+            {
+                ForbiddenCounts.TryRemove(shopRef, out _);
+                ForbiddenUntilUtc.TryRemove(shopRef, out _);
+                return;
+            }
             if (!next.Success)
             {
-                if (next.StatusCode != HttpStatusCode.NotFound)
+                if (next.StatusCode == HttpStatusCode.Forbidden)
+                {
+                    var count = ForbiddenCounts.AddOrUpdate(shopRef, 1, (_, old) => Math.Min(12, old + 1));
+                    var delaySeconds = Math.Min(1800, 30 * Math.Pow(2, count - 1));
+                    ForbiddenUntilUtc[shopRef] = DateTime.UtcNow.AddSeconds(delaySeconds);
+                    using (ShopSettingsScope.Enter(shop))
+                        Log.Info("企业微信人工回复轮询收到HTTP 403，已暂停本店轮询 "
+                            + ((int)delaySeconds) + " 秒；请检查店铺令牌与授权绑定。shopRef=" + shopRef);
+                }
+                else if (next.StatusCode != HttpStatusCode.NotFound)
                 {
                     using (ShopSettingsScope.Enter(shop))
                         Log.Info("领取本店企业微信人工回复失败：" + next.Error);
                 }
                 return;
             }
+            ForbiddenCounts.TryRemove(shopRef, out _);
+            ForbiddenUntilUtc.TryRemove(shopRef, out _);
 
             var json = JObject.Parse(next.Body);
             var commandId = Convert.ToInt32(json["id"]);

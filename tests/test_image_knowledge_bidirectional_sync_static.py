@@ -186,7 +186,7 @@ def test_cloud_image_sync_streams_event_metadata_before_loading_page_blobs():
     assert "SELECT revision,'upsert' AS kind,id FROM bot_web_image_knowledge" in sync
     assert "UNION ALL" in sync
     assert "for event in events:" in sync
-    assert "SELECT length(image_bytes) AS size" in sync
+    assert "length(image_bytes) AS image_size" in sync
     assert "SELECT * FROM bot_web_image_knowledge" in sync
     assert "event_rows" not in sync and "delete_rows" not in sync
     assert "events = conn.execute" in sync
@@ -735,3 +735,73 @@ def test_image_sync_logs_revision_and_payload_sizes_without_sensitive_data():
     assert "Hash(state.Shop.ShopKey).Substring(0, 12)" in sync
     assert "GetLastCloudRevision" in service
     assert "Authorization" not in sync.split("图片知识云同步流量诊断:", 1)[1].split(";", 1)[0]
+
+
+def test_image_knowledge_replay_is_idempotent_and_forbidden_sync_is_backed_off():
+    api = read("services/api-control-plane/bot_web_conversation_knowledge.py")
+    service = read("src/Bot/ChromeNs/VisualImageKnowledgeService.cs")
+    sync = read("src/Bot/ChromeNs/BotWebConsoleSyncService.cs")
+    assert "acknowledged: List[Dict[str, Any]]" in api
+    assert "if unchanged:" in api
+    assert '"acknowledged": acknowledged' in api
+    assert 'response["acknowledged"]' in service
+    assert "sameVersion" in service
+    assert "ImageKnowledgeForbiddenUntilUtc" in sync
+    assert "ImageKnowledgeForbiddenCount" in sync
+    assert "HttpStatusCode.Forbidden" in sync
+
+
+def test_image_sync_advertises_local_hashes_and_omits_known_image_blobs():
+    api = read("services/api-control-plane/bot_web_conversation_knowledge.py")
+    service = read("src/Bot/ChromeNs/VisualImageKnowledgeService.cs")
+    assert "known_images: List[Dict[str, Any]]" in api
+    assert "known_image_hashes" in api
+    assert "known_image = client_has_image(row)" in api
+    assert "if not known_image:" in api
+    assert '"known_images"] = knownImages' in service
+    assert "Metadata-only delta" in service
+    assert "expectedSha" in service
+
+
+def test_image_blob_reuse_is_scoped_by_sha256_not_record_id():
+    api = read("services/api-control-plane/bot_web_conversation_knowledge.py")
+    service = read("src/Bot/ChromeNs/VisualImageKnowledgeService.cs")
+    assert "known_image_hashes" in api
+    assert "return str(row[\"image_sha256\"] or \"\").lower() in known_image_hashes" in api
+    assert 'Select("where ImageSha256=? and ShopKey=? and Seller=? limit 1"' in service
+
+
+def test_incremental_upload_omits_known_cloud_blob_and_can_request_missing_blob():
+    api = read("services/api-control-plane/bot_web_conversation_knowledge.py")
+    service = read("src/Bot/ChromeNs/VisualImageKnowledgeService.cs")
+    assert "elif current and not tombstone and current_revision == base_revision" in api
+    assert '"needs_blob": needs_blob' in api
+    assert "pending.CloudImageSha256, digest" in service
+    assert 'response["needs_blob"]' in service
+    needs_blob = service.split('var needsBlob = response["needs_blob"]', 1)[1].split(
+        "var revision = response.Value<long?>", 1
+    )[0]
+    assert "local.ImageSha256, sha" in needs_blob
+    assert (
+        "set CloudImageSha256='',SyncDirty=1 where EntityId=? and ShopKey=? and Seller=? and SyncDirty=1"
+        in needs_blob
+    )
+    assert "CloudRevision" not in needs_blob
+
+
+def test_cloud_acknowledged_image_hash_is_persisted_for_upload_deduplication():
+    service = read("src/Bot/ChromeNs/VisualImageKnowledgeService.cs")
+    assert "CloudImageSha256" in service
+    assert "add column CloudImageSha256" in service
+    assert "pending.CloudImageSha256, digest" in service
+    assert "CloudImageSha256=?" in service
+    assert "CloudImageSha256=''" in service
+
+
+def test_image_sync_blob_hash_deduplication_remains_shop_scoped():
+    api = read("services/api-control-plane/bot_web_conversation_knowledge.py")
+    service = read("src/Bot/ChromeNs/VisualImageKnowledgeService.cs")
+    assert "known_image_hashes" in api
+    assert "WHERE client_id=? AND shop_key=? AND id=?" in api
+    assert "where ImageSha256=? and ShopKey=? and Seller=? limit 1" in service
+    assert "ShopKey=? and Seller=?" in service
