@@ -24,7 +24,7 @@ def test_each_attached_settings_window_uses_its_bound_desk_seller_shopkey():
     entry = read("src/Bot/AssistWindow/Widget/RightPanel.SettingsEntry.cs")
     window = read("src/Bot/Options/WndOption.xaml.cs")
     assert "DeskSellerBindingRegistry.GetSeller(desk)" in entry
-    assert "ResolveSellerNameForWindow" in entry
+    assert "ResolveShopKeyForWindow" in entry
     assert "BindResolvedSeller" in entry
     assert "WndOption.MyShow(seller, Wnd);" in entry
     assert "WndOption.MyShow(Wnd.Desk.WndTitle, Wnd);" not in entry
