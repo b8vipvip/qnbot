@@ -62,7 +62,8 @@ def test_focused_webview_not_background_buyer_switch_owns_shared_desk():
     assert "DeskSellerBindingRegistry.BindResolvedSeller" in scanner
     assert "EnsureVisibleForMultiShopAttachedMode" in scanner
     assert "DeskSellerBindingRegistry.GetSeller(desk)" in settings
-    assert "同一个千牛接待窗口可以承载多个客服账号" in settings
+    assert "唯一确认对应的店铺身份" in settings
+    assert "稳定 TargetId/ShopKey" in settings
     assert "只允许当前活动客服使用当前可见输入框" in settings
 
 
