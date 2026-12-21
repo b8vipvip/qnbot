@@ -178,8 +178,17 @@ def test_desk_scanner_and_settings_entry_keep_exact_shopkey_end_to_end():
     assert "new QnChatWnd(" in finder and "candidate.ShopKey" in finder
     assert '"native-window-shopkey-identity", chatWnd.ShopKey' in scanner
     assert "DeskSellerBindingRegistry.GetShopKey(desk)" in settings
-    assert "ShopContextLocator.FindConnectedQnByShopKey(shopKey)" in settings
     assert "QN.FindExistingBySellerNick(seller)" not in settings
-    assert "ActivateFromFocusedWebView(" in settings
     assert "WndOption.MyShow(shopContext, Wnd)" in settings
     assert "WndOption.MyShow(seller, Wnd)" not in settings
+
+def test_settings_entry_uses_exact_read_only_desk_scope_without_fabricating_focus_proof():
+    settings = read("src/Bot/AssistWindow/Widget/RightPanel.SettingsEntry.cs")
+    assert "ShopContextLocator.ResolveRuntimeByShopKey(shopKey)" in settings
+    assert "DeskSellerBindingRegistry.IsMappedToDeskForReadOnlyUi(desk, shopContext)" in settings
+    assert "WndOption.MyShow(shopContext, Wnd)" in settings
+    assert "ActivateFromFocusedWebView(" not in settings
+    assert "ActiveShopSessionRegistry.ReassertCurrent(" not in settings
+    assert "settings-visible-desk" not in settings
+    assert "伪造活动 WebView 焦点" in settings
+    assert "settings_scope_desk_mapping_missing" in settings
