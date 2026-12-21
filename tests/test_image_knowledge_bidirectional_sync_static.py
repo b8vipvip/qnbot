@@ -761,3 +761,11 @@ def test_image_sync_advertises_local_hashes_and_omits_known_image_blobs():
     assert '"known_images"] = knownImages' in service
     assert "Metadata-only delta" in service
     assert "expectedSha" in service
+
+
+def test_image_blob_reuse_is_scoped_by_sha256_not_record_id():
+    api = read("services/api-control-plane/bot_web_conversation_knowledge.py")
+    service = read("src/Bot/ChromeNs/VisualImageKnowledgeService.cs")
+    assert "known_image_hashes" in api
+    assert "return str(row[\"image_sha256\"] or \"\").lower() in known_image_hashes" in api
+    assert 'Select("where ImageSha256=? and ShopKey=? and Seller=? limit 1"' in service
