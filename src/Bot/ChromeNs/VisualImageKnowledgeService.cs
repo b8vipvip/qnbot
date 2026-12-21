@@ -552,7 +552,9 @@ namespace Bot.ChromeNs
                             ["image_name"] = pending.ImageName ?? Path.GetFileName(pending.ImagePath),
                             ["mime_type"] = VisionImageResolver.DetectMime(bytes),
                             ["image_sha256"] = digest,
-                            ["image_base64"] = Convert.ToBase64String(bytes),
+                            ["image_base64"] = pending.CloudRevision > 0
+                                ? string.Empty
+                                : Convert.ToBase64String(bytes),
                             ["ocr_text"] = pending.OcrText ?? string.Empty,
                             ["hit_info"] = hitInfo,
                             ["description"] = pending.Description ?? string.Empty,
@@ -722,6 +724,27 @@ namespace Bot.ChromeNs
                         DbHelper.Db.Execute(
                             "update VisualImageKnowledgeEntry set SyncDirty=0,CloudRevision=? where EntityId=? and ShopKey=? and Seller=? and SyncDirty=1",
                             ack.Value<long?>("revision") ?? 0L, id, shop.ShopKey, seller);
+                    }
+                }
+            }
+
+            var needsBlob = response["needs_blob"] as JArray ?? new JArray();
+            if (needsBlob.Count > 0)
+            {
+                lock (Sync)
+                {
+                    foreach (var item in needsBlob.OfType<JObject>())
+                    {
+                        var id = Clean((string)item["id"], 80);
+                        var sha = Clean((string)item["image_sha256"], 64);
+                        var local = Select("where EntityId=? and ShopKey=? and Seller=? limit 1",
+                            id, shop.ShopKey, seller).FirstOrDefault();
+                        if (local == null || !local.SyncDirty
+                            || !string.Equals(local.ImageSha256, sha, StringComparison.OrdinalIgnoreCase))
+                            continue;
+                        DbHelper.Db.Execute(
+                            "update VisualImageKnowledgeEntry set CloudRevision=0,SyncDirty=1 where EntityId=? and ShopKey=? and Seller=? and SyncDirty=1",
+                            id, shop.ShopKey, seller);
                     }
                 }
             }
