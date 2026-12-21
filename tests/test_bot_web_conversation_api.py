@@ -480,6 +480,84 @@ def test_runtime_image_sync_streams_revision_events_and_returns_bounded_blob_pag
         assert all(item["image_sha256"] for item in metadata_only["upserts"])
 
 
+def test_runtime_image_sync_uses_cloud_blob_for_metadata_only_upload_and_requests_missing_blob(tmp_path, monkeypatch):
+    binding = types.ModuleType("bot_client_shop_binding")
+    binding._seller_identity_matches = lambda left, right: left == right
+    monkeypatch.setitem(sys.modules, "bot_client_shop_binding", binding)
+
+    with loaded_modules() as (core, conversations):
+        cp = FakeControlPlane(tmp_path / "image-sync-upload-metadata-only.db")
+        core._cp = cp
+        with cp.db() as conn:
+            conn.execute("CREATE TABLE client_tokens(id INTEGER PRIMARY KEY)")
+            conn.execute("INSERT INTO client_tokens(id) VALUES(1)")
+            conn.execute(
+                "CREATE TABLE bot_client_shop_binding(client_id INTEGER PRIMARY KEY,shop_key TEXT,seller TEXT)"
+            )
+            conn.execute(
+                "INSERT INTO bot_client_shop_binding(client_id,shop_key,seller) VALUES(1,'shop-a','seller-a')"
+            )
+            conn.execute(
+                "CREATE TABLE bot_client_state(client_id INTEGER PRIMARY KEY,seller_nicks_json TEXT)"
+            )
+            conn.execute(
+                "INSERT INTO bot_client_state(client_id,seller_nicks_json) VALUES(1,'[\"seller-a\"]')"
+            )
+        conversations.init_db()
+        raw = b"cloud-kept-image"
+        digest = hashlib.sha256(raw).hexdigest()
+        monkeypatch.setattr(conversations, "_decode_image_payload", lambda *_: (raw, digest, "image/png"))
+        request = types.SimpleNamespace(headers={"x-shop-key": "shop-a"})
+        initial = {
+            "id": "image-upload",
+            "base_revision": 0,
+            "image_base64": "ignored",
+            "mime_type": "image/png",
+            "image_sha256": digest,
+            "image_name": "upload.png",
+            "ocr_text": "ocr",
+            "hit_info": "hit",
+            "description": "before",
+            "enabled": True,
+            "updated_at": cp.iso_now(),
+        }
+        first = conversations.runtime_image_knowledge_sync(
+            types.SimpleNamespace(shop_key="shop-a", seller="seller-a", since_revision=0, upserts=[initial], deletes=[]),
+            request, client={"id": 1},
+        )
+        assert first["revision"] == 1
+        metadata_only = dict(initial)
+        metadata_only.update({
+            "base_revision": 1,
+            "image_base64": "",
+            "description": "after",
+            "updated_at": cp.iso_now(),
+        })
+        second = conversations.runtime_image_knowledge_sync(
+            types.SimpleNamespace(shop_key="shop-a", seller="seller-a", since_revision=1, upserts=[metadata_only], deletes=[]),
+            request, client={"id": 1},
+        )
+        assert second["revision"] == 2
+        assert second["needs_blob"] == []
+        with cp.db() as conn:
+            row = conn.execute(
+                "SELECT image_bytes,image_sha256,description,revision FROM bot_web_image_knowledge WHERE id='image-upload'"
+            ).fetchone()
+        assert bytes(row["image_bytes"]) == raw
+        assert row["image_sha256"] == digest
+        assert row["description"] == "after"
+        assert row["revision"] == 2
+
+        missing = dict(metadata_only)
+        missing.update({"id": "image-missing", "base_revision": 0, "image_base64": ""})
+        third = conversations.runtime_image_knowledge_sync(
+            types.SimpleNamespace(shop_key="shop-a", seller="seller-a", since_revision=2, upserts=[missing], deletes=[]),
+            request, client={"id": 1},
+        )
+        assert third["needs_blob"] == [{"id": "image-missing", "image_sha256": digest}]
+        assert third["revision"] == 2
+
+
 def test_runtime_image_sync_replay_of_identical_payload_is_noop_and_acknowledged(tmp_path, monkeypatch):
     binding = types.ModuleType("bot_client_shop_binding")
     binding._seller_identity_matches = lambda left, right: left == right
