@@ -584,6 +584,24 @@ namespace Bot.ChromeNs
             return EvaluateExpressionAsync(expression, description, InvokeTimeoutMs);
         }
 
+        /// <summary>
+        /// Executes a read-only identity probe against this CDPClient's physical page.
+        /// Unlike ordinary runtime calls, identity discovery must not be forwarded to
+        /// ResolvePreferredRuntimeClient: the caller is comparing this exact QN wrapper's
+        /// seller/TargetId/session with the page that produced the result. This method is
+        /// intentionally limited to identity discovery; it must never be used for sends
+        /// or page mutations.
+        /// </summary>
+        internal Task<string> EvaluatePhysicalPageIdentityExpressionAsync(string expression, string description)
+        {
+            if (string.IsNullOrWhiteSpace(expression)) return Task.FromResult(string.Empty);
+            return SendExecuteAndWaitAsync(
+                expression,
+                string.IsNullOrWhiteSpace(description) ? "PhysicalPageIdentityProbe" : description,
+                allowRetiredIdentityRead: true,
+                responseTimeoutMs: InvokeTimeoutMs);
+        }
+
         internal Task<string> EvaluateExpressionAsync(
             string expression,
             string description,
