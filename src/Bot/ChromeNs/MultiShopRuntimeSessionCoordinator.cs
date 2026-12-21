@@ -551,6 +551,14 @@ namespace Bot.ChromeNs
 
         internal static bool ValidateNativeSend(QN qn, out string reason)
         {
+            return ValidateNativeSend(qn, string.Empty, out reason);
+        }
+
+        // Revalidate the conversation that owns the pending reply at the physical
+        // dispatch boundary. A correct seller/session is not enough if QN has already
+        // switched to another buyer while AI generation or UI scheduling was in flight.
+        internal static bool ValidateNativeSend(QN qn, string expectedBuyer, out string reason)
+        {
             reason = string.Empty;
             if (qn == null || qn.Seller == null) { reason = "QN卖家身份为空"; return false; }
             var seller = (qn.Seller.Nick ?? string.Empty).Trim();
@@ -569,6 +577,19 @@ namespace Bot.ChromeNs
             var desk = DeskSellerBindingRegistry.FindSellerDesk(seller, shopKey);
             var foregroundDeskProvesSeller = desk != null
                 && DeskSellerBindingRegistry.IsSellerForDesk(desk, seller, shopKey);
+
+            // Resolve buyer aliases outside the global active-session lock. Alias resolution
+            // may consult the shop profile store; never hold Sync across that work.
+            if (!string.IsNullOrWhiteSpace(expectedBuyer))
+            {
+                var currentBuyer = qn.Buyer == null ? string.Empty : (qn.Buyer.Nick ?? string.Empty).Trim();
+                if (currentBuyer.Length == 0
+                    || !BuyerIdentityAliasService.AreEquivalent(seller, currentBuyer, expectedBuyer))
+                {
+                    reason = "当前买家会话与待发送目标不一致或缺失";
+                    return false;
+                }
+            }
 
             lock (Sync)
             {

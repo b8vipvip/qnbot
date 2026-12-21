@@ -260,8 +260,8 @@ def test_manual_takeover_is_rechecked_at_each_last_mile_send_path():
     assert '"发送前答案时效检查", preSendGuard' in guard
     assert "Action manualReplyObserver, Func<bool> preSendGuard" in native_method
     assert "TryTriggerSendViaCdpDomAsync(" in native_method and "preSendGuard" in native_method
-    assert "preSendGuard, buyer, text, shopKey, watchdogId, attempt => { hwndAttempt = attempt; recordPhysicalAttempt?.Invoke(attempt); },\n                    cancellationToken)" in native_method
-    assert "TryInvokeCachedSendButtonNow(preSendGuard, currentShopKey =>" in native_method
+    assert "physicalSendGuard, buyer, text, shopKey, watchdogId, attempt => { hwndAttempt = attempt; recordPhysicalAttempt?.Invoke(attempt); },\n                    cancellationToken)" in native_method
+    assert "TryInvokeCachedSendButtonNow(physicalSendGuard, currentShopKey =>" in native_method
     assert "manualTakeoverCheck" not in native_method
     assert "manualTakeoverCheck" not in open_send
 
@@ -418,8 +418,8 @@ def test_final_guard_is_carried_to_the_last_moment_of_each_qianniu_physical_send
     assert "Action manualReplyObserver, Func<bool> preSendGuard" in native
     assert "CreatePhysicalSendFence(preSendGuard" in native
     assert "DispatchPhysicalSend(preSendGuard" in native
-    assert "preSendGuard, buyer, text, shopKey, watchdogId, attempt => { hwndAttempt = attempt; recordPhysicalAttempt?.Invoke(attempt); },\n                    cancellationToken)" in native
-    assert "TryInvokeCachedSendButtonNow(preSendGuard, currentShopKey =>" in native
+    assert "physicalSendGuard, buyer, text, shopKey, watchdogId, attempt => { hwndAttempt = attempt; recordPhysicalAttempt?.Invoke(attempt); },\n                    cancellationToken)" in native
+    assert "TryInvokeCachedSendButtonNow(physicalSendGuard, currentShopKey =>" in native
     assert "MarkPhysicalSendStarted(" not in qnrpa
     assert "SellerNick, buyer, text, shopKey, watchdogId, out captured" in qnrpa
     assert "MarkPhysicalSendRejected(" not in native
@@ -893,7 +893,7 @@ def test_legacy_text_uia_uses_its_original_watchdog_for_both_actions():
     claim = compat.index("SellerNick, buyer, text, shopKey, watchdogId, out captured", scoped)
     assert claim < compat.index("TryClickCachedSendButtonNow(preSendGuard, captureAttempt, cancellationToken, () => legacyAttempt)", claim)
     assert claim < compat.index("TryInvokeCachedSendButtonNow(preSendGuard, captureAttempt, cancellationToken, () => legacyAttempt)", claim)
-    assert "buyer, text, sendStart, shopKey, watchdogId, manualReplyObserver, preSendGuard" in native
+    assert "buyer, text, sendStart, shopKey, watchdogId, manualReplyObserver, physicalSendGuard" in native
     fence = qnrpa.split("private Func<Action, bool> CreatePhysicalSendFence", 1)[1].split(
         "private bool DispatchPhysicalSend", 1
     )[0]

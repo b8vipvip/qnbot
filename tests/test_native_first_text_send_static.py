@@ -84,7 +84,7 @@ def test_dom_send_is_pinned_to_the_verified_authoritative_shop_session():
     ]
     assert send.index("VerifyShopIdentityBeforeSendAsync(shopKey)") < send.index("TryTriggerSendViaCdpDomAsync")
     assert "TryTriggerSendViaCdpDomAsync(" in send
-    assert "buyer, text, shopKey, watchdogId, sourceClient, preSendGuard," in send
+    assert "buyer, text, shopKey, watchdogId, sourceClient, physicalSendGuard," in send
     assert "attempt => { domAttempt = attempt; recordPhysicalAttempt?.Invoke(attempt); }" in send
     assert send.index("IsExpectedShopSessionCurrent(sourceClient, shopKey)") < send.index("TryTriggerSendViaCdpDomAsync")
     assert "SetSendIndeterminate(\"CDP页面发送后会话复核\"" in send

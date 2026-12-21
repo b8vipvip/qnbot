@@ -29,3 +29,27 @@ def test_readiness_probe_does_not_switch_visible_seller():
     assert "ValidateNativeSend" in readiness
     assert "RequestSellerActivationForPendingSend" not in readiness
     assert "OpenChat(" not in readiness
+
+def test_physical_send_revalidates_exact_shop_session_and_target_buyer_after_generation():
+    coordinator = (ROOT / "src" / "Bot" / "ChromeNs" / "MultiShopRuntimeSessionCoordinator.cs").read_text(encoding="utf-8-sig")
+    native = (ROOT / "src" / "Bot" / "ChromeNs" / "QNRpa.NativeSend.cs").read_text(encoding="utf-8-sig")
+    validate = coordinator.split(
+        "internal static bool ValidateNativeSend(QN qn, string expectedBuyer, out string reason)",
+        1,
+    )[1].split("internal static void ReassertCurrent", 1)[0]
+    send = native.split(
+        "private async Task<bool> TrySendTextNativeFirstAsync(",
+        1,
+    )[1].split("private async Task<bool> RevalidateNativeFallbackDraftAsync", 1)[0]
+
+    assert "qn.Buyer == null" in validate
+    assert "BuyerIdentityAliasService.AreEquivalent(seller, currentBuyer, expectedBuyer)" in validate
+    assert "当前买家会话与待发送目标不一致或缺失" in validate
+    assert "Func<bool> physicalSendGuard = () =>" in send
+    assert "RuntimeShopCount() <= 1" in send
+    assert "ResolveShopKey()" in send
+    assert "ActiveShopSessionRegistry.ValidateNativeSend(_qn, buyer, out identityReason)" in send
+    assert "sourceClient, physicalSendGuard" in send
+    assert "physicalSendGuard, buyer, text, shopKey" in send
+    assert "TryInvokeCachedSendButtonNow(physicalSendGuard" in send
+    assert "manualReplyObserver, physicalSendGuard, recordPhysicalAttempt" in send
