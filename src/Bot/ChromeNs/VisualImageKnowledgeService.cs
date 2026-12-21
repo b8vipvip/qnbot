@@ -33,6 +33,7 @@ namespace Bot.ChromeNs
         public long UpdatedAtTicks { get; set; }
         public bool SyncDirty { get; set; }
         public long CloudRevision { get; set; }
+        public string CloudImageSha256 { get; set; }
     }
 
     internal sealed class VisualImageKnowledgeSyncTombstone
@@ -200,6 +201,9 @@ namespace Bot.ChromeNs
             entry.CloudRevision = Math.Max(entry.CloudRevision, Math.Max(
                 old == null ? 0 : old.CloudRevision,
                 oldTombstone == null ? 0 : oldTombstone.CloudRevision));
+            // Remember which image bytes are already acknowledged by the cloud.
+            // Metadata edits can then be synchronized without re-uploading the blob.
+            entry.CloudImageSha256 = old == null ? string.Empty : (old.CloudImageSha256 ?? string.Empty);
             // Preserve an unprocessed disable even if a later upsert re-enables the
             // image before reconciliation; dependent facts still need explicit review.
             entry.EvidenceRevocationPending = (old != null && old.EvidenceRevocationPending)
@@ -552,7 +556,8 @@ namespace Bot.ChromeNs
                             ["image_name"] = pending.ImageName ?? Path.GetFileName(pending.ImagePath),
                             ["mime_type"] = VisionImageResolver.DetectMime(bytes),
                             ["image_sha256"] = digest,
-                            ["image_base64"] = pending.CloudRevision > 0
+                            ["image_base64"] = string.Equals(
+                                pending.CloudImageSha256, digest, StringComparison.OrdinalIgnoreCase)
                                 ? string.Empty
                                 : Convert.ToBase64String(bytes),
                             ["ocr_text"] = pending.OcrText ?? string.Empty,
@@ -640,7 +645,7 @@ namespace Bot.ChromeNs
                 lock (Sync)
                 {
                     DbHelper.Db.Execute(
-                        "update VisualImageKnowledgeEntry set SyncDirty=1,CloudRevision=0 where ShopKey=? and Seller=?",
+                        "update VisualImageKnowledgeEntry set SyncDirty=1,CloudRevision=0,CloudImageSha256='' where ShopKey=? and Seller=?",
                         shop.ShopKey, seller);
                     DbHelper.Db.Execute(
                         "update VisualImageKnowledgeSyncTombstone set SyncDirty=1,CloudRevision=0 where ShopKey=? and Seller=? and IdentityRetiredOnly=0",
@@ -722,8 +727,8 @@ namespace Bot.ChromeNs
                             && local.Enabled == (ack.Value<bool?>("enabled") ?? true);
                         if (!sameVersion) continue;
                         DbHelper.Db.Execute(
-                            "update VisualImageKnowledgeEntry set SyncDirty=0,CloudRevision=? where EntityId=? and ShopKey=? and Seller=? and SyncDirty=1",
-                            ack.Value<long?>("revision") ?? 0L, id, shop.ShopKey, seller);
+                            "update VisualImageKnowledgeEntry set SyncDirty=0,CloudRevision=?,CloudImageSha256=? where EntityId=? and ShopKey=? and Seller=? and SyncDirty=1",
+                            ack.Value<long?>("revision") ?? 0L, sha, id, shop.ShopKey, seller);
                     }
                 }
             }
@@ -743,7 +748,7 @@ namespace Bot.ChromeNs
                             || !string.Equals(local.ImageSha256, sha, StringComparison.OrdinalIgnoreCase))
                             continue;
                         DbHelper.Db.Execute(
-                            "update VisualImageKnowledgeEntry set CloudRevision=0,SyncDirty=1 where EntityId=? and ShopKey=? and Seller=? and SyncDirty=1",
+                            "update VisualImageKnowledgeEntry set CloudImageSha256='',SyncDirty=1 where EntityId=? and ShopKey=? and Seller=? and SyncDirty=1",
                             id, shop.ShopKey, seller);
                     }
                 }
@@ -1041,8 +1046,8 @@ namespace Bot.ChromeNs
                     // atomic relative to local Save/Delete operations.
                     Save(shop.ShopKey, seller, entry, temp);
                     DbHelper.Db.Execute(
-                        "update VisualImageKnowledgeEntry set Enabled=?,SyncDirty=0,CloudRevision=? where EntityId=? and ShopKey=? and Seller=?",
-                        cloudEnabled ? 1 : 0, revision, id, shop.ShopKey, seller);
+                        "update VisualImageKnowledgeEntry set Enabled=?,SyncDirty=0,CloudRevision=?,CloudImageSha256=? where EntityId=? and ShopKey=? and Seller=?",
+                        cloudEnabled ? 1 : 0, revision, sha, id, shop.ShopKey, seller);
                     DbHelper.Db.Execute(
                         "delete from VisualImageKnowledgeSyncTombstone where EntityId=? and ShopKey=? and Seller=?",
                         id, shop.ShopKey, seller);
@@ -1761,11 +1766,12 @@ public static void ReconcilePendingEvidenceRevocations(string shopKey, string se
             lock (Sync)
             {
                 if (_schemaReady != 0) return;
-                DbHelper.Db.Execute("create table if not exists VisualImageKnowledgeEntry (EntityId text primary key not null,ShopKey text not null,Seller text not null,ImageSha256 text not null,ImagePath text not null,ImageName text not null default '',OcrText text,HitInfo text not null default '',Description text not null,Enabled integer not null default 1,CreatedAtTicks integer not null default 0,UpdatedAtTicks integer not null default 0,SyncDirty integer not null default 1,CloudRevision integer not null default 0)");
+                DbHelper.Db.Execute("create table if not exists VisualImageKnowledgeEntry (EntityId text primary key not null,ShopKey text not null,Seller text not null,ImageSha256 text not null,ImagePath text not null,ImageName text not null default '',OcrText text,HitInfo text not null default '',Description text not null,Enabled integer not null default 1,CreatedAtTicks integer not null default 0,UpdatedAtTicks integer not null default 0,SyncDirty integer not null default 1,CloudRevision integer not null default 0,CloudImageSha256 text not null default '')");
                 try { DbHelper.Db.Execute("alter table VisualImageKnowledgeEntry add column ImageName text not null default ''"); } catch { }
                 try { DbHelper.Db.Execute("alter table VisualImageKnowledgeEntry add column HitInfo text not null default ''"); } catch { }
                 try { DbHelper.Db.Execute("alter table VisualImageKnowledgeEntry add column SyncDirty integer not null default 1"); } catch { }
                 try { DbHelper.Db.Execute("alter table VisualImageKnowledgeEntry add column CloudRevision integer not null default 0"); } catch { }
+                try { DbHelper.Db.Execute("alter table VisualImageKnowledgeEntry add column CloudImageSha256 text not null default ''"); } catch { }
                 try { DbHelper.Db.Execute("alter table VisualImageKnowledgeEntry add column EvidenceRevocationPending integer not null default 0"); }
                 catch (Exception ex)
                 {
