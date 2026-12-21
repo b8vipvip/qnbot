@@ -1,0 +1,56 @@
+from pathlib import Path
+
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def read(path):
+    return (ROOT / path).read_text(encoding="utf-8-sig")
+
+
+def test_windows_image_sync_uses_binary_chunks_instead_of_base64_json_upload():
+    sync = read("src/Bot/ChromeNs/BotWebConsoleSyncService.cs")
+    assert "UploadImageKnowledgeChunkedAsync" in sync
+    assert "ImageKnowledgeChunkBytes = 1024 * 1024" in sync
+    assert '"/api/runtime/v1/bot-web/image-knowledge/uploads"' in sync
+    assert '"/chunk?offset="' in sync
+    assert '"/complete"' in sync
+    assert '"X-Chunk-SHA256"' in sync
+    assert "application/octet-stream" in sync
+    assert "payload[\"upserts\"] = metadataUpserts" in sync
+    assert "ComputeImageChunkSha256(imageBytes)" in sync
+
+
+def test_windows_image_sync_persists_upload_id_and_resumes_from_server_offset():
+    sync = read("src/Bot/ChromeNs/BotWebConsoleSyncService.cs")
+    visual = read("src/Bot/ChromeNs/VisualImageKnowledgeService.cs")
+    assert "GetUploadSession(shopKey, seller, entityId)" in sync
+    assert "SaveUploadSession(shopKey, seller, session)" in sync
+    assert "ClearUploadSession(shopKey, seller, entityId)" in sync
+    assert 'Value<long?>("next_offset")' in sync
+    assert "while (nextOffset < imageBytes.Length)" in sync
+    assert "VisualImageKnowledgeUploadSession" in visual
+    assert "UploadId" in visual
+    assert "VisualImageKnowledgeUploadSession GetUploadSession" in visual
+    assert "VisualImageKnowledgeUploadSession(EntityId,ShopKey,Seller,UploadId" in visual
+
+
+def test_windows_image_transfer_validates_image_and_chunk_hashes_and_shop_scope():
+    sync = read("src/Bot/ChromeNs/BotWebConsoleSyncService.cs")
+    assert "ComputeImageChunkSha256" in sync
+    assert "imageSha" in sync
+    assert "state.Shop.ShopKey" in sync
+    assert "X-Shop-Key" in sync
+    assert "X-Chunk-SHA256" in sync
+    assert "ImageKnowledgeForbiddenUntilUtc" in sync
+    assert "分块传输收到HTTP 403" in sync
+
+
+def test_windows_client_replays_completion_after_restart_and_keeps_metadata_sync():
+    sync = read("src/Bot/ChromeNs/BotWebConsoleSyncService.cs")
+    assert 'statusJson["state"], "completed"' in sync
+    assert '"/complete"' in sync
+    assert "ApplyCloudSyncResponse(shopKey, seller" in sync
+    assert "metadataUpserts.Add(item)" in sync
+    assert "payload[\"upserts\"] = metadataUpserts" in sync
+    assert "VisualImageKnowledgeService.ClearUploadSession" in sync
