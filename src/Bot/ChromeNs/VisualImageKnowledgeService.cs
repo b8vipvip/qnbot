@@ -918,8 +918,13 @@ namespace Bot.ChromeNs
                 // server confirms the exact SHA-256 already held by this shop.
                 var reuseId = Clean(duplicateLocalId, 80);
                 if (reuseId.Length == 0) reuseId = id;
-                var localImage = Select("where EntityId=? and ShopKey=? and Seller=? limit 1",
-                    reuseId, shop.ShopKey, seller).FirstOrDefault();
+                var localImage = reuseId.Length > 0
+                    ? Select("where EntityId=? and ShopKey=? and Seller=? limit 1",
+                        reuseId, shop.ShopKey, seller).FirstOrDefault()
+                    : null;
+                if (localImage == null)
+                    localImage = Select("where ImageSha256=? and ShopKey=? and Seller=? limit 1",
+                        expectedSha, shop.ShopKey, seller).FirstOrDefault();
                 if (localImage == null
                     || !string.Equals(localImage.ImageSha256, expectedSha, StringComparison.OrdinalIgnoreCase)
                     || !IsManagedImagePath(localImage.ImagePath, GetImageDirectory(shop))
