@@ -69,6 +69,8 @@ def test_windows_client_uses_resumable_range_download_for_cloud_blobs():
     assert "ComputeImageChunkSha256(File.ReadAllBytes(tempPath))" in sync
     assert "GetRangeDownloadTempPath" in visual
     assert "HasVerifiedLocalImage" in visual
+    assert "reusableLocalEntityId" in sync
+    assert "(string)conflict[\"local_id\"]" in sync
     assert "FileMode.Append" in sync
     assert "HttpStatusCode.RequestedRangeNotSatisfiable" in sync
     assert "restartedAfterInvalidOffset" in sync
