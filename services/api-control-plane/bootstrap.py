@@ -26,6 +26,7 @@ import conditional_business_advice
 import console_cache_guard
 import deep_test_guard
 import github_vless_proxy
+import image_knowledge_chunk_transfer
 import message_processing_traces
 import knowledge_v2_sync
 import manual_recharge
@@ -80,6 +81,7 @@ version_update_admin.install(control_plane)
 server_runtime_logs.install(control_plane)
 bot_web_bot_qa.install(control_plane)
 bot_web_conversation_knowledge.install(control_plane)
+image_knowledge_chunk_transfer.install(control_plane)
 client_data_backup.install(control_plane)
 store_rule_sync.install(control_plane)
 runtime_shop_ai_proxy.install(control_plane)
@@ -104,6 +106,7 @@ def initialize_control_plane_extensions() -> None:
     bot_shop_authorization.init_db()
     bot_web_bot_enabled.init_db()
     bot_web_conversation_knowledge.init_db()
+image_knowledge_chunk_transfer.init_db()
     client_data_backup.init_db()
     store_rule_sync.init_db()
     message_processing_traces.init_db()
