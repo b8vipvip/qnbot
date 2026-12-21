@@ -1033,6 +1033,17 @@ namespace Bot.ChromeNs
                 .OfType<VisualImageKnowledgeSyncState>().FirstOrDefault();
         }
 
+        internal static long GetLastCloudRevision(string shopKey, string seller)
+        {
+            var shop = ResolveScope(shopKey, seller);
+            EnsureSchema();
+            lock (Sync)
+            {
+                var state = SelectSyncState(shop.ShopKey, shop.SellerNick);
+                return state == null ? 0L : Math.Max(0L, state.LastCloudRevision);
+            }
+        }
+
                 private static void ReconcilePendingDeletedImageKnowledge(ShopContext shop)
         {
             if (shop == null || string.IsNullOrWhiteSpace(shop.ShopKey)) return;
