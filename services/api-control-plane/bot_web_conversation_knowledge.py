@@ -838,6 +838,11 @@ def runtime_image_knowledge_sync(
                         conflicts.append({"kind":"upsert","item":_image_row_payload(current, not client_has_image(current))})
                     elif tombstone:
                         conflicts.append({"kind":"delete","item":_image_tombstone_payload(tombstone)})
+                    else:
+                        # The cloud row may have been removed by a restore or
+                        # retention operation while the client still holds an old
+                        # revision. Request the blob at the next safe retry.
+                        needs_blob.append({"id": image_id, "image_sha256": expected_sha})
                 else:
                     needs_blob.append({"id": image_id, "image_sha256": expected_sha})
                 continue
