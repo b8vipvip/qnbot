@@ -58,8 +58,14 @@ def test_image_build_uses_isolated_docker_config_without_skipping_gate():
     assert 'mkdir -p "$DOCKER_CONFIG"' in build_step
 
 
-def test_shopkey_authorization_router_is_included_in_runtime_container_image():
+def test_runtime_router_modules_are_included_in_container_and_deployment_package():
     dockerfile = text("services/api-control-plane/Dockerfile")
     copy_line = next(line for line in dockerfile.splitlines() if line.startswith("COPY app.py "))
     assert "bot_shop_authorization.py" in copy_line
     assert (ROOT / "services" / "api-control-plane" / "bot_shop_authorization.py").is_file()
+    assert "image_knowledge_chunk_transfer.py" in copy_line
+    assert (ROOT / "services" / "api-control-plane" / "image_knowledge_chunk_transfer.py").is_file()
+
+    workflow = text(".github/workflows/api-control-plane-ci.yml")
+    package_step = workflow.split("      - name: Upload Ubuntu deployment package\n", 1)[1]
+    assert "services/api-control-plane/image_knowledge_chunk_transfer.py" in package_step

@@ -264,6 +264,7 @@ jobs:
             services/api-control-plane/bot_web_ai_model_settings.py
             services/api-control-plane/bot_web_auto_reply_rules.py
             services/api-control-plane/bot_web_bot_enabled.py
+            services/api-control-plane/image_knowledge_chunk_transfer.py
             services/api-control-plane/scheduled_deep_test_retry.py
             services/api-control-plane/runtime_embedding_guard.py
             services/api-control-plane/runtime_auth_failures.py
