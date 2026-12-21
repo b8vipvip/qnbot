@@ -788,3 +788,12 @@ def test_cloud_acknowledged_image_hash_is_persisted_for_upload_deduplication():
     assert "pending.CloudImageSha256, digest" in service
     assert "CloudImageSha256=?" in service
     assert "CloudImageSha256=''" in service
+
+
+def test_image_sync_blob_hash_deduplication_remains_shop_scoped():
+    api = read("services/api-control-plane/bot_web_conversation_knowledge.py")
+    service = read("src/Bot/ChromeNs/VisualImageKnowledgeService.cs")
+    assert "known_image_hashes" in api
+    assert "WHERE client_id=? AND shop_key=? AND id=?" in api
+    assert "where ImageSha256=? and ShopKey=? and Seller=? limit 1" in service
+    assert "ShopKey=? and Seller=?" in service
