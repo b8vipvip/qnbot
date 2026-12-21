@@ -439,6 +439,8 @@ def _validate_image_sync_payload_size(upserts: List[Dict[str, Any]]) -> int:
         image_base64 = item.get("image_base64")
         if not isinstance(image_base64, str):
             raise HTTPException(status_code=400, detail="图片知识同步缺少有效的Base64图片数据")
+        if not image_base64:
+            continue
         total_chars += len(image_base64)
         if total_chars > _MAX_IMAGE_SYNC_BASE64_CHARS:
             raise HTTPException(status_code=413, detail="单次图片知识同步的Base64数据超过8 MB原图预算")
@@ -777,18 +779,20 @@ def runtime_image_knowledge_sync(
 
     conflicts: List[Dict[str, Any]] = []
     acknowledged: List[Dict[str, Any]] = []
+    needs_blob: List[Dict[str, str]] = []
     with _IMAGE_KNOWLEDGE_LOCK, core._cp.db() as conn:
         conn.execute("BEGIN IMMEDIATE")
         canonical = _require_image_shop_scope(client_id, data.shop_key, data.seller, conn)
         initial_revision = _current_image_revision(conn, client_id, data.shop_key)
         for item in data.upserts:
             image_id = _safe_image_id(item.get("id"))
-            raw, digest, mime = _decode_image_payload(
-                str(item.get("image_base64") or ""),
-                str(item.get("mime_type") or ""),
-                str(item.get("image_sha256") or ""),
-            )
             base_revision = _sync_revision(item.get("base_revision"), "base_revision")
+            expected_sha = _safe_text(item.get("image_sha256"), 64).lower()
+            if not re.fullmatch(r"[0-9a-f]{64}", expected_sha):
+                raise HTTPException(status_code=400, detail="图片知识SHA-256格式无效")
+            image_base64 = item.get("image_base64") or ""
+            if not isinstance(image_base64, str):
+                raise HTTPException(status_code=400, detail="图片知识同步缺少有效的Base64图片数据")
             global_id = conn.execute(
                 "SELECT client_id,shop_key FROM bot_web_image_knowledge WHERE id=?",
                 (image_id,),
@@ -806,6 +810,37 @@ def runtime_image_knowledge_sync(
             current_row_revision = int(current["revision"] or 0) if current else 0
             tombstone_revision = int(tombstone["revision"] or 0) if tombstone else 0
             current_revision = max(current_row_revision, tombstone_revision)
+            if image_base64:
+                raw, digest, mime = _decode_image_payload(
+                    image_base64,
+                    str(item.get("mime_type") or ""),
+                    expected_sha,
+                )
+            elif current and not tombstone and current_revision == base_revision:
+                # Existing cloud blob can satisfy a metadata-only upsert. The
+                # client sends bytes only for first upload or when CloudRevision
+                # was reset after the server explicitly requested the blob.
+                raw = bytes(current["image_bytes"] or b"")
+                digest = hashlib.sha256(raw).hexdigest()
+                mime = str(current["mime_type"] or "")
+                if not raw or len(raw) > 8 * 1024 * 1024 or digest != expected_sha:
+                    needs_blob.append({"id": image_id, "image_sha256": expected_sha})
+                    continue
+                requested_mime = _safe_text(item.get("mime_type"), 40)
+                if requested_mime and requested_mime.lower() != mime.lower():
+                    needs_blob.append({"id": image_id, "image_sha256": expected_sha})
+                    continue
+            else:
+                if current_revision != base_revision:
+                    if tombstone and tombstone_revision >= current_row_revision:
+                        conflicts.append({"kind":"delete","item":_image_tombstone_payload(tombstone)})
+                    elif current:
+                        conflicts.append({"kind":"upsert","item":_image_row_payload(current, not client_has_image(current))})
+                    elif tombstone:
+                        conflicts.append({"kind":"delete","item":_image_tombstone_payload(tombstone)})
+                else:
+                    needs_blob.append({"id": image_id, "image_sha256": expected_sha})
+                continue
             # A retry of an already committed image must be a true no-op. Without
             # this guard, a client whose local clock/edit state keeps SyncDirty set
             # can upload identical bytes every cycle and manufacture a new revision
@@ -1035,6 +1070,7 @@ def runtime_image_knowledge_sync(
         "deletes": deletes,
         "conflicts": conflicts,
         "acknowledged": acknowledged,
+        "needs_blob": needs_blob,
     }
 
 
