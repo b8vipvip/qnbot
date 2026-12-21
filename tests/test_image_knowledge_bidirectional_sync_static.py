@@ -805,3 +805,12 @@ def test_image_sync_blob_hash_deduplication_remains_shop_scoped():
     assert "WHERE client_id=? AND shop_key=? AND id=?" in api
     assert "where ImageSha256=? and ShopKey=? and Seller=? limit 1" in service
     assert "ShopKey=? and Seller=?" in service
+
+
+def test_missing_blob_retry_preserves_revision_compare_and_swap():
+    service = read("src/Bot/ChromeNs/VisualImageKnowledgeService.cs")
+    start = service.index('var needsBlob = response["needs_blob"]')
+    end = service.index("var revision = response.Value<long?>", start)
+    retry = service[start:end]
+    assert "CloudImageSha256='',SyncDirty=1" in retry
+    assert "CloudRevision=0" not in retry
