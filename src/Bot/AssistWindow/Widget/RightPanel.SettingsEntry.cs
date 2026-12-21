@@ -80,7 +80,21 @@ namespace Bot.AssistWindow.Widget
                 return;
             }
             ActiveShopSessionRegistry.ReassertCurrent("settings-visible-desk");
-            WndOption.MyShow(seller, Wnd);
+            ShopContext shopContext;
+            try
+            {
+                shopContext = ShopContextLocator.ResolveRuntimeByShopKey(shopKey);
+            }
+            catch
+            {
+                MessageBox.Show(
+                    "已确认店铺会话，但无法恢复对应的店铺配置身份。为避免打开错误店铺的设置，本次操作已停止。",
+                    "店铺配置身份无法恢复",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Warning);
+                return;
+            }
+            WndOption.MyShow(shopContext, Wnd);
         }
     }
 }
