@@ -99,3 +99,18 @@ def test_server_bootstrap_container_and_ci_package_new_bridge():
     assert "bot_web_bot_enabled.py" in workflow
     assert "node --check services/api-control-plane/static/bot-web-bot-enabled.js" in workflow
     assert "services/api-control-plane/bot_web_bot_enabled.py" in workflow
+
+def test_windows_bot_enabled_sync_uses_bounded_per_shop_backoff_for_transient_outages():
+    source = read(WINDOWS)
+    assert "TransientRetries" in source
+    assert "IsTransientRetryDue(shop.ShopKey)" in source
+    assert "ScheduleTransientRetry(captured, ex.Message)" in source
+    assert "ResetTransientRetry(shop.ShopKey)" in source
+    assert "attempts == 1 ? 5" in source
+    assert "attempts == 2 ? 10" in source
+    assert "attempts == 3 ? 20" in source
+    assert "attempts == 4 ? 40 : 60" in source
+    assert '"HTTP 401"' in source and '"HTTP 403"' in source and '"HTTP 409"' in source
+    assert "Credential failures have their own long backoff" in source
+    assert "X-Shop-Key" in source
+    assert "token=" not in source.lower()

@@ -31,6 +31,18 @@ namespace Bot.ChromeNs
         private static readonly ConcurrentDictionary<string, byte> Syncing =
             new ConcurrentDictionary<string, byte>(StringComparer.Ordinal);
 
+        private sealed class TransientRetryState
+        {
+            public int Attempts;
+            public DateTime RetryAtUtc;
+        }
+
+        // A short proxy/upstream outage can affect several unrelated control-plane
+        // endpoints at once. Keep this poller from hammering the same ShopKey every
+        // 2.5 seconds while preserving automatic recovery after the service returns.
+        private static readonly ConcurrentDictionary<string, TransientRetryState> TransientRetries =
+            new ConcurrentDictionary<string, TransientRetryState>(StringComparer.Ordinal);
+
         private static Timer _timer;
         private static int _initialized;
 
@@ -47,6 +59,7 @@ namespace Bot.ChromeNs
             foreach (var shop in SnapshotActiveShops())
             {
                 if (!ShopTokenBindingService.ShouldAttemptSync(shop)
+                    || !IsTransientRetryDue(shop.ShopKey)
                     || !Syncing.TryAdd(shop.ShopKey, 0)) continue;
                 var captured = shop;
                 Task.Run(async () =>
@@ -54,6 +67,7 @@ namespace Bot.ChromeNs
                     try { await SyncOnceAsync(captured); }
                     catch (Exception ex)
                     {
+                        ScheduleTransientRetry(captured, ex.Message);
                         ShopTokenBindingService.ReportFailure(captured, ex.Message);
                         using (ShopSettingsScope.Enter(captured))
                             Log.ErrorWithMaxCount("本店 Web Bot 总开关同步失败：" + Safe(ex.Message, 300), 20);
@@ -145,6 +159,7 @@ namespace Bot.ChromeNs
                         }
 
                         ShopTokenBindingService.ReportSuccess(shop);
+                        ResetTransientRetry(shop.ShopKey);
                         var root = JObject.Parse(body);
                         var desired = root.Value<bool?>("desired_enabled");
                         if (!desired.HasValue || desired.Value == currentEnabled) return;
@@ -155,6 +170,58 @@ namespace Bot.ChromeNs
                     }
                 }
             }
+        }
+
+        private static bool IsTransientRetryDue(string shopKey)
+        {
+            TransientRetryState state;
+            return !TransientRetries.TryGetValue(shopKey ?? string.Empty, out state)
+                || state.RetryAtUtc <= DateTime.UtcNow;
+        }
+
+        private static void ScheduleTransientRetry(ShopContext shop, string error)
+        {
+            if (shop == null || string.IsNullOrWhiteSpace(shop.ShopKey)) return;
+            var safeError = (error ?? string.Empty);
+            // Credential failures have their own long backoff in
+            // ShopTokenBindingService. Conflicts require operator reconciliation.
+            if (safeError.IndexOf("HTTP 401", StringComparison.OrdinalIgnoreCase) >= 0
+                || safeError.IndexOf("HTTP 403", StringComparison.OrdinalIgnoreCase) >= 0
+                || safeError.IndexOf("HTTP 409", StringComparison.OrdinalIgnoreCase) >= 0
+                || safeError.IndexOf("Unauthorized", StringComparison.OrdinalIgnoreCase) >= 0
+                || safeError.IndexOf("Forbidden", StringComparison.OrdinalIgnoreCase) >= 0)
+                return;
+
+            TransientRetryState next = null;
+            TransientRetries.AddOrUpdate(
+                shop.ShopKey,
+                _ => next = new TransientRetryState { Attempts = 1 },
+                (_, previous) => next = new TransientRetryState
+                {
+                    Attempts = Math.Min((previous == null ? 0 : previous.Attempts) + 1, 5)
+                });
+            var attempts = next == null ? 1 : next.Attempts;
+            var delaySeconds = attempts == 1 ? 5
+                : attempts == 2 ? 10
+                : attempts == 3 ? 20
+                : attempts == 4 ? 40 : 60;
+            var retryAt = DateTime.UtcNow.AddSeconds(delaySeconds);
+            TransientRetries[shop.ShopKey] = new TransientRetryState
+            {
+                Attempts = attempts,
+                RetryAtUtc = retryAt
+            };
+            using (ShopSettingsScope.Enter(shop))
+                Log.Info("本店 Web Bot 总开关同步进入临时退避: shop=" + shop.ShopKey
+                    + ", retrySeconds=" + delaySeconds + ", attempt=" + attempts
+                    + ", reason=" + Safe(safeError, 180));
+        }
+
+        private static void ResetTransientRetry(string shopKey)
+        {
+            TransientRetryState ignored;
+            if (!string.IsNullOrWhiteSpace(shopKey))
+                TransientRetries.TryRemove(shopKey, out ignored);
         }
 
         private static string ExtractBoundShopKey(string body)
