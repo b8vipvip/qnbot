@@ -76,7 +76,16 @@ jobs:
         run: |
           set -Eeuo pipefail
           mkdir -p /tmp/gptauto-repair
-          gh run view "$FAILED_RUN_ID" --repo "$REPOSITORY" --log-failed > /tmp/gptauto-repair/failed-full.log 2>&1 || true
+          gh api "repos/$REPOSITORY/actions/runs/$FAILED_RUN_ID" \
+            > /tmp/gptauto-repair/failed-run.json 2>/tmp/gptauto-repair/failed-run-meta.error || true
+          gh run view "$FAILED_RUN_ID" --repo "$REPOSITORY" --log-failed \
+            > /tmp/gptauto-repair/failed-full.log 2>&1 || true
+          if [[ ! -s /tmp/gptauto-repair/failed-full.log ]] || \
+             ! grep -qE '(^|[^[:alnum:]_])(error|failed|failure|timed out|exit code|process completed with exit code)' \
+               /tmp/gptauto-repair/failed-full.log; then
+            gh run view "$FAILED_RUN_ID" --repo "$REPOSITORY" --log \
+              > /tmp/gptauto-repair/failed-full.log 2>&1 || true
+          fi
           tail -c 80000 /tmp/gptauto-repair/failed-full.log > /tmp/gptauto-repair/failed.log
           {
             echo "# GPTAuto tiered repair"
@@ -94,6 +103,14 @@ jobs:
             echo
             echo "## Failed-run evidence"
             echo '~~~text'
+            if [[ -s /tmp/gptauto-repair/failed-run.json ]]; then
+              jq -r '"run_status=\(.status // "") run_conclusion=\(.conclusion // "") workflow=\(.name // "") head_sha=\(.head_sha // "") url=\(.html_url // "")"' \
+                /tmp/gptauto-repair/failed-run.json
+              echo
+            elif [[ -s /tmp/gptauto-repair/failed-run-meta.error ]]; then
+              cat /tmp/gptauto-repair/failed-run-meta.error
+              echo
+            fi
             cat /tmp/gptauto-repair/failed.log
             echo '~~~'
           } > /tmp/gptauto-repair/prompt.md
