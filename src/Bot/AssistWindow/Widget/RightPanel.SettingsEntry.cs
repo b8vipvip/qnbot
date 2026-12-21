@@ -80,6 +80,8 @@ namespace Bot.AssistWindow.Widget
                 return;
             }
             ActiveShopSessionRegistry.ReassertCurrent("settings-visible-desk");
+            // 只允许当前活动客服使用当前可见输入框；将已验证的 ShopContext
+            // 直接传给设置窗口，避免再次通过可能重复的 seller nickname 解析身份。
             ShopContext shopContext;
             try
             {
