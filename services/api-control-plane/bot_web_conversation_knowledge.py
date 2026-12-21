@@ -768,12 +768,12 @@ def runtime_image_knowledge_sync(
     # images can then be acknowledged as metadata-only deltas, avoiding a
     # Base64 download on every revision replay.
     known_image_hashes = {
-        (_safe_image_id(item.get("id")), _safe_text(item.get("image_sha256"), 64).lower())
+        _safe_text(item.get("image_sha256"), 64).lower()
         for item in (getattr(data, "known_images", None) or [])
-        if isinstance(item, dict) and item.get("id") and item.get("image_sha256")
+        if isinstance(item, dict) and item.get("image_sha256")
     }
     def client_has_image(row) -> bool:
-        return (str(row["id"]), str(row["image_sha256"] or "").lower()) in known_image_hashes
+        return str(row["image_sha256"] or "").lower() in known_image_hashes
 
     conflicts: List[Dict[str, Any]] = []
     acknowledged: List[Dict[str, Any]] = []
