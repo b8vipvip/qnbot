@@ -364,7 +364,7 @@ namespace Bot.AssistWindow.Widget
         // The attached panel is a per-shop UI. Never read or write the process-wide
         // IsAutoReply fallback from this surface: message dispatch reads the exact
         // ShopSettingsScope for the incoming QN identity.
-        private ShopContext ResolvePanelShopContext()
+        internal ShopContext ResolvePanelShopContext()
         {
             var window = Window.GetWindow(this);
             var attached = ShopScopedUiBridge.Get(window);
@@ -373,30 +373,26 @@ namespace Bot.AssistWindow.Widget
             var desk = Wnd == null ? null : Wnd.Desk;
             if (desk == null) return ShopSettingsScope.Current;
 
-            var seller = (DeskSellerBindingRegistry.GetSeller(desk) ?? string.Empty).Trim();
-            if (seller.Length == 0) return null;
-
-            var activeSeller = (ActiveShopSessionRegistry.GetActiveSellerNick() ?? string.Empty).Trim();
             var activeShopKey = (ActiveShopSessionRegistry.GetActiveShopKey() ?? string.Empty).Trim();
             if (activeShopKey.Length > 0)
             {
-                // When a verified foreground session exists, it is authoritative.
-                // Never fall back to a stale HWND mapping for a different active shop.
-                if (!string.Equals(activeSeller, seller, StringComparison.Ordinal))
-                    return null;
-
-                var activeShop = ShopContextLocator.ResolveRuntimeByShopKey(activeShopKey);
-                if (activeShop == null
-                    || !string.Equals(activeShop.SellerNick, seller, StringComparison.Ordinal))
-                    return null;
-                return activeShop;
+                // The elected ShopKey is authoritative even during the short focus/CDP
+                // hand-off when DeskSellerBindingRegistry.GetSeller() deliberately returns
+                // empty. Resolve by that exact identity and require its HWND mapping to this
+                // Desk; never infer a shop from a nickname or a stale previous tab.
+                ShopContext activeShop;
+                try { activeShop = ShopContextLocator.ResolveRuntimeByShopKey(activeShopKey); }
+                catch { return null; }
+                return DeskSellerBindingRegistry.IsMappedToDeskForReadOnlyUi(desk, activeShop)
+                    ? activeShop
+                    : null;
             }
 
-            // The attached assistant panel can own keyboard focus while the Qianniu
-            // WebView is hidden or not foreground. That is not an identity failure:
-            // the stable authenticated ShopKey->Desk binding remains valid for reading
-            // and changing this shop's local Bot switches. Sending still uses the
-            // stricter foreground/authoritative-session checks in the runtime path.
+            var seller = (DeskSellerBindingRegistry.GetSeller(desk) ?? string.Empty).Trim();
+            if (seller.Length == 0) return null;
+
+            // No active session is elected. A previously authenticated HWND mapping is
+            // usable only when the registry can prove one unambiguous bound shop.
             var boundShopKey = (DeskSellerBindingRegistry.GetShopKey(desk) ?? string.Empty).Trim();
             if (boundShopKey.Length == 0
                 || !DeskSellerBindingRegistry.IsBoundToDeskForReadOnlyUi(desk, seller, boundShopKey))
@@ -411,7 +407,7 @@ namespace Bot.AssistWindow.Widget
             return boundShop;
         }
 
-        private void RefreshSwitches()
+        internal void RefreshSwitches()
         {
             ShopContext shop = null;
             bool botEnabled = false;
