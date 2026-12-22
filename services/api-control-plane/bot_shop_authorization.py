@@ -470,8 +470,9 @@ def admin_create_shop(data: ShopAuthorizationInput, _: str = Depends(_admin)) ->
     return {
         "ok": True,
         "shop": {"name": data.name.strip(), "seller": data.seller.strip(), "shop_identity_key": identity},
-        "shop_key": shop_key,
-        "warning": "ShopKey 只显示这一次。请将其配置到对应 Windows 店铺的 ShopKey 授权设置中。"
+        "shop_access_key": shop_key,
+        "shop_key": shop_key,  # legacy response alias; same secret, one-time display only
+        "warning": "服务端授权密钥只显示这一次。请将其配置到对应 Windows 店铺。"
     }
 
 
@@ -525,8 +526,9 @@ def admin_rotate_shop_key(runtime_client_id: int, _: str = Depends(_admin)) -> D
         "ok": True,
         "shop_identity_key": str(row["shop_identity_key"]),
         "enabled": bool(row["enabled"]),
-        "shop_key": shop_key,
-        "warning": "旧 ShopKey 已立即失效。新 ShopKey 只显示这一次，请更新该店铺所有设备。"
+        "shop_access_key": shop_key,
+        "shop_key": shop_key,  # legacy response alias; same secret, one-time display only
+        "warning": "旧服务端授权密钥已立即失效。新密钥只显示这一次，请更新该店铺所有设备。"
     }
 
 
