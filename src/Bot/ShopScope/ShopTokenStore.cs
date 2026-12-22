@@ -42,7 +42,7 @@ namespace Bot.ShopScope
         public void Save(string token)
         {
             token = (token ?? string.Empty).Trim();
-            if (token.Length < 16) throw new ArgumentException("服务端 ShopKey 长度无效。", nameof(token));
+            if (token.Length < 16) throw new ArgumentException("服务端授权密钥长度无效。", nameof(token));
 
             var plain = Encoding.UTF8.GetBytes(token);
             byte[] protectedBytes = null;
@@ -56,7 +56,7 @@ namespace Bot.ShopScope
                 {
                     Schema = Schema,
                     SchemaVersion = SchemaVersion,
-                    ShopKey = _shop.ShopKey,
+                    ShopId = _shop.ShopId,
                     Algorithm = Algorithm,
                     ProtectedToken = Convert.ToBase64String(protectedBytes),
                     Fingerprint = Fingerprint(token),
@@ -91,7 +91,7 @@ namespace Bot.ShopScope
                     + " primary=" + SafeError(primaryError)
                     + ", backup=" + SafeError(backupError);
                 Log.ErrorWithMaxCount(
-                    "本店令牌主文件读取失败，已安全回退到 .bak: shopKey=" + _shop.ShopKey
+                    "本店令牌主文件读取失败，已安全回退到 .bak: shopId=" + _shop.ShopId
                     + ", primary=" + SafeError(primaryError),
                     5);
                 return true;
@@ -133,9 +133,9 @@ namespace Bot.ShopScope
                     DataProtectionScope.CurrentUser);
                 token = Encoding.UTF8.GetString(plain).Trim();
                 if (token.Length < 16)
-                    throw new InvalidDataException("解密后的 店铺授权 ShopKey无效。");
+                    throw new InvalidDataException("解密后的服务端授权密钥无效。");
                 if (!string.Equals(document.Fingerprint, Fingerprint(token), StringComparison.Ordinal))
-                    throw new InvalidDataException("店铺授权 ShopKey指纹校验失败。");
+                    throw new InvalidDataException("服务端授权密钥指纹校验失败。");
                 return true;
             }
             catch (Exception ex)
@@ -212,7 +212,7 @@ namespace Bot.ShopScope
         private byte[] Entropy()
         {
             return Encoding.UTF8.GetBytes(
-                "qianniu" + "-ai-bot|control-plane-token|" + _shop.ShopKey);
+                "qianniu" + "-ai-bot|control-plane-token|" + _shop.ShopId);
         }
 
         private void Validate(TokenDocument document)
@@ -221,12 +221,12 @@ namespace Bot.ShopScope
                 || (!string.Equals(document.Schema, Schema, StringComparison.Ordinal)
                     && !string.Equals(document.Schema, LegacySchema, StringComparison.Ordinal))
                 || document.SchemaVersion != SchemaVersion
-                || !string.Equals(document.ShopKey, _shop.ShopKey, StringComparison.Ordinal)
+                || !string.Equals(document.ShopId, _shop.ShopId, StringComparison.Ordinal)
                 || !string.Equals(document.Algorithm, Algorithm, StringComparison.Ordinal)
                 || string.IsNullOrWhiteSpace(document.ProtectedToken)
                 || string.IsNullOrWhiteSpace(document.Fingerprint))
             {
-                throw new InvalidDataException("店铺令牌文件格式无效或 ShopKey 不匹配。");
+                throw new InvalidDataException("店铺授权文件格式无效或 ShopId 不匹配。");
             }
         }
 
@@ -251,8 +251,27 @@ namespace Bot.ShopScope
             [JsonProperty("schema_version")]
             public int SchemaVersion { get; set; }
 
+            // shop_id is the canonical business identity used to scope this
+            // DPAPI blob. shop_key remains a dual-written alias for older clients.
+            private string _shopId = string.Empty;
+
+            [JsonProperty("shop_id")]
+            public string ShopId
+            {
+                get { return _shopId; }
+                set { _shopId = (value ?? string.Empty).Trim(); }
+            }
+
             [JsonProperty("shop_key")]
-            public string ShopKey { get; set; }
+            public string ShopKey
+            {
+                get { return ShopId; }
+                set
+                {
+                    if (string.IsNullOrWhiteSpace(ShopId))
+                        ShopId = value;
+                }
+            }
 
             [JsonProperty("algorithm")]
             public string Algorithm { get; set; }
