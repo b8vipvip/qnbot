@@ -249,9 +249,9 @@ def init_db() -> None:
         conn.execute("CREATE INDEX IF NOT EXISTS idx_bot_shop_auth_enabled ON bot_shop_authorizations(enabled,updated_at DESC)")
 
 
-def resolve_shop_key(shop_key: str) -> Dict[str, Any]:
-    """Resolve a high-entropy server-issued ShopKey to its internal shop identity."""
-    key = (shop_key or "").strip()
+def resolve_shop_access_key(shop_access_key: str) -> Dict[str, Any]:
+    """Resolve a high-entropy server-issued ShopAccessKey to its canonical ShopId."""
+    key = (shop_access_key or "").strip()
     if not key or len(key) > 256:
         raise HTTPException(status_code=401, detail="缺少或无效的店铺授权 ShopKey")
     with _cp.db() as conn:
@@ -281,6 +281,11 @@ def resolve_shop_key(shop_key: str) -> Dict[str, Any]:
         "auth_version": int(row["auth_version"] or 1),
     }
 
+
+
+def resolve_shop_key(shop_key: str) -> Dict[str, Any]:
+    """Deprecated compatibility alias; the argument is a ShopAccessKey, not a ShopId."""
+    return resolve_shop_access_key(shop_key)
 
 def resolve_shop_identity(shop_identity_key: str) -> Dict[str, Any]:
     identity = (shop_identity_key or "").strip()
