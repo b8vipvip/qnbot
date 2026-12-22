@@ -5,7 +5,7 @@
 废弃“一个客户端令牌绑定多个店铺”的授权模型。新模型以服务端签发的高强度 ShopAccessKey（服务端授权密钥）作为唯一店铺授权凭证：
 - 一个服务端 ShopAccessKey 只对应一个店铺。
 - 一个店铺可以在多台 Windows 设备使用同一个 ShopAccessKey。
-- 一台 Windows 设备可以配置多个店铺，每个店铺分别保存自己的 ShopKey。
+- 一台 Windows 设备可以配置多个店铺，每个店铺分别保存自己的 ShopAccessKey。
 - 客户端不再需要全局客户端令牌。
 - 服务端可独立停用、恢复或重新签发每个店铺的 ShopAccessKey。
 
@@ -45,7 +45,7 @@
 1. Windows 客户端在店铺设置中点击“配置本店 ShopAccessKey”。
 2. 管理员先在服务端“店铺授权”页面登记店铺名称和可信内部店铺身份，并签发 ShopAccessKey；公开运行时接口不接受客户端自助认领身份。
 3. 管理员复制一次性显示的 ShopAccessKey，安全交付给对应店铺设备。
-4. 客户端用 ShopAccessKey + ShopId调用验证接口；成功后使用 DPAPI CurrentUser 按店铺独立保存。
+4. 客户端用 ShopAccessKey + ShopId 调用验证接口；成功后使用 DPAPI CurrentUser 按店铺独立保存。
 5. 同一店铺其他设备由管理员安全交付同一个 ShopAccessKey 后，重复执行绑定步骤。
 
 ## 撤销和恢复
