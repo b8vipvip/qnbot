@@ -416,6 +416,8 @@ namespace Bot.ShopScope
                 http.Timeout = TimeSpan.FromSeconds(15);
                 request.Headers.TryAddWithoutValidation("Accept", "application/json");
                 request.Headers.TryAddWithoutValidation("User-Agent", "qianniu-bot-shop-register/2.0");
+                // Compatibility wire header: X-Shop-Key carries the non-secret ShopId,
+                // never the ShopAccessKey. Bearer remains the sole authorization secret.
                 request.Headers.TryAddWithoutValidation("X-Shop-Key", shop.ShopId);
                 request.Headers.TryAddWithoutValidation("X-Shop-Seller", shop.DisplayName ?? string.Empty);
                 request.Content = new StringContent("{}", Encoding.UTF8, "application/json");
@@ -459,6 +461,8 @@ namespace Bot.ShopScope
                 request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
                 request.Headers.TryAddWithoutValidation("Accept", "application/json");
                 request.Headers.TryAddWithoutValidation("User-Agent", "qianniu-bot-shop-auth/2.0");
+                // Keep the legacy header name until the versioned X-Shop-Id migration;
+                // its value is the canonical ShopId and is not an authorization credential.
                 request.Headers.TryAddWithoutValidation("X-Shop-Key", shopId);
                 using (var response = await http.SendAsync(request).ConfigureAwait(false))
                 {
@@ -620,7 +624,11 @@ namespace Bot.ShopScope
             {
                 var root = JObject.Parse(body ?? "{}");
                 var detail = root["detail"] as JObject;
-                return detail == null ? string.Empty : (detail.Value<string>("bound_shop_id") ?? string.Empty).Trim();
+                return detail == null
+                    ? string.Empty
+                    : (detail.Value<string>("bound_shop_id")
+                        ?? detail.Value<string>("bound_shop_key")
+                        ?? string.Empty).Trim();
             }
             catch
             {
