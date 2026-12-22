@@ -369,3 +369,8 @@ def test_web_console_login_uses_resolved_shop_id_not_bearer_secret_for_shop_list
     assert '_web_shops(int(client["id"]), str(client["shop_id"]))' in login
     assert "_web_shops(int(client[\"id\"]), shop_key)" not in login
     assert 'client["shop_id"] != shop_identity' in source
+
+
+def test_web_console_uses_shared_shop_id_header_compatibility_parser():
+    source = read(ROOT / "services" / "api-control-plane" / "bot_web_console.py")
+    assert source.count("shop_authorization.request_shop_id(request)") >= 2

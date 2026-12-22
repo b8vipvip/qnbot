@@ -717,3 +717,19 @@ def test_legacy_resolver_name_remains_a_shop_access_key_compatibility_alias(monk
     monkeypatch.setattr(auth, "resolve_shop_access_key", resolve)
     assert auth.resolve_shop_key("qns_compat_secret") == {"shop_id": "qn_compat"}
     assert called["value"] == "qns_compat_secret"
+
+
+def test_request_shop_id_supports_new_and_legacy_headers_and_rejects_conflict():
+    from starlette.requests import Request
+    import bot_shop_authorization as auth
+
+    def request(headers):
+        raw = [(k.lower().encode(), v.encode()) for k, v in headers.items()]
+        return Request({"type": "http", "method": "GET", "path": "/", "headers": raw})
+
+    assert auth.request_shop_id(request({"x-shop-id": "qn_shop123"})) == "qn_shop123"
+    assert auth.request_shop_id(request({"x-shop-key": "qn_shop123"})) == "qn_shop123"
+    assert auth.request_shop_id(request({"x-shop-id": "qn_shop123", "x-shop-key": "qn_shop123"})) == "qn_shop123"
+    with pytest.raises(HTTPException) as conflict:
+        auth.request_shop_id(request({"x-shop-id": "qn_shop123", "x-shop-key": "qn_other123"}))
+    assert conflict.value.status_code == 400
