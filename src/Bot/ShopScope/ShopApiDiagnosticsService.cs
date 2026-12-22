@@ -334,7 +334,7 @@ namespace Bot.ShopScope
             {
                 return Failure(
                     "千牛真实发送失败",
-                    "阶段6/6 千牛真实发送：失败\n无法验证客服ShopKey：" + Safe(ex.Message, 800));
+                    "阶段6/6 千牛真实发送：失败\n无法验证客服ShopId：" + Safe(ex.Message, 800));
             }
 
             string buyer = string.Empty;
