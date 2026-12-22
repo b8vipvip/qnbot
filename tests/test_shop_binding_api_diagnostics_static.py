@@ -63,9 +63,9 @@ def test_diagnostics_service_is_compiled_for_wpf_temp_projects():
 def test_rejected_shop_token_uses_per_shop_operator_action_backoff():
     service = read("src/Bot/ShopScope/ShopTokenBindingService.cs")
     assert "private const int UnauthorizedBackoffMinutes = 15;" in service
-    assert "UnauthorizedBackoffUntil[shop.ShopKey] = DateTime.UtcNow.AddMinutes(UnauthorizedBackoffMinutes);" in service
-    assert "UnauthorizedBackoffUntil.TryRemove(shop.ShopKey, out ignoredBackoff)" in service
-    assert "UnauthorizedBackoffUntil.TryRemove(shop.ShopKey, out ignored)" in service
+    assert "UnauthorizedBackoffUntil[shop.ShopId] = DateTime.UtcNow.AddMinutes(UnauthorizedBackoffMinutes);" in service
+    assert "UnauthorizedBackoffUntil.TryRemove(shop.ShopId, out ignoredBackoff)" in service
+    assert "UnauthorizedBackoffUntil.TryRemove(shop.ShopId, out ignored)" in service
     assert "Saving a new token or a successful authenticated request clears this backoff." in service
 
 

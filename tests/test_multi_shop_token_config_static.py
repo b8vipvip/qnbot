@@ -23,7 +23,7 @@ def test_connection_store_never_falls_back_to_program_global_client_token():
     block = source.split("public bool TryGetToken", 1)[1].split("public void SaveToken", 1)[0]
     assert "_tokens.TryLoad" in block
     assert "ProgramTokenStore" not in block
-    assert "_shop.ShopKey" not in block
+    assert "_shop.ShopId" not in block
     save = source.split("public void SaveToken", 1)[1].split("public void ClearToken", 1)[0]
     assert "_tokens.Save(token)" in save
     clear = source.split("public void ClearToken", 1)[1].split("public bool HasToken", 1)[0]
@@ -130,7 +130,7 @@ def test_windows_shop_settings_uses_trusted_admin_enrollment_without_public_clai
     assert "原有配置、知识库、规则、订单和历史数据全部保留" in ui
     assert "/api/runtime/v1/shop-auth/verify" in binding
     assert 'new AuthenticationHeaderValue("Bearer", token)' in binding
-    assert '"X-Shop-Key", shopKey' in binding
+    assert '"X-Shop-Key", shopId' in binding
 
 
 def test_shop_without_stable_seller_id_requires_explicit_nickname_binding_confirmation():
@@ -245,7 +245,7 @@ def test_stable_shopkey_403_is_backed_off_per_shop_and_visible_in_status():
     assert 'IndexOf("HTTP 401"' in source
     assert 'IndexOf("HTTP 403"' in source
     assert "if (IsAuthorizationFailure(error))" in source
-    assert "UnauthorizedBackoffUntil[shop.ShopKey]" in source
+    assert "UnauthorizedBackoffUntil[shop.ShopId]" in source
     assert 'return "店铺授权未通过";' in source
     assert "ResetFailure(_shop)" in read("src/Bot/ShopScope/ShopControlPlaneConnectionStore.cs")
 
@@ -274,15 +274,16 @@ def test_shop_identity_and_access_key_are_visibly_distinguished():
     assert "public string ShopKey { get { return ShopId; } }" in context
 
 
-def test_dpapi_token_document_separates_shop_id_metadata_from_server_access_key():
-    source = read("src/Bot/ShopScope/ShopTokenStore.cs")
-    assert '[JsonProperty("shop_id")]' in source
-    assert '[JsonProperty("shop_key")]' in source
-    assert "public string ShopId" in source
-    assert "public string ShopKey" in source
-    assert "get { return ShopId; }" in source
-    assert "ShopId = _shop.ShopId" in source
-    assert 'JsonProperty("protected_token")' in source
-    assert "document.ShopId, _shop.ShopId" in source
-    assert "服务端授权密钥长度无效" in source
-    assert "ShopId 不匹配" in source
+def test_shop_token_authority_uses_canonical_shop_id_for_state_and_keeps_wire_header_compatible():
+    source = read("src/Bot/ShopScope/ShopTokenBindingService.cs")
+    assert "States.GetOrAdd(shop.ShopId" in source
+    assert "UnauthorizedBackoffUntil[shop.ShopId]" in source
+    assert "PromptedAt.TryGetValue(shop.ShopId" in source
+    assert "string.Equals(ambient.ShopId, expectedShop.ShopId" in source
+    assert 'request.Headers.TryAddWithoutValidation("X-Shop-Key", shopId)' in source
+    assert "the non-secret ShopId" in source
+    assert "Bearer remains the sole authorization secret" in source
+    assert 'detail.Value<string>("bound_shop_id")' in source
+    assert 'detail.Value<string>("bound_shop_key")' in source
+    assert "public string BoundShopId" in source
+    assert "public string BoundShopKey" in source
