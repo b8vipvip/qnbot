@@ -2390,8 +2390,7 @@ namespace Bot.ChromeNs
         {
             try
             {
-                var version = Assembly.GetExecutingAssembly().GetName().Version;
-                return version == null ? string.Empty : version.ToString();
+                return Bot.UpdateNs.BotUpdateService.CurrentVersion;
             }
             catch { return string.Empty; }
         }
