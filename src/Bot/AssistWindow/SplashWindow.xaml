@@ -6,6 +6,7 @@
         AllowsTransparency="True" Background="Transparent"
         ShowInTaskbar="False" WindowStartupLocation="CenterScreen"
         Topmost="True" Opacity="0">
+    <Window.Icon><BitmapImage UriSource="/Bot;component/Asset/image/qnbot.ico"/></Window.Icon>
     <Window.RenderTransform><TranslateTransform Y="12"/></Window.RenderTransform>
     <Window.Resources>
         <Storyboard x:Key="Entrance">
