@@ -1846,7 +1846,7 @@ namespace Bot.ChromeNs
                 {
                     request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", endpoint.ApiKey);
                     request.Headers.TryAddWithoutValidation("Accept", "text/event-stream, application/json");
-                    request.Headers.TryAddWithoutValidation("User-Agent", "qianniu-bot/9.5.2");
+                    request.Headers.TryAddWithoutValidation("User-Agent", "qianniu-bot/" + Bot.UpdateNs.BotUpdateService.CurrentVersion);
                     request.Content = new StringContent(payloadText, Encoding.UTF8, "application/json");
 
                     using (var response = await Http.SendAsync(
