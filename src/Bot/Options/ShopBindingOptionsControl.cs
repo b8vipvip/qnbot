@@ -246,7 +246,7 @@ namespace Bot.Options
 
             _diagnosticStatus = new TextBlock
             {
-                Text = "尚未测试。请先配置服务端地址并绑定本店 ShopKey，再执行诊断。",
+                Text = "尚未测试。请先配置服务端地址并绑定本店授权密钥，再执行诊断。",
                 TextWrapping = TextWrapping.Wrap,
                 Foreground = Brushes.Gray,
                 FontWeight = FontWeights.SemiBold,
@@ -411,7 +411,7 @@ namespace Bot.Options
                 throw new InvalidOperationException(
                     string.IsNullOrWhiteSpace(error)
                         ? "尚未绑定本店授权密钥，请点击【管理本店授权密钥】登记店铺并粘贴服务端签发的密钥。"
-                        : "读取本店 ShopKey 失败：" + error);
+                        : "读取本店授权密钥失败：" + error);
             }
             return token;
         }
@@ -540,7 +540,7 @@ namespace Bot.Options
             if (candidate.Length < 32)
             {
                 MessageBox.Show("服务端授权密钥长度无效，请检查后重试。",
-                    "ShopKey 无效", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    "授权密钥无效", MessageBoxButton.OK, MessageBoxImage.Warning);
                 return;
             }
             if (hasReadableKey && string.Equals(candidate, savedKey, StringComparison.Ordinal))
