@@ -669,6 +669,29 @@ function Test-BotHealthy([string]$ExpectedExe, [int]$ExpectedPid, [string]$Healt
     return $false
 }
 
+function Get-BotStartupFailureDiagnostic([int]$ExpectedPid, [string]$ExpectedExe, [string]$HealthFile) {
+    $processSummary = 'process=exited-or-unavailable'
+    try {
+        $process = Get-Process -Id $ExpectedPid -ErrorAction Stop
+        $processPath = ''
+        try { $processPath = [string]$process.Path } catch { $processPath = 'path-unavailable' }
+        $processSummary = 'process=alive,pid=' + $ExpectedPid + ',path=' + $processPath
+    }
+    catch { }
+
+    $healthSummary = 'health-file=missing'
+    try {
+        if (Test-Path -LiteralPath $HealthFile -PathType Leaf) {
+            $healthSummary = 'health-file=' + (Get-Content -LiteralPath $HealthFile -Raw -ErrorAction Stop)
+        }
+    }
+    catch {
+        $healthSummary = 'health-file-read-error=' + $_.Exception.Message
+    }
+
+    return $processSummary + '; expected-exe=' + $ExpectedExe + '; ' + $healthSummary
+}
+
 $PackagePath = [IO.Path]::GetFullPath($PackagePath)
 $InstallDir = [IO.Path]::GetFullPath($InstallDir)
 $ExpectedSha256 = $ExpectedSha256.Trim().ToUpperInvariant()
@@ -697,6 +720,7 @@ $healthFile = Join-Path $tempDir 'startup-health.json'
 $updaterMutex = $null
 $ownsUpdaterMutex = $false
 $stage = 'preflight'
+$newBot = $null
 
 New-Item -ItemType Directory -Path $logDir -Force | Out-Null
 try { Start-Transcript -Path $logPath -Force | Out-Null } catch { }
@@ -704,7 +728,16 @@ try { Start-Transcript -Path $logPath -Force | Out-Null } catch { }
 try {
     if (-not (Test-Path -LiteralPath $PackagePath -PathType Leaf)) { throw "Update package does not exist: $PackagePath" }
     if (Test-Path -LiteralPath (Join-Path $InstallDir '.git')) { throw "Refusing to overwrite a Git source repository: $InstallDir" }
-    $actualHash = (Get-FileHash -LiteralPath $PackagePath -Algorithm SHA256).Hash.ToUpperInvariant()
+    # Avoid Get-FileHash/module auto-loading differences on Windows Server PowerShell 5.1.
+    $sha256 = [System.Security.Cryptography.SHA256]::Create()
+    $packageStream = [System.IO.File]::OpenRead($PackagePath)
+    try {
+        $actualHash = [System.BitConverter]::ToString($sha256.ComputeHash($packageStream)).Replace('-', '').ToUpperInvariant()
+    }
+    finally {
+        $packageStream.Dispose()
+        $sha256.Dispose()
+    }
     if ($actualHash -ne $ExpectedSha256) { throw "SHA256 verification failed. Expected $ExpectedSha256, actual $actualHash" }
 
     $createdNew = $false
@@ -852,7 +885,8 @@ try {
     Remove-Item Env:\QIANNIU_BOT_UPDATE_EXPECTED_VERSION -ErrorAction SilentlyContinue
     if ($null -eq $newBot) { throw 'New Bot.exe process could not be created. Automatic rollback will start.' }
     if (-not (Test-BotHealthy $installedExe $newBot.Id $healthFile $ExpectedVersion)) {
-        throw "New Bot.exe did not report version-bound database/configuration/service health for $ExpectedVersion. Automatic rollback will start."
+        $healthDiagnostic = Get-BotStartupFailureDiagnostic ([int]$newBot.Id) $installedExe $healthFile
+        throw "New Bot.exe did not report version-bound database/configuration/service health for $ExpectedVersion. $healthDiagnostic. Automatic rollback will start."
     }
 
     $stage = 'completed'
@@ -871,7 +905,21 @@ catch {
     }
     elseif ($backupUsable) {
         try {
+            # Stop the exact candidate PID first. WMI ExecutablePath can be blank or stale
+            # immediately after Start-Process on Windows Server; relying only on the
+            # directory-wide process sensor can leave Bot.exe locked during rollback.
             Stop-BotWatchdogs $InstallDir
+            if ($null -ne $newBot) {
+                $candidatePid = [int]$newBot.Id
+                try {
+                    Stop-Process -Id $candidatePid -Force -ErrorAction SilentlyContinue
+                    Wait-Process -Id $candidatePid -Timeout 15 -ErrorAction SilentlyContinue
+                }
+                catch { }
+                if (Get-Process -Id $candidatePid -ErrorAction SilentlyContinue) {
+                    throw "Rollback refused to overwrite locked program files: candidate Bot PID $candidatePid is still running."
+                }
+            }
             Stop-BotProcesses $InstallDir
             New-Item -ItemType Directory -Path $InstallDir -Force | Out-Null
             Clear-DirectoryContentsWithRetry $InstallDir
