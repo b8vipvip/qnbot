@@ -40,7 +40,9 @@ def test_bootstrap_recovers_bot_when_inner_updater_fails_or_times_out():
     actions = read("src/Bot/Update/BotUpdateService.Actions.Fast.cs")
 
     assert "Inner updater failed with exit code" in actions
-    assert "Inner updater timed out after 5 minutes and was terminated." in actions
+    assert "inner updater is still running after 5 minutes; preserving the active install transaction" in actions
+    assert "Stop-Process -Id $child.Id -Force" not in actions
+    assert "Never kill the inner updater on a wall-clock timeout" in actions
     assert "Start-BotIfNeeded" in actions
     assert "bootstrap recovery ensured Bot is running." in actions
     assert "Inner updater returned success but Bot is not running; invoking recovery start." in actions
