@@ -14,7 +14,7 @@ namespace Bot
     public class Params
     {
         public const int Version = 90502;
-        public static string VersionStr;
+        public static string VersionStr { get { return "v" + Bot.UpdateNs.BotUpdateService.CurrentVersion; } }
         public const string CreateDateStr = "2023.08.18";
         public static string HelpRoot;
         public const int KeepInstalledVersionsCount = 3;
@@ -83,7 +83,6 @@ namespace Bot
 
         static Params()
         {
-            VersionStr = ShareUtil.ConvertVersionToString(Version);
             HelpRoot = "https://github.com/renchengxiaofeixia";
             AppStartTime = DateTime.Now;
             IsAppClosing = false;
