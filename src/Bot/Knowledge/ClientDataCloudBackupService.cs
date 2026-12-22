@@ -1186,8 +1186,7 @@ namespace Bot.Knowledge
 
         private static string AppVersion()
         {
-            var version = Assembly.GetExecutingAssembly().GetName().Version;
-            return version == null ? "unknown" : version.ToString();
+            return Bot.UpdateNs.BotUpdateService.CurrentVersion;
         }
 
         private static string Sha256(byte[] value)
