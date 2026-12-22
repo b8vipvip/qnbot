@@ -20,7 +20,12 @@ namespace Bot.ShopScope
         public bool Success { get; set; }
         public bool Conflict { get; set; }
         public bool Rebound { get; set; }
-        public string BoundShopKey { get; set; }
+        public string BoundShopId { get; set; }
+        public string BoundShopKey
+        {
+            get { return BoundShopId; }
+            set { if (string.IsNullOrWhiteSpace(BoundShopId)) BoundShopId = value; }
+        }
         public string AuthMode { get; set; }
         public string Error { get; set; }
     }
@@ -50,9 +55,9 @@ namespace Bot.ShopScope
             serverUrl = string.Empty;
             token = string.Empty;
             error = string.Empty;
-            if (shop == null || string.IsNullOrWhiteSpace(shop.ShopKey))
+            if (shop == null || string.IsNullOrWhiteSpace(shop.ShopId))
             {
-                error = "当前请求没有可确认的 ShopKey，已阻止控制面调用";
+                error = "当前请求没有可确认的 ShopId，已阻止控制面调用";
                 return false;
             }
 
@@ -65,7 +70,7 @@ namespace Bot.ShopScope
             }
             if (!connection.TryGetToken(out token, out error) || string.IsNullOrWhiteSpace(token))
             {
-                error = string.IsNullOrWhiteSpace(error) ? "当前店铺没有可用的店铺授权 ShopKey" : error;
+                error = string.IsNullOrWhiteSpace(error) ? "当前店铺没有可用的服务端授权密钥" : error;
                 return false;
             }
             token = token.Trim();
@@ -77,17 +82,17 @@ namespace Bot.ShopScope
             string rejectedToken)
         {
             var result = new ShopRuntimeCredentialResolution { Shop = expectedShop };
-            if (expectedShop == null || string.IsNullOrWhiteSpace(expectedShop.ShopKey))
+            if (expectedShop == null || string.IsNullOrWhiteSpace(expectedShop.ShopId))
             {
-                result.Error = "401恢复缺少当前 ShopKey";
+                result.Error = "401恢复缺少当前 ShopId";
                 return result;
             }
 
             var ambient = ShopSettingsScope.Current;
-            if (ambient == null || !string.Equals(ambient.ShopKey, expectedShop.ShopKey, StringComparison.Ordinal))
+            if (ambient == null || !string.Equals(ambient.ShopId, expectedShop.ShopId, StringComparison.Ordinal))
             {
-                result.Error = "401恢复时活动 ShopKey 已变化，已阻止跨店凭据回退";
-                Log.Info("401同店令牌恢复: shopKey=" + expectedShop.ShopKey
+                result.Error = "401恢复时活动 ShopId 已变化，已阻止跨店凭据回退";
+                Log.Info("401同店令牌恢复: shopId=" + expectedShop.ShopId
                     + ", rejectedFingerprint=" + Fingerprint(rejectedToken)
                     + ", result=blocked_shop_scope_changed");
                 return result;
@@ -100,7 +105,7 @@ namespace Bot.ShopScope
             if (!connection.TryGetToken(out refreshed, out error) || string.IsNullOrWhiteSpace(refreshed))
             {
                 result.Error = string.IsNullOrWhiteSpace(error) ? "同店令牌重读失败" : error;
-                Log.Info("401同店令牌恢复: shopKey=" + expectedShop.ShopKey
+                Log.Info("401同店令牌恢复: shopId=" + expectedShop.ShopId
                     + ", rejectedFingerprint=" + Fingerprint(rejectedToken)
                     + ", result=token_missing");
                 return result;
@@ -116,7 +121,7 @@ namespace Bot.ShopScope
             if (result.TokenChanged)
             {
                 result.Success = true;
-                Log.Info("401同店令牌恢复: shopKey=" + expectedShop.ShopKey
+                Log.Info("401同店令牌恢复: shopId=" + expectedShop.ShopId
                     + ", rejectedFingerprint=" + Fingerprint(rejectedToken)
                     + ", refreshedFingerprint=" + result.TokenFingerprint
                     + ", tokenChanged=true, result=retry_same_shop");
@@ -126,7 +131,7 @@ namespace Bot.ShopScope
             var claim = await ShopTokenBindingService.ClaimAsync(expectedShop, refreshed, false).ConfigureAwait(false);
             result.Success = claim != null && claim.Success;
             result.Error = result.Success ? string.Empty : (claim == null ? "同店绑定验证没有返回结果" : claim.Error);
-            Log.Info("401同店令牌恢复: shopKey=" + expectedShop.ShopKey
+            Log.Info("401同店令牌恢复: shopId=" + expectedShop.ShopId
                 + ", rejectedFingerprint=" + Fingerprint(rejectedToken)
                 + ", refreshedFingerprint=" + result.TokenFingerprint
                 + ", tokenChanged=false, claimSuccess=" + result.Success
@@ -136,7 +141,7 @@ namespace Bot.ShopScope
         }
 
         /// <summary>
-        /// Retry one authenticated request only after re-reading credentials for the same ShopKey.
+        /// Retry one authenticated request only after re-reading credentials for the same ShopId.
         /// The send callback must create a fresh HttpRequestMessage on every attempt.
         /// </summary>
         public static async Task<HttpResponseMessage> SendWithUnauthorizedRecoveryAsync(
@@ -171,10 +176,10 @@ namespace Bot.ShopScope
             if (recovered == null || !recovered.Success || string.IsNullOrWhiteSpace(recovered.Token))
             {
                 var recoveryError = recovered == null ? "同店令牌恢复没有返回结果" : SafeError(recovered.Error, 220);
-                var failure = "HTTP 401：服务端拒绝本店店铺授权 ShopKey；同店凭据恢复失败。"
+                var failure = "HTTP 401：服务端拒绝本店服务端授权密钥；同店凭据恢复失败。"
                     + (string.IsNullOrWhiteSpace(firstBody) ? string.Empty : " 首次响应：" + SafeError(firstBody, 180))
                     + (string.IsNullOrWhiteSpace(recoveryError) ? string.Empty : " 恢复结果：" + recoveryError)
-                    + "。请检查新服务器的 店铺授权 ShopKey记录是否存在且已启用。";
+                    + "。请检查新服务器的 服务端授权密钥记录是否存在且已启用。";
                 ShopTokenBindingService.ReportFailure(expectedShop, failure);
                 throw new UnauthorizedAccessException(failure);
             }
@@ -244,7 +249,7 @@ namespace Bot.ShopScope
             public DateTime LastFailureUtc;
             public string LastError;
             public bool Conflict;
-            public string BoundShopKey;
+            public string BoundShopId;
         }
 
         private static readonly ShopScopedPathProvider Paths = new ShopScopedPathProvider();
@@ -265,29 +270,29 @@ namespace Bot.ShopScope
 
         public static void ReportSuccess(ShopContext shop)
         {
-            if (shop == null || string.IsNullOrWhiteSpace(shop.ShopKey)) return;
-            var state = States.GetOrAdd(shop.ShopKey, _ => new ConnectionState());
+            if (shop == null || string.IsNullOrWhiteSpace(shop.ShopId)) return;
+            var state = States.GetOrAdd(shop.ShopId, _ => new ConnectionState());
             state.LastSuccessUtc = DateTime.UtcNow;
             state.LastError = string.Empty;
             state.Conflict = false;
-            state.BoundShopKey = shop.ShopKey;
+            state.BoundShopId = shop.ShopId;
             DateTime ignoredBackoff;
-            UnauthorizedBackoffUntil.TryRemove(shop.ShopKey, out ignoredBackoff);
+            UnauthorizedBackoffUntil.TryRemove(shop.ShopId, out ignoredBackoff);
         }
 
         public static void ReportFailure(ShopContext shop, string error)
         {
-            if (shop == null || string.IsNullOrWhiteSpace(shop.ShopKey)) return;
-            var state = States.GetOrAdd(shop.ShopKey, _ => new ConnectionState());
+            if (shop == null || string.IsNullOrWhiteSpace(shop.ShopId)) return;
+            var state = States.GetOrAdd(shop.ShopId, _ => new ConnectionState());
             state.LastFailureUtc = DateTime.UtcNow;
             state.LastError = Safe(error, 240);
             // 401 and 403 from the shop-auth boundary are stable credential/authorization
             // failures, not transient network errors. Back off both so every independent
-            // sync worker does not hammer the same rejected ShopKey on every timer tick.
+            // sync worker does not hammer the same rejected ShopAccessKey on every timer tick.
             // Saving a verified replacement token or a successful authenticated request
-            // clears this per-ShopKey backoff.
+            // clears this per-ShopId backoff.
             if (IsAuthorizationFailure(error))
-                UnauthorizedBackoffUntil[shop.ShopKey] = DateTime.UtcNow.AddMinutes(UnauthorizedBackoffMinutes);
+                UnauthorizedBackoffUntil[shop.ShopId] = DateTime.UtcNow.AddMinutes(UnauthorizedBackoffMinutes);
         }
 
         private static bool IsAuthorizationFailure(string error)
@@ -301,12 +306,12 @@ namespace Bot.ShopScope
 
         public static bool ShouldAttemptSync(ShopContext shop)
         {
-            if (shop == null || string.IsNullOrWhiteSpace(shop.ShopKey)) return false;
+            if (shop == null || string.IsNullOrWhiteSpace(shop.ShopId)) return false;
             DateTime until;
-            if (!UnauthorizedBackoffUntil.TryGetValue(shop.ShopKey, out until)) return true;
+            if (!UnauthorizedBackoffUntil.TryGetValue(shop.ShopId, out until)) return true;
             if (until <= DateTime.UtcNow)
             {
-                UnauthorizedBackoffUntil.TryRemove(shop.ShopKey, out until);
+                UnauthorizedBackoffUntil.TryRemove(shop.ShopId, out until);
                 return true;
             }
             return false;
@@ -314,11 +319,11 @@ namespace Bot.ShopScope
 
         public static void ResetFailure(ShopContext shop)
         {
-            if (shop == null || string.IsNullOrWhiteSpace(shop.ShopKey)) return;
+            if (shop == null || string.IsNullOrWhiteSpace(shop.ShopId)) return;
             DateTime ignored;
-            UnauthorizedBackoffUntil.TryRemove(shop.ShopKey, out ignored);
+            UnauthorizedBackoffUntil.TryRemove(shop.ShopId, out ignored);
             ConnectionState state;
-            if (States.TryGetValue(shop.ShopKey, out state))
+            if (States.TryGetValue(shop.ShopId, out state))
             {
                 state.LastFailureUtc = DateTime.MinValue;
                 state.LastError = string.Empty;
@@ -326,14 +331,14 @@ namespace Bot.ShopScope
             }
         }
 
-        public static void ReportConflict(ShopContext shop, string boundShopKey, string error)
+        public static void ReportConflict(ShopContext shop, string boundShopId, string error)
         {
-            if (shop == null || string.IsNullOrWhiteSpace(shop.ShopKey)) return;
-            var state = States.GetOrAdd(shop.ShopKey, _ => new ConnectionState());
+            if (shop == null || string.IsNullOrWhiteSpace(shop.ShopId)) return;
+            var state = States.GetOrAdd(shop.ShopId, _ => new ConnectionState());
             state.LastFailureUtc = DateTime.UtcNow;
             state.LastError = Safe(error, 240);
             state.Conflict = true;
-            state.BoundShopKey = (boundShopKey ?? string.Empty).Trim();
+            state.BoundShopId = (boundShopId ?? string.Empty).Trim();
         }
 
         public static string GetStatusText(ShopContext shop)
@@ -346,7 +351,7 @@ namespace Bot.ShopScope
                 if (!connection.HasToken) return "未绑定Token";
 
                 ConnectionState state;
-                if (!States.TryGetValue(shop.ShopKey, out state)) return "连接中";
+                if (!States.TryGetValue(shop.ShopId, out state)) return "连接中";
                 if (state.Conflict) return "令牌冲突";
                 // Explicit 401 is a credential problem, not an unreachable control plane.
                 // Prefer the newer failure over a still-recent prior success.
@@ -379,12 +384,12 @@ namespace Bot.ShopScope
                 var connection = new ShopControlPlaneConnectionStore(shop, Paths);
                 var server = connection.GetServerUrl();
                 ConnectionState state;
-                States.TryGetValue(shop.ShopKey, out state);
+                States.TryGetValue(shop.ShopId, out state);
                 var suffix = state == null || string.IsNullOrWhiteSpace(state.LastError)
                     ? string.Empty
                     : "\n最近错误：" + state.LastError;
                 return "服务端：" + server
-                    + "\nShopKey：" + shop.ShopKey
+                    + "\nShopId：" + shop.ShopId
                     + "\nToken：" + (connection.HasToken ? "已绑定" : "未绑定")
                     + suffix;
             }
@@ -411,7 +416,7 @@ namespace Bot.ShopScope
                 http.Timeout = TimeSpan.FromSeconds(15);
                 request.Headers.TryAddWithoutValidation("Accept", "application/json");
                 request.Headers.TryAddWithoutValidation("User-Agent", "qianniu-bot-shop-register/2.0");
-                request.Headers.TryAddWithoutValidation("X-Shop-Key", shop.ShopKey);
+                request.Headers.TryAddWithoutValidation("X-Shop-Key", shop.ShopId);
                 request.Headers.TryAddWithoutValidation("X-Shop-Seller", shop.DisplayName ?? string.Empty);
                 request.Content = new StringContent("{}", Encoding.UTF8, "application/json");
                 using (var response = await http.SendAsync(request).ConfigureAwait(false))
@@ -431,12 +436,12 @@ namespace Bot.ShopScope
             bool force)
         {
             if (shop == null) throw new ArgumentNullException(nameof(shop));
-            var shopKey = (shop.ShopKey ?? string.Empty).Trim();
-            if (shopKey.Length == 0)
-                return new ShopTokenBindingClaimResult { Success = false, Error = "当前店铺尚未配置 ShopKey" };
+            var shopId = (shop.ShopId ?? string.Empty).Trim();
+            if (shopId.Length == 0)
+                return new ShopTokenBindingClaimResult { Success = false, Error = "当前店铺 ShopId 无效" };
             token = (token ?? string.Empty).Trim();
             if (token.Length < 32)
-                return new ShopTokenBindingClaimResult { Success = false, Error = "服务端 ShopKey 长度无效" };
+                return new ShopTokenBindingClaimResult { Success = false, Error = "服务端授权密钥长度无效" };
 
             var connection = new ShopControlPlaneConnectionStore(shop, Paths);
             var serverUrl = connection.GetServerUrl();
@@ -454,7 +459,7 @@ namespace Bot.ShopScope
                 request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
                 request.Headers.TryAddWithoutValidation("Accept", "application/json");
                 request.Headers.TryAddWithoutValidation("User-Agent", "qianniu-bot-shop-auth/2.0");
-                request.Headers.TryAddWithoutValidation("X-Shop-Key", shopKey);
+                request.Headers.TryAddWithoutValidation("X-Shop-Key", shopId);
                 using (var response = await http.SendAsync(request).ConfigureAwait(false))
                 {
                     var body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
@@ -477,28 +482,28 @@ namespace Bot.ShopScope
                     {
                         Success = true,
                         Rebound = false,
-                        BoundShopKey = shopKey,
+                        BoundShopId = shopId,
                         AuthMode = authMode
                     };
                 }
             }
         }
 
-        public static void QueueConflictPrompt(ShopContext shop, string token, string boundShopKey)
+        public static void QueueConflictPrompt(ShopContext shop, string token, string boundShopId)
         {
-            if (shop == null || string.IsNullOrWhiteSpace(shop.ShopKey) || string.IsNullOrWhiteSpace(token)) return;
+            if (shop == null || string.IsNullOrWhiteSpace(shop.ShopId) || string.IsNullOrWhiteSpace(token)) return;
             var now = DateTime.UtcNow;
             DateTime previous;
-            if (PromptedAt.TryGetValue(shop.ShopKey, out previous)
+            if (PromptedAt.TryGetValue(shop.ShopId, out previous)
                 && now - previous < TimeSpan.FromMinutes(5)) return;
-            if (!PromptOpen.TryAdd(shop.ShopKey, 0)) return;
-            PromptedAt[shop.ShopKey] = now;
+            if (!PromptOpen.TryAdd(shop.ShopId, 0)) return;
+            PromptedAt[shop.ShopId] = now;
 
             var app = Application.Current;
             if (app == null)
             {
                 byte ignored;
-                PromptOpen.TryRemove(shop.ShopKey, out ignored);
+                PromptOpen.TryRemove(shop.ShopId, out ignored);
                 return;
             }
 
@@ -506,11 +511,11 @@ namespace Bot.ShopScope
             {
                 try
                 {
-                    var oldShop = string.IsNullOrWhiteSpace(boundShopKey) ? "其他店铺" : boundShopKey;
+                    var oldShop = string.IsNullOrWhiteSpace(boundShopId) ? "其他店铺" : boundShopId;
                     var message =
-                        "当前 店铺授权 ShopKey已经绑定到店铺：" + oldShop + "。\n\n"
+                        "当前 服务端授权密钥已经绑定到店铺：" + oldShop + "。\n\n"
                         + "是否踢出旧店铺，并把这个令牌重新绑定到当前店铺："
-                        + (shop.DisplayName ?? shop.ShopKey) + "？\n\n"
+                        + (shop.DisplayName ?? shop.ShopId) + "？\n\n"
                         + "为防止跨店数据污染，确认迁移后服务端会清空该令牌旧店铺的运行缓存、消息、云知识和云备份索引；旧店铺将立即失去该令牌的访问权限。";
                     if (MessageBox.Show(
                         message,
@@ -553,14 +558,14 @@ namespace Bot.ShopScope
                 finally
                 {
                     byte ignored;
-                    PromptOpen.TryRemove(shop.ShopKey, out ignored);
+                    PromptOpen.TryRemove(shop.ShopId, out ignored);
                 }
             }));
         }
 
         internal static bool ClearDuplicateLocalTokenCopies(ShopContext currentShop, string token)
         {
-            if (currentShop == null || string.IsNullOrWhiteSpace(currentShop.ShopKey)
+            if (currentShop == null || string.IsNullOrWhiteSpace(currentShop.ShopId)
                 || string.IsNullOrWhiteSpace(token)) return false;
 
             IList<ShopProfile> profiles;
@@ -578,7 +583,7 @@ namespace Bot.ShopScope
             foreach (var profile in profiles ?? new List<ShopProfile>())
             {
                 if (profile == null
-                    || string.Equals(profile.ShopKey, currentShop.ShopKey, StringComparison.Ordinal)) continue;
+                    || string.Equals(profile.ShopId, currentShop.ShopId, StringComparison.Ordinal)) continue;
                 try
                 {
                     var other = new ShopControlPlaneConnectionStore(profile.ToContext(), Paths);
@@ -589,7 +594,7 @@ namespace Bot.ShopScope
                         if (!string.IsNullOrWhiteSpace(error))
                         {
                             cleanupComplete = false;
-                            Log.Info("读取旧店铺令牌失败，未能确认是否存在重复令牌: shop=" + profile.ShopKey
+                            Log.Info("读取旧店铺令牌失败，未能确认是否存在重复令牌: shop=" + profile.ShopId
                                 + ", error=" + Safe(error, 160));
                         }
                         continue;
@@ -597,25 +602,25 @@ namespace Bot.ShopScope
                     if (string.Equals((otherToken ?? string.Empty).Trim(), token.Trim(), StringComparison.Ordinal))
                     {
                         other.ClearToken();
-                        Log.Info("已清除旧店铺重复Bot令牌: shop=" + profile.ShopKey);
+                        Log.Info("已清除旧店铺重复Bot令牌: shop=" + profile.ShopId);
                     }
                 }
                 catch (Exception ex)
                 {
                     cleanupComplete = false;
-                    Log.Info("清理旧店铺重复Bot令牌失败: shop=" + profile.ShopKey + ", error=" + Safe(ex.Message, 160));
+                    Log.Info("清理旧店铺重复Bot令牌失败: shop=" + profile.ShopId + ", error=" + Safe(ex.Message, 160));
                 }
             }
             return cleanupComplete;
         }
 
-        private static string ExtractBoundShopKey(string body)
+        private static string ExtractBoundShopId(string body)
         {
             try
             {
                 var root = JObject.Parse(body ?? "{}");
                 var detail = root["detail"] as JObject;
-                return detail == null ? string.Empty : (detail.Value<string>("bound_shop_key") ?? string.Empty).Trim();
+                return detail == null ? string.Empty : (detail.Value<string>("bound_shop_id") ?? string.Empty).Trim();
             }
             catch
             {
