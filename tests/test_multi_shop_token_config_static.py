@@ -80,7 +80,7 @@ def test_runtime_auth_uses_shopkey_bearer_and_checks_legacy_shop_identity():
     assert 'request.headers.get("x-shop-key")' in auth
     assert "credential = bearer_token(request)" in auth
     assert "resolve_shop_access_key(credential)" in auth
-    assert 'client["shop_key"] != shop_identity' in auth
+    assert 'client["shop_id"] != shop_identity' in auth
     assert "authenticate_client_token(credential)" in auth
     assert "sync_legacy_binding" in auth
     assert "缺少店铺授权 ShopKey" in auth
@@ -287,3 +287,9 @@ def test_shop_token_authority_uses_canonical_shop_id_for_state_and_keeps_wire_he
     assert 'detail.Value<string>("bound_shop_key")' in source
     assert "public string BoundShopId" in source
     assert "public string BoundShopKey" in source
+
+
+def test_runtime_auth_compares_bearer_resolved_canonical_shop_id():
+    source = read("services/api-control-plane/app.py")
+    assert 'client["shop_id"] != shop_identity' in source
+    assert 'client["shop_key"] != shop_identity' not in source

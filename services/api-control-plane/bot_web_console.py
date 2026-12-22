@@ -247,7 +247,7 @@ def _runtime_client(request: Request) -> Dict[str, Any]:
     if getattr(shop_authorization, "_cp", None) is not None:
         try:
             client = shop_authorization.resolve_shop_access_key(credential)
-            if client["shop_key"] != shop_identity:
+            if client["shop_id"] != shop_identity:
                 raise HTTPException(status_code=403, detail="ShopKey 与当前店铺身份不匹配")
             return client
         except HTTPException as auth_error:
@@ -702,7 +702,7 @@ def bot_web_login(data: TokenLoginInput, request: Request) -> Dict[str, Any]:
         "ok": True,
         "client_id": int(client["id"]),
         "client_name": client["name"],
-        "shops": _web_shops(int(client["id"]), shop_key),
+        "shops": _web_shops(int(client["id"]), str(client["shop_id"])),
     }
 
 
@@ -720,7 +720,7 @@ def bot_web_me(client: Dict[str, Any] = Depends(_web_client)) -> Dict[str, Any]:
     return {
         "client_id": parent_id,
         "client_name": client["name"],
-        "shops": _web_shops(parent_id, str(client.get("shop_key") or "")),
+        "shops": _web_shops(parent_id, str(client.get("shop_id") or "")),
     }
 
 
