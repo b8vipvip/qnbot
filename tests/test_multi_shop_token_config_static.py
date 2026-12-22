@@ -245,7 +245,7 @@ def test_stable_shopkey_403_is_backed_off_per_shop_and_visible_in_status():
     assert 'IndexOf("HTTP 401"' in source
     assert 'IndexOf("HTTP 403"' in source
     assert "if (IsAuthorizationFailure(error))" in source
-    assert "UnauthorizedBackoffUntil[shop.ShopKey]" in source
+    assert "UnauthorizedBackoffUntil[shop.ShopId]" in source
     assert 'return "店铺授权未通过";' in source
     assert "ResetFailure(_shop)" in read("src/Bot/ShopScope/ShopControlPlaneConnectionStore.cs")
 
@@ -272,3 +272,18 @@ def test_shop_identity_and_access_key_are_visibly_distinguished():
     assert "qns_ 开头" in tray
     assert "public string ShopId" in context
     assert "public string ShopKey { get { return ShopId; } }" in context
+
+
+def test_shop_token_authority_uses_canonical_shop_id_for_state_and_keeps_wire_header_compatible():
+    source = read("src/Bot/ShopScope/ShopTokenBindingService.cs")
+    assert "States.GetOrAdd(shop.ShopId" in source
+    assert "UnauthorizedBackoffUntil[shop.ShopId]" in source
+    assert "PromptedAt.TryGetValue(shop.ShopId" in source
+    assert "string.Equals(ambient.ShopId, expectedShop.ShopId" in source
+    assert 'request.Headers.TryAddWithoutValidation("X-Shop-Key", shopId)' in source
+    assert "the non-secret ShopId" in source
+    assert "Bearer remains the sole authorization secret" in source
+    assert 'detail.Value<string>("bound_shop_id")' in source
+    assert 'detail.Value<string>("bound_shop_key")' in source
+    assert "public string BoundShopId" in source
+    assert "public string BoundShopKey" in source
