@@ -239,7 +239,7 @@ def _shop_identity_for_runtime_client(conn, client_id: int) -> str:
 
 
 def _runtime_client(request: Request) -> Dict[str, Any]:
-    shop_identity = (request.headers.get("x-shop-key") or "").strip()
+    shop_identity = shop_authorization.request_shop_id(request)
     credential = _bearer(request)
     if not shop_identity or not credential:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="缺少店铺授权凭据")
