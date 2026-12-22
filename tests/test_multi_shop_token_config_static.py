@@ -130,7 +130,7 @@ def test_windows_shop_settings_uses_trusted_admin_enrollment_without_public_clai
     assert "原有配置、知识库、规则、订单和历史数据全部保留" in ui
     assert "/api/runtime/v1/shop-auth/verify" in binding
     assert 'new AuthenticationHeaderValue("Bearer", token)' in binding
-    assert '"X-Shop-Key", shopKey' in binding
+    assert '"X-Shop-Key", shopId' in binding
 
 
 def test_shop_without_stable_seller_id_requires_explicit_nickname_binding_confirmation():
