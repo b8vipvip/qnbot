@@ -51,8 +51,8 @@ def test_shop_authorization_uses_server_issued_random_secret_and_keeps_legacy_id
 
 def test_legacy_shop_ids_are_migrated_as_candidates_not_accepted_as_credentials():
     server = read("services/api-control-plane/bot_shop_authorization.py")
-    migration = server.split("def init_db()", 1)[1].split("def resolve_shop_key", 1)[0]
-    resolver = server.split("def resolve_shop_key", 1)[1].split("def resolve_shop_identity", 1)[0]
+    migration = server.split("def init_db()", 1)[1].split("def resolve_shop_access_key", 1)[0]
+    resolver = server.split("def resolve_shop_access_key", 1)[1].split("def resolve_shop_identity", 1)[0]
     assert "INSERT OR IGNORE INTO bot_shop_authorization_candidates" in migration
     assert "INSERT OR REPLACE INTO bot_shop_authorization_migration_conflicts" in migration
     assert "INSERT INTO bot_shop_authorizations" not in migration
@@ -79,7 +79,7 @@ def test_runtime_auth_uses_shopkey_bearer_and_checks_legacy_shop_identity():
     auth = app.split("def require_client(request: Request)", 1)[1].split("def require_admin", 1)[0]
     assert 'request.headers.get("x-shop-key")' in auth
     assert "credential = bearer_token(request)" in auth
-    assert "resolve_shop_key(credential)" in auth
+    assert "resolve_shop_access_key(credential)" in auth
     assert 'client["shop_key"] != shop_identity' in auth
     assert "authenticate_client_token(credential)" in auth
     assert "sync_legacy_binding" in auth
@@ -179,7 +179,7 @@ def test_web_console_login_uses_shopkey_and_session_is_scoped_to_one_shop():
     service = read("services/api-control-plane/bot_web_console.py")
     login = service.split('@router.post("/api/bot-web/login")', 1)[1].split('@router.post("/api/bot-web/logout")', 1)[0]
     web_client = service.split("def _web_client(request: Request)", 1)[1].split("@router", 1)[0]
-    assert "resolve_shop_key(shop_key)" in login
+    assert "resolve_shop_access_key(shop_key)" in login
     assert 'request.session["bot_web_client_id"]' in login
     assert "resolve_shop_identity(shop_identity)" in web_client
     assert "当前店铺与 Web 登录授权不一致" in web_client
