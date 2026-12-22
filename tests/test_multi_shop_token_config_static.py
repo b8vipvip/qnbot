@@ -12,7 +12,7 @@ def test_shop_auth_secret_is_dpapi_protected_and_stored_per_internal_shop_identi
     assert "ProtectedData.Protect" in source
     assert "ProtectedData.Unprotect" in source
     assert "DataProtectionScope.CurrentUser" in source
-    assert '"qianniu" + "-ai-bot|control-plane-token|" + _shop.ShopKey' in source
+    assert '"qianniu" + "-ai-bot|control-plane-token|" + _shop.ShopId' in source
     assert 'Schema = "qnbot.shop-token"' in source
     assert 'JsonProperty("protected_token")' in source
     assert 'GetConfigPath(_shop, "control-plane-token.json")' in source
@@ -23,7 +23,7 @@ def test_connection_store_never_falls_back_to_program_global_client_token():
     block = source.split("public bool TryGetToken", 1)[1].split("public void SaveToken", 1)[0]
     assert "_tokens.TryLoad" in block
     assert "ProgramTokenStore" not in block
-    assert "_shop.ShopKey" not in block
+    assert "_shop.ShopId" not in block
     save = source.split("public void SaveToken", 1)[1].split("public void ClearToken", 1)[0]
     assert "_tokens.Save(token)" in save
     clear = source.split("public void ClearToken", 1)[1].split("public bool HasToken", 1)[0]
