@@ -34,7 +34,7 @@ def test_server_packages_and_registers_mobile_console():
 def test_web_login_is_bound_to_server_issued_shopkey_and_session():
     source = read(SERVICE)
     assert '@router.post("/api/bot-web/login")' in source
-    assert "resolve_shop_key(shop_key)" in source
+    assert "resolve_shop_access_key(shop_key)" in source
     assert "resolve_shop_identity(shop_identity)" in source
     assert 'request.session["bot_web_client_id"]' in source
     assert '@router.get("/api/bot-web/snapshot")' in source
