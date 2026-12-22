@@ -338,6 +338,7 @@ def require_client(request: Request) -> Dict[str, Any]:
         result = dict(legacy_client)
         result["parent_client_id"] = int(legacy_client["id"])
         result["id"] = int(runtime_id)
+        result["shop_id"] = shop_identity
         result["shop_key"] = shop_identity
         result["auth_mode"] = "legacy_client_token"
         return result
