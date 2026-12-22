@@ -45,6 +45,6 @@ def test_startup_splash_animation_targets_card_not_window():
     assert window.find("w:RenderTransform", ns) is None
     card = root.find(".//w:Border[@x:Name='SplashCard']", ns)
     assert card is not None
-    assert card.find("w:RenderTransform/w:TranslateTransform", ns) is not None
+    assert card.find("w:Border.RenderTransform/w:TranslateTransform", ns) is not None
     assert 'Storyboard.TargetName="SplashCard"' in xaml_text
     assert 'Storyboard.TargetProperty="(UIElement.RenderTransform).(TranslateTransform.Y)"' in xaml_text
