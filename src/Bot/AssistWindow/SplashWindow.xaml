@@ -6,6 +6,7 @@
         AllowsTransparency="True" Background="Transparent"
         ShowInTaskbar="False" WindowStartupLocation="CenterScreen"
         Topmost="True" Opacity="0">
+    <Window.RenderTransform><TranslateTransform Y="12"/></Window.RenderTransform>
     <Window.Resources>
         <Storyboard x:Key="Entrance">
             <DoubleAnimation Storyboard.TargetProperty="Opacity" From="0" To="1" Duration="0:0:0.38"/>
