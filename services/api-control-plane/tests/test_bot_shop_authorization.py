@@ -733,3 +733,20 @@ def test_request_shop_id_supports_new_and_legacy_headers_and_rejects_conflict():
     with pytest.raises(HTTPException) as conflict:
         auth.request_shop_id(request({"x-shop-id": "qn_shop123", "x-shop-key": "qn_other123"}))
     assert conflict.value.status_code == 400
+
+
+def test_legacy_bridge_returns_canonical_shop_id(tmp_path):
+    setup(tmp_path)
+    resolved = auth.sync_legacy_binding(1, "qn_deterministic12")
+    assert resolved["shop_id"] == resolved["shop_key"] == "qn_deterministic12"
+
+
+def test_session_identity_rejects_missing_runtime_principal(tmp_path):
+    cp = setup(tmp_path)
+    provision(cp)
+    with sqlite3.connect(cp.path) as conn:
+        conn.execute("PRAGMA foreign_keys=OFF")
+        conn.execute("DELETE FROM client_tokens WHERE id=1")
+    with pytest.raises(HTTPException) as caught:
+        auth.resolve_shop_identity("qn_deterministic12")
+    assert caught.value.status_code == 503
