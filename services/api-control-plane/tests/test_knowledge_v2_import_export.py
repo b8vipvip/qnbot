@@ -484,7 +484,10 @@ def test_paged_upload_race_rejects_stale_device_and_preserves_both_changes_after
     uploads = {1: "a" * 32, 3: "b" * 32}
 
     def request(device, op, **fields):
-        fake_request = types.SimpleNamespace(state=types.SimpleNamespace(fixture_client_id=device))
+        fake_request = types.SimpleNamespace(
+            state=types.SimpleNamespace(fixture_client_id=device),
+            headers={"x-shop-key": "shop-a"},
+        )
         return module.runtime_paged_sync(
             module.KnowledgeV2PagedSyncInput(operation=op, **fields),
             fake_request, x_shop_key="shop-a",
