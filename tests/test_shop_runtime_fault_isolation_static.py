@@ -39,7 +39,7 @@ def test_shopkey_validation_never_resets_or_rebinds_local_shop_data():
     assert "原有配置未修改" in ui
     assert "当前千牛身份没有稳定 TargetId" in ui
     assert "ClearDuplicateLocalTokenCopies" not in ui
-    assert "ShopKey 只显示这一次" in auth
+    assert "服务端授权密钥只显示这一次" in auth
 
 
 def test_shop_identity_cache_keeps_last_known_aliases_for_offline_but_registered_shops():

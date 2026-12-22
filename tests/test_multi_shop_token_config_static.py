@@ -43,7 +43,7 @@ def test_shop_authorization_uses_server_issued_random_secret_and_keeps_legacy_id
     assert "bot_shop_authorization_candidates" in server
     assert "bot_shop_authorization_migration_conflicts" in server
     assert "该店铺授权已停用或撤销" in server
-    assert "ShopKey 只显示这一次" in server
+    assert "服务端授权密钥只显示这一次" in server
     assert "legacy_client_token" in server
     assert "sync_legacy_binding" in server
     assert "旧版客户端令牌" not in server
