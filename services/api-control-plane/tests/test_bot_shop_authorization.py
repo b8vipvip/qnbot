@@ -296,11 +296,13 @@ def test_rotating_shopkey_invalidates_old_key_and_increments_session_version(tmp
     runtime_id = auth.resolve_shop_key(old_key)["id"]
     old_version = auth.resolve_shop_key(old_key)["auth_version"]
     rotated = auth.admin_rotate_shop_key(runtime_id, "admin")
-    assert rotated["shop_key"] != old_key
-    assert rotated["warning"].startswith("旧 ShopKey 已立即失效")
+    assert rotated["shop_access_key"].startswith("qns_")
+    assert rotated["shop_key"] == rotated["shop_access_key"]  # legacy response alias
+    assert rotated["shop_access_key"] != old_key
+    assert rotated["warning"].startswith("旧服务端授权密钥已立即失效")
     with pytest.raises(HTTPException):
         auth.resolve_shop_key(old_key)
-    current = auth.resolve_shop_key(rotated["shop_key"])
+    current = auth.resolve_shop_key(rotated["shop_access_key"])
     assert current["id"] == runtime_id
     assert current["auth_version"] == old_version + 1
 
