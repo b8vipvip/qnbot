@@ -150,14 +150,14 @@ namespace Bot.Options
             _allowNicknameFallback.IsChecked = false;
             _knowledgeCloudSync.IsChecked = _shop != null && KnowledgeV2CloudSyncService.IsEnabledForShop(_shop);
             ResetDiagnostics();
-            _status.Text = "已恢复本页界面内容；不会删除本店数据、知识库或云端知识。服务端地址由托盘【客户端配置 → 服务端配置】管理，本店 服务端授权密钥在【客户端配置 → 店铺管理】中绑定。";
+            _status.Text = "已恢复本页界面内容；不会删除本店数据、知识库或云端知识。服务端地址由托盘【客户端配置 → 服务端配置】管理，本店授权密钥在【客户端配置 → 店铺管理】中绑定。";
             _status.Foreground = Brushes.Gray;
         }
 
         public void NavHelp()
         {
             MessageBox.Show(
-                "每个店铺使用服务端独立签发的高强度授权密钥（ShopAccessKey）；一个店铺可以在多台 Windows 设备使用，但不同店铺不能共用授权密钥。服务端地址在托盘【客户端配置 → 服务端配置】中统一配置；本店授权密钥在本页的【管理本店授权密钥】中绑定，并使用 Windows DPAPI CurrentUser 加密保存。没有有效授权密钥的店铺不能使用 AI、云知识同步和自动化业务。\n\n服务端后台【店铺授权】先登记店铺身份并签发 ShopAccessKey，再粘贴到对应店铺。更换或清除本机授权密钥 不会删除服务端授权、店铺数据、知识库、规则、备份或订单历史。导出全店信息不会包含任何授权密钥。\n\n“测试 API 连接”会验证当前店铺授权和 Control Plane；“测试 AI 回答链路”会走正式 text-default 路由，实际调用当前供应商/模型并验证发送结果。启用云同步后，Windows 与 Web 端只同步当前店铺的数据。",
+                "每个店铺使用服务端独立签发的高强度授权密钥（ShopAccessKey）；一个店铺可以在多台 Windows 设备使用，但不同店铺不能共用授权密钥。服务端地址在托盘【客户端配置 → 服务端配置】中统一配置；本店授权密钥在本页的【管理本店授权密钥】中绑定，并使用 Windows DPAPI CurrentUser 加密保存。没有有效授权密钥的店铺不能使用 AI、云知识同步和自动化业务。\n\n服务端后台【店铺授权】先登记店铺身份并签发 ShopAccessKey，再粘贴到对应店铺。更换或清除本机授权密钥不会删除服务端授权、店铺数据、知识库、规则、备份或订单历史。导出全店信息不会包含任何授权密钥。\n\n“测试 API 连接”会验证当前店铺授权和 Control Plane；“测试 AI 回答链路”会走正式 text-default 路由，实际调用当前供应商/模型并验证发送结果。启用云同步后，Windows 与 Web 端只同步当前店铺的数据。",
                 "本店配置帮助",
                 MessageBoxButton.OK,
                 MessageBoxImage.Information);
@@ -539,7 +539,7 @@ namespace Bot.Options
             var candidate = (dialog.Token ?? string.Empty).Trim();
             if (candidate.Length < 32)
             {
-                MessageBox.Show("服务端 授权密钥长度无效，请检查后重试。",
+                MessageBox.Show("服务端授权密钥长度无效，请检查后重试。",
                     "ShopKey 无效", MessageBoxButton.OK, MessageBoxImage.Warning);
                 return;
             }
@@ -560,12 +560,12 @@ namespace Bot.Options
                 RefreshTokenStatus(false);
                 var legacyCredential = string.Equals(_lastCredentialAuthMode, "legacy_client_token", StringComparison.OrdinalIgnoreCase);
                 _status.Text = legacyCredential
-                    ? "旧版客户端令牌仍在兼容使用，请尽快替换为服务端独立签发的本店 ShopKey。现有配置和数据全部保留。"
+                    ? "旧版客户端令牌仍在兼容使用，请尽快替换为服务端独立签发的本店 ShopAccessKey。现有配置和数据全部保留。"
                     : "本店授权密钥已验证并安全保存。原有配置、知识库、规则、订单和历史数据全部保留。";
                 _status.Foreground = legacyCredential ? Brushes.DarkOrange : Brushes.SeaGreen;
                 MessageBox.Show(
                     legacyCredential
-                        ? "旧版客户端令牌已保留用于迁移兼容。请在服务端【店铺授权】中为本店生成新的 qns_ ShopKey，再替换本机凭证。\n\n本地配置和数据均未修改。"
+                        ? "旧版客户端令牌已保留用于迁移兼容。请在服务端【店铺授权】中为本店生成新的 qns_ ShopAccessKey，再替换本机凭证。\n\n本地配置和数据均未修改。"
                         : "当前店铺授权密钥验证成功并已保存。\n\n本地配置、知识库及其他店铺数据均未修改。",
                     legacyCredential ? "旧版凭证兼容中" : "店铺授权完成",
                     MessageBoxButton.OK, legacyCredential ? MessageBoxImage.Warning : MessageBoxImage.Information);
@@ -696,7 +696,7 @@ namespace Bot.Options
             if (!updateMessage) return;
             _status.Text = string.IsNullOrWhiteSpace(fingerprint)
                 ? "请点击“管理本店授权密钥”，粘贴服务端为当前店铺签发的 ShopAccessKey。"
-                : "本店 授权密钥已绑定；其他店铺使用各自独立的授权密钥。";
+                : "本店授权密钥已绑定；其他店铺使用各自独立的授权密钥。";
             _status.Foreground = string.IsNullOrWhiteSpace(fingerprint) ? Brushes.Gray : Brushes.SeaGreen;
         }
 
