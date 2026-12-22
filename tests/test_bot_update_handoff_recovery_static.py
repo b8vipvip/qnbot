@@ -31,6 +31,13 @@ def test_bootstrap_validates_package_before_acknowledging_handoff():
     hash_check = actions.index("Bootstrap SHA256 verification failed")
     ready_write = actions.index(") | Set-Content -LiteralPath $HandoffPath -Encoding UTF8")
     assert hash_check < ready_write
+    bootstrap = actions.split("private static string BuildUpdaterBootstrapScript()", 1)[1].split(
+        "private static void QuarantineVersionForUpdaterHandoff", 1
+    )[0]
+    assert "[System.Security.Cryptography.SHA256]::Create()" in bootstrap
+    assert "[System.IO.File]::OpenRead($PackagePath)" in bootstrap
+    assert "ComputeHash($packageStream)" in bootstrap
+    assert "Get-FileHash" not in bootstrap
     assert "bootstrapLog = $HandoffPath + '.bootstrap.log'" in actions
     assert "preflight validated; package=" in actions
     assert "handoff was not committed; current Bot should remain running." in actions

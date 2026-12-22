@@ -459,7 +459,18 @@ try {
     if (Test-Path -LiteralPath (Join-Path $InstallDir '.git')) {
         throw ('Refusing to overwrite a Git source repository: ' + $InstallDir)
     }
-    $actualHash = (Get-FileHash -LiteralPath $PackagePath -Algorithm SHA256).Hash.ToUpperInvariant()
+    # Use .NET SHA256 directly so bootstrap does not depend on PowerShell module
+    # auto-loading, which may be unavailable on reduced Windows Server images.
+    $hashAlgorithm = [System.Security.Cryptography.SHA256]::Create()
+    $packageStream = $null
+    try {
+        $packageStream = [System.IO.File]::OpenRead($PackagePath)
+        $hashBytes = $hashAlgorithm.ComputeHash($packageStream)
+        $actualHash = [System.BitConverter]::ToString($hashBytes).Replace('-', '').ToUpperInvariant()
+    } finally {
+        if ($null -ne $packageStream) { $packageStream.Dispose() }
+        if ($null -ne $hashAlgorithm) { $hashAlgorithm.Dispose() }
+    }
     if ($actualHash -ne $ExpectedSha256) {
         throw ('Bootstrap SHA256 verification failed. Expected ' + $ExpectedSha256 + ', actual ' + $actualHash)
     }
