@@ -31,3 +31,23 @@ def test_only_one_global_updater_can_run_and_temp_health_is_cleaned():
     finally_block = UPDATER[UPDATER.index("finally {"):]
     assert "Remove-Item Env:\\QIANNIU_BOT_UPDATE_HEALTH_FILE" in finally_block
     assert "$updaterMutex.ReleaseMutex()" in finally_block
+
+
+def test_updater_uses_runtime_sha256_without_powershell_module_autoload():
+    assert "Get-FileHash" not in UPDATER
+    assert "[System.Security.Cryptography.SHA256]::Create()" in UPDATER
+    assert "$sha256.ComputeHash($packageStream)" in UPDATER
+    assert "$packageStream.Dispose()" in UPDATER
+    assert "$sha256.Dispose()" in UPDATER
+
+
+def test_failed_candidate_startup_is_diagnosed_and_exact_pid_stopped_before_rollback():
+    assert "function Get-BotStartupFailureDiagnostic" in UPDATER
+    assert "health-file=missing" in UPDATER
+    assert "Get-BotStartupFailureDiagnostic ([int]$newBot.Id)" in UPDATER
+    rollback = UPDATER.split("elseif ($backupUsable)", 1)[1].split("\n    }\nfinally", 1)[0]
+    assert "Stop-BotWatchdogs $InstallDir" in rollback
+    assert "Stop-Process -Id $candidatePid -Force" in rollback
+    assert "Wait-Process -Id $candidatePid -Timeout 15" in rollback
+    assert "Rollback refused to overwrite locked program files" in rollback
+    assert rollback.index("Stop-Process -Id $candidatePid") < rollback.index("Clear-DirectoryContentsWithRetry $InstallDir")
