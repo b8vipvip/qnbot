@@ -728,7 +728,7 @@ try { Start-Transcript -Path $logPath -Force | Out-Null } catch { }
 try {
     if (-not (Test-Path -LiteralPath $PackagePath -PathType Leaf)) { throw "Update package does not exist: $PackagePath" }
     if (Test-Path -LiteralPath (Join-Path $InstallDir '.git')) { throw "Refusing to overwrite a Git source repository: $InstallDir" }
-    # Avoid Get-FileHash/module auto-loading differences on Windows Server PowerShell 5.1.
+    # Use the .NET cryptography API directly for consistent Windows PowerShell 5.1 behavior.
     $sha256 = [System.Security.Cryptography.SHA256]::Create()
     $packageStream = [System.IO.File]::OpenRead($PackagePath)
     try {
