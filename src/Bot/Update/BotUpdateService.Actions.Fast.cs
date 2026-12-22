@@ -511,14 +511,19 @@ try {
     if ($null -eq $child) { throw 'Unable to start inner updater process.' }
     Write-BootstrapLog ('inner updater started; pid=' + $child.Id)
 
-    $deadline = (Get-Date).AddMinutes(5)
-    while (-not $child.HasExited -and (Get-Date) -lt $deadline) {
+    # Installation mutates the live directory after a verified rollback snapshot.
+    # Never kill the inner updater on a wall-clock timeout: doing so during the
+    # clear/copy commit can leave Bin empty or partially populated. Keep the
+    # bootstrap and external watchdog alive until the updater exits; report long
+    # running work without interrupting the transaction.
+    $nextLongRunNotice = (Get-Date).AddMinutes(5)
+    while (-not $child.HasExited) {
         Start-Sleep -Milliseconds 500
         try { $child.Refresh() } catch {}
-    }
-    if (-not $child.HasExited) {
-        try { Stop-Process -Id $child.Id -Force -ErrorAction SilentlyContinue } catch {}
-        throw 'Inner updater timed out after 5 minutes and was terminated.'
+        if (-not $child.HasExited -and (Get-Date) -ge $nextLongRunNotice) {
+            Write-BootstrapLog ('inner updater is still running after 5 minutes; preserving the active install transaction; pid=' + $child.Id)
+            $nextLongRunNotice = (Get-Date).AddMinutes(5)
+        }
     }
     Write-BootstrapLog ('inner updater exited; exitCode=' + $child.ExitCode)
     if ($child.ExitCode -ne 0) {
