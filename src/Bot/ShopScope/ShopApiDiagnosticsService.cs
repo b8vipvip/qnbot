@@ -46,10 +46,10 @@ namespace Bot.ShopScope
                         return Failure(
                             "API连接失败",
                             "阶段1/3 网络连接：已到达服务端\n"
-                            + "阶段2/3 Token/ShopKey 鉴权：失败\n"
+                            + "阶段2/3 ShopAccessKey/ShopId 鉴权：失败\n"
                             + "HTTP：" + (int)response.StatusCode + " " + response.ReasonPhrase + "\n"
                             + "服务端：" + baseUrl + "\n"
-                            + "ShopKey：" + shop.ShopKey + "\n"
+                            + "ShopId：" + shop.ShopId + "\n"
                             + "耗时：" + watch.ElapsedMilliseconds + " ms\n"
                             + "响应：" + Safe(body, 1000));
                     }
@@ -62,11 +62,11 @@ namespace Bot.ShopScope
                     return Success(
                         "API连接正常",
                         "阶段1/3 网络连接：通过\n"
-                        + "阶段2/3 Token/ShopKey 鉴权：通过\n"
+                        + "阶段2/3 ShopAccessKey/ShopId 鉴权：通过\n"
                         + "阶段3/3 Control Plane 配置读取：通过\n"
                         + "服务端：" + baseUrl + "\n"
                         + "客户端：" + (string.IsNullOrWhiteSpace(clientName) ? "已鉴权" : clientName) + "\n"
-                        + "ShopKey：" + shop.ShopKey + "\n"
+                        + "ShopId：" + shop.ShopId + "\n"
                         + "文本路由：" + (string.IsNullOrWhiteSpace(textRoute) ? "text-default" : textRoute) + "\n"
                         + "启用供应商：" + providerCount + "\n"
                         + "总耗时：" + watch.ElapsedMilliseconds + " ms");
@@ -83,7 +83,7 @@ namespace Bot.ShopScope
                     "API连接失败",
                     "阶段1/3 网络连接：失败\n"
                     + "服务端：" + baseUrl + "\n"
-                    + "ShopKey：" + shop.ShopKey + "\n"
+                    + "ShopId：" + shop.ShopId + "\n"
                     + "耗时：" + watch.ElapsedMilliseconds + " ms\n"
                     + "错误：" + Safe(ex.Message, 1200));
             }
@@ -157,7 +157,7 @@ namespace Bot.ShopScope
                                 shop,
                                 seller,
                                 "阶段1/6 API网络：通过\n"
-                                + "阶段2/6 Token/ShopKey：通过\n"
+                                + "阶段2/6 ShopAccessKey/ShopId：通过\n"
                                 + "阶段3/6 Control Plane 路由：已进入\n"
                                 + "阶段4/6 上游供应商/模型调用：失败\n"
                                 + "阶段5/6 AI回复文本解析：未执行\n"
@@ -179,7 +179,7 @@ namespace Bot.ShopScope
                                 shop,
                                 seller,
                                 "阶段1/6 API网络：通过\n"
-                                + "阶段2/6 Token/ShopKey：通过\n"
+                                + "阶段2/6 ShopAccessKey/ShopId：通过\n"
                                 + "阶段3/6 Control Plane 路由：通过\n"
                                 + "阶段4/6 上游供应商/模型调用：通过\n"
                                 + "阶段5/6 AI回复文本解析：失败\n"
@@ -205,7 +205,7 @@ namespace Bot.ShopScope
 
                         var common =
                             "阶段1/6 API网络：通过\n"
-                            + "阶段2/6 Token/ShopKey：通过\n"
+                            + "阶段2/6 ShopAccessKey/ShopId：通过\n"
                             + "阶段3/6 Control Plane 路由：通过\n"
                             + "阶段4/6 上游供应商/模型/协议：通过\n"
                             + "阶段5/6 AI回复文本解析：通过\n"
@@ -231,7 +231,7 @@ namespace Bot.ShopScope
                     shop,
                     seller,
                     "阶段1/6 API网络：通过\n"
-                    + "阶段2/6 Token/ShopKey：通过\n"
+                    + "阶段2/6 ShopAccessKey/ShopId：通过\n"
                     + "阶段3/6 Control Plane 路由：已进入\n"
                     + "阶段4/6 上游供应商/模型调用：超时\n"
                     + "阶段5/6 AI回复文本解析：未执行\n"
@@ -252,7 +252,7 @@ namespace Bot.ShopScope
                     shop,
                     seller,
                     "阶段1/6 API网络：通过\n"
-                    + "阶段2/6 Token/ShopKey：通过\n"
+                    + "阶段2/6 ShopAccessKey/ShopId：通过\n"
                     + "阶段3/6 Control Plane 路由：已进入\n"
                     + "阶段4/6 上游供应商/模型调用：异常\n"
                     + "阶段5/6 AI回复文本解析：未执行\n"
@@ -302,32 +302,32 @@ namespace Bot.ShopScope
             QN qn = null;
             try
             {
-                qn = ShopContextLocator.FindConnectedQnByShopKey(shop.ShopKey);
+                qn = ShopContextLocator.FindConnectedQnByShopKey(shop.ShopId);
             }
             catch (Exception ex)
             {
                 return Failure(
                     "千牛真实发送失败",
-                    "阶段6/6 千牛真实发送：失败\n无法按ShopKey定位客服实例：" + Safe(ex.Message, 800));
+                    "阶段6/6 千牛真实发送：失败\n无法按ShopId定位客服实例：" + Safe(ex.Message, 800));
             }
 
             if (qn == null || qn.Seller == null || qn.CDP == null)
             {
                 return Failure(
                     "千牛真实发送失败",
-                    "阶段6/6 千牛真实发送：失败\n当前ShopKey没有可用的在线千牛CDP会话，请先保持对应店铺接待窗口在线。" );
+                    "阶段6/6 千牛真实发送：失败\n当前ShopId没有可用的在线千牛CDP会话，请先保持对应店铺接待窗口在线。" );
             }
 
             try
             {
-                var resolvedShopKey = ShopIdentityResolver.Resolve(qn.Seller).ShopKey;
-                if (!string.Equals(resolvedShopKey, shop.ShopKey, StringComparison.Ordinal)
+                var resolvedShopId = ShopIdentityResolver.Resolve(qn.Seller).ShopId;
+                if (!string.Equals(resolvedShopId, shop.ShopId, StringComparison.Ordinal)
                     || !string.Equals((qn.Seller.Nick ?? string.Empty).Trim(),
                         (seller ?? string.Empty).Trim(), StringComparison.Ordinal))
                 {
                     return Failure(
                         "千牛真实发送失败",
-                        "阶段6/6 千牛真实发送：失败\n客服卖家或ShopKey与测试目标不一致，已阻止跨店测试发送。" );
+                        "阶段6/6 千牛真实发送：失败\n客服卖家或ShopId与测试目标不一致，已阻止跨店测试发送。" );
                 }
             }
             catch (Exception ex)
@@ -421,7 +421,7 @@ namespace Bot.ShopScope
             http.DefaultRequestHeaders.TryAddWithoutValidation(
                 "User-Agent",
                 "qianniu-bot-shop-diagnostics/1.0");
-            http.DefaultRequestHeaders.TryAddWithoutValidation("X-Shop-Key", shop.ShopKey);
+            http.DefaultRequestHeaders.TryAddWithoutValidation("X-Shop-Key", shop.ShopId);
             return http;
         }
 
