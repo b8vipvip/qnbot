@@ -36,11 +36,14 @@ def test_startup_splash_animation_targets_card_not_window():
     xaml_path = BOT / "AssistWindow" / "SplashWindow.xaml"
     xaml_text = xaml_path.read_text(encoding="utf-8-sig")
     root = ET.parse(xaml_path).getroot()
-    ns = {"w": "http://schemas.microsoft.com/winfx/2006/xaml/presentation"}
+    ns = {
+        "w": "http://schemas.microsoft.com/winfx/2006/xaml/presentation",
+        "x": "http://schemas.microsoft.com/winfx/2006/xaml",
+    }
     window = root
     assert window.tag == "{http://schemas.microsoft.com/winfx/2006/xaml/presentation}Window"
     assert window.find("w:RenderTransform", ns) is None
-    card = root.find(".//w:Border[@Name='SplashCard']", ns)
+    card = root.find(".//w:Border[@x:Name='SplashCard']", ns)
     assert card is not None
     assert card.find("w:RenderTransform/w:TranslateTransform", ns) is not None
     assert 'Storyboard.TargetName="SplashCard"' in xaml_text
