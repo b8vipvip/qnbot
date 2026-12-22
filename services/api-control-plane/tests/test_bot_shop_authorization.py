@@ -566,9 +566,10 @@ def test_admin_can_create_new_shop_with_exact_client_reported_internal_identity(
     result = auth.admin_create_shop(auth.ShopAuthorizationInput(
         shop_identity_key=identity, name="Brand New Shop", seller="Seller C"
     ), "admin")
-    assert result["shop_key"].startswith("qns_")
+    assert result["shop_access_key"].startswith("qns_")
+    assert result["shop_key"] == result["shop_access_key"]  # legacy response alias
     assert result["shop"]["shop_identity_key"] == identity
-    resolved = auth.resolve_shop_key(result["shop_key"])
+    resolved = auth.resolve_shop_key(result["shop_access_key"])
     assert resolved["shop_key"] == identity
 
 
