@@ -35,7 +35,7 @@ namespace Bot.ChromeNs
             var http = new HttpClient(handler);
             http.Timeout = Timeout.InfiniteTimeSpan;
             http.DefaultRequestHeaders.TryAddWithoutValidation("Accept", "application/json");
-            http.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", "qianniu-bot/9.5.2");
+            http.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", "qianniu-bot/" + Bot.UpdateNs.BotUpdateService.CurrentVersion);
             return http;
         }
 
@@ -571,7 +571,7 @@ namespace Bot.ChromeNs
                     {
                         http.Timeout = Timeout.InfiniteTimeSpan;
                         http.DefaultRequestHeaders.TryAddWithoutValidation("Accept", "application/json");
-                        http.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", "qianniu-bot/9.5.2");
+                        http.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", "qianniu-bot/" + Bot.UpdateNs.BotUpdateService.CurrentVersion);
                         deadline.CancelAfter(TimeSpan.FromSeconds(effectiveTimeout));
                         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", authority.Token);
                         if (authority.IsControlPlane && authority.Shop != null)

@@ -955,7 +955,7 @@ namespace Bot.Options
                             http.DefaultRequestHeaders.TryAddWithoutValidation("X-Shop-Key", activeShop.ShopKey);
                     }
                     http.DefaultRequestHeaders.TryAddWithoutValidation("Accept", "application/json");
-                    http.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", "qianniu-bot-api-tester/9.5.2");
+                    http.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", "qianniu-bot-api-tester/" + Bot.UpdateNs.BotUpdateService.CurrentVersion);
 
                     using (var content = new StringContent(payload.ToString(Formatting.None), Encoding.UTF8, "application/json"))
                     {
