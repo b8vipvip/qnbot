@@ -7,13 +7,14 @@ namespace Bot.ShopScope
 {
     internal sealed class ShopAuthorizationStatus
     {
+        // Legacy field name: this value is the local ShopId, never the secret ShopAccessKey.
         public string ShopKey { get; set; }
         public bool Bound { get; set; }
         public string Status { get; set; }
         public string Detail { get; set; }
     }
 
-    // V2: each local shop validates its own server-issued ShopKey; no parent client token.
+    // V2: each local ShopId validates its own server-issued ShopAccessKey; no parent client token.
     internal static class ShopBindingManagementService
     {
         internal static async Task<IList<ShopAuthorizationStatus>> GetShopAuthorizationStatusesAsync()
@@ -38,7 +39,7 @@ namespace Bot.ShopScope
                     string key, error;
                     if (!connection.TryGetToken(out key, out error) || string.IsNullOrWhiteSpace(key))
                     {
-                        status.Status = connection.HasToken ? "本机令牌不可读" : "未配置本店 ShopKey";
+                        status.Status = connection.HasToken ? "本机令牌不可读" : "未绑定本店授权密钥";
                         status.Detail = string.IsNullOrWhiteSpace(error)
                             ? "请在服务端店铺授权中为该店铺签发 ShopKey，再在本机绑定。"
                             : error;
@@ -51,7 +52,7 @@ namespace Bot.ShopScope
                     {
                         status.Bound = true;
                         status.Status = "已授权";
-                        status.Detail = "本店服务端 ShopKey 验证成功。";
+                        status.Detail = "本店服务端授权密钥验证成功。";
                     }
                     else
                     {
@@ -85,13 +86,13 @@ namespace Bot.ShopScope
             if (detail.IndexOf("旧客户端令牌不能回退访问", StringComparison.OrdinalIgnoreCase) >= 0)
                 return "旧令牌已退役，需更新";
             if (detail.IndexOf("ShopKey 不存在或未授权", StringComparison.OrdinalIgnoreCase) >= 0)
-                return "服务端未识别该 ShopKey";
+                return "服务端授权密钥无效或未登记";
             if (detail.IndexOf("ShopKey 与当前店铺身份不匹配", StringComparison.OrdinalIgnoreCase) >= 0)
-                return "ShopKey 与店铺身份不匹配";
+                return "授权密钥与店铺身份不匹配";
             if (detail.IndexOf("授权已停用或撤销", StringComparison.OrdinalIgnoreCase) >= 0)
                 return "服务端授权已停用";
             if (detail.IndexOf("HTTP 401", StringComparison.OrdinalIgnoreCase) >= 0)
-                return "本店 ShopKey 无效";
+                return "本店授权密钥无效";
             if (detail.IndexOf("HTTP 403", StringComparison.OrdinalIgnoreCase) >= 0)
                 return "服务端拒绝授权";
             return "连接验证失败";

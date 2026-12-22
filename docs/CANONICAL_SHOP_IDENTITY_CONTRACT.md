@@ -8,8 +8,8 @@ A shop has exactly one permanent business identity: **Shop ID**.
 
 - Windows client: `ShopContext.ShopId`.
 - Control Plane: `shop_id`.
-- Existing `ShopKey` / `shop_identity_key` fields are compatibility names for the exact same canonical Shop ID. They must never contain or represent a credential.
-- The server-issued high-entropy `qns_...` value is an access token only. It authenticates a request for one Shop ID; it is not another shop identity.
+- Existing `ShopKey` / `shop_key` / `shop_identity_key` fields and `X-Shop-Key` are legacy compatibility names for the exact same canonical Shop ID. They must never contain or represent a credential.
+- The server-issued high-entropy `qns_...` value is the **ShopAccessKey** (店铺授权密钥), an access token only. It authenticates a request for one Shop ID; it is not another shop identity.
 - `runtime_client_id` is an internal database surrogate/FK only. It must never be shown to users, sent as a shop identity, or used to choose a shop. Existing client-scoped tables may still use it as a compatibility partition today; the data-plane migration must move authoritative ownership to canonical Shop ID without dropping the internal FK prematurely.
 - `CDP SessionId`, WebSocket session, TargetId wrapper, HWND, QN object reference and `shop#...` diagnostic aliases are connection/runtime metadata, not additional shop identities.
 

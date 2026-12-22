@@ -107,7 +107,7 @@ namespace Bot.Options
                     queueCloudSync);
 
                 RefreshTokenStatus(false);
-                _status.Text = "本店配置已保存。当前 ShopKey 的知识库云同步、规则、消息状态和业务数据均独立隔离。";
+                _status.Text = "本店配置已保存。当前 ShopId 的知识库云同步、规则、消息状态和业务数据均独立隔离。";
                 _status.Foreground = Brushes.SeaGreen;
                 Log.Info("本店配置已保存: shopKey=" + _shop.ShopKey
                     + ", stable=" + _shop.HasStableSellerId
@@ -139,7 +139,7 @@ namespace Bot.Options
                 return true;
             }
             throw new InvalidOperationException(
-                "服务端尚未授权该店铺 ShopKey，未保存凭据：" +
+                "服务端尚未为该 ShopId 签发有效授权密钥，未保存凭据：" +
                 (result == null ? "验证无结果" : result.Error));
         }
 
@@ -150,14 +150,14 @@ namespace Bot.Options
             _allowNicknameFallback.IsChecked = false;
             _knowledgeCloudSync.IsChecked = _shop != null && KnowledgeV2CloudSyncService.IsEnabledForShop(_shop);
             ResetDiagnostics();
-            _status.Text = "已恢复本页界面内容；不会删除本店数据、知识库或云端知识。服务端地址由托盘【客户端配置 → 服务端配置】管理，本店 ShopKey 在【客户端配置 → 店铺管理】中绑定。";
+            _status.Text = "已恢复本页界面内容；不会删除本店数据、知识库或云端知识。服务端地址由托盘【客户端配置 → 服务端配置】管理，本店授权密钥在【客户端配置 → 店铺管理】中绑定。";
             _status.Foreground = Brushes.Gray;
         }
 
         public void NavHelp()
         {
             MessageBox.Show(
-                "每个店铺使用服务端独立签发的高强度 ShopKey；一个店铺可以在多台 Windows 设备使用，但不同店铺不能共用授权密钥。服务端地址在托盘【客户端配置 → 服务端配置】中统一配置；本店 ShopKey 在本页的【管理本店 ShopKey】中绑定，并使用 Windows DPAPI CurrentUser 加密保存。没有有效 ShopKey 的店铺不能使用 AI、云知识同步和自动化业务。\n\n服务端后台【店铺授权】先登记并签发 ShopKey，再粘贴到对应店铺。更换或清除本机 ShopKey 不会删除服务端授权、店铺数据、知识库、规则、备份或订单历史。导出全店信息不会包含任何 ShopKey。\n\n“测试 API 连接”会验证当前店铺授权和 Control Plane；“测试 AI 回答链路”会走正式 text-default 路由，实际调用当前供应商/模型并验证发送结果。启用云同步后，Windows 与 Web 端只同步当前店铺的数据。",
+                "每个店铺使用服务端独立签发的高强度授权密钥（ShopAccessKey）；一个店铺可以在多台 Windows 设备使用，但不同店铺不能共用授权密钥。服务端地址在托盘【客户端配置 → 服务端配置】中统一配置；本店授权密钥在本页的【管理本店授权密钥】中绑定，并使用 Windows DPAPI CurrentUser 加密保存。没有有效授权密钥的店铺不能使用 AI、云知识同步和自动化业务。\n\n服务端后台【店铺授权】先登记店铺身份并签发 ShopAccessKey，再粘贴到对应店铺。更换或清除本机授权密钥不会删除服务端授权、店铺数据、知识库、规则、备份或订单历史。导出全店信息不会包含任何授权密钥。\n\n“测试 API 连接”会验证当前店铺授权和 Control Plane；“测试 AI 回答链路”会走正式 text-default 路由，实际调用当前供应商/模型并验证发送结果。启用云同步后，Windows 与 Web 端只同步当前店铺的数据。",
                 "本店配置帮助",
                 MessageBoxButton.OK,
                 MessageBoxImage.Information);
@@ -183,7 +183,7 @@ namespace Bot.Options
             });
             panel.Children.Add(new TextBlock
             {
-                Text = "这里仅管理当前店铺自己的配置、云端知识同步、诊断和数据迁移。服务端地址在 Windows 托盘【客户端配置 → 服务端配置】中管理；当前店铺的 ShopKey 在【客户端配置 → 店铺管理】中绑定。",
+                Text = "这里仅管理当前店铺自己的配置、云端知识同步、诊断和数据迁移。服务端地址在 Windows 托盘【客户端配置 → 服务端配置】中管理；当前店铺的服务端授权密钥在【客户端配置 → 店铺管理】中绑定。",
                 Foreground = Brushes.DimGray,
                 TextWrapping = TextWrapping.Wrap,
                 Margin = new Thickness(0, 0, 0, 12)
@@ -197,7 +197,7 @@ namespace Bot.Options
                 Margin = new Thickness(0, 0, 0, 12)
             };
             panel.Children.Add(_identity);
-            _manageToken = MakeButton("管理本店 ShopKey", 150);
+            _manageToken = MakeButton("管理本店授权密钥", 150);
             _manageToken.Click += ManageToken_Click;
             _allowNicknameFallback = new CheckBox { IsChecked = false, Content = "我确认当前千牛身份没有稳定 TargetId，临时按规范化昵称绑定（店铺改名后需要重新处理）", Margin = new Thickness(12, 6, 0, 0), VerticalAlignment = VerticalAlignment.Center };
             var authorizationButtons = new WrapPanel { Margin = new Thickness(0, 0, 0, 10) };
@@ -230,7 +230,7 @@ namespace Bot.Options
             });
             diagnosticPanel.Children.Add(new TextBlock
             {
-                Text = "使用客户端设置中的统一连接凭据，并严格以当前店铺 ShopKey 执行诊断。AI 链路测试会真实调用 text-default → Control Plane → 当前供应商/模型/协议，取得 AI 回复后继续通过正式千牛发送链路发送给当前会话买家，并验证发送结果。测试消息带“Bot链路测试”标记，可手动撤回。",
+                Text = "使用客户端设置中的统一连接凭据，并严格以当前 ShopId 和本店授权密钥执行诊断。AI 链路测试会真实调用 text-default → Control Plane → 当前供应商/模型/协议，取得 AI 回复后继续通过正式千牛发送链路发送给当前会话买家，并验证发送结果。测试消息带“Bot链路测试”标记，可手动撤回。",
                 Foreground = new SolidColorBrush(Color.FromRgb(71, 85, 105)),
                 TextWrapping = TextWrapping.Wrap,
                 Margin = new Thickness(0, 6, 0, 8)
@@ -246,7 +246,7 @@ namespace Bot.Options
 
             _diagnosticStatus = new TextBlock
             {
-                Text = "尚未测试。请先配置服务端地址并绑定本店 ShopKey，再执行诊断。",
+                Text = "尚未测试。请先配置服务端地址并绑定本店授权密钥，再执行诊断。",
                 TextWrapping = TextWrapping.Wrap,
                 Foreground = Brushes.Gray,
                 FontWeight = FontWeights.SemiBold,
@@ -293,12 +293,12 @@ namespace Bot.Options
             {
                 Content = "启用本店知识库云同步",
                 Margin = new Thickness(0, 8, 0, 5),
-                ToolTip = "仅同步当前 ShopKey；云端版本应用前会自动备份本店本机知识。"
+                ToolTip = "仅同步当前 ShopId；云端版本应用前会自动备份本店本机知识。"
             };
             cloudPanel.Children.Add(_knowledgeCloudSync);
             cloudPanel.Children.Add(new TextBlock
             {
-                Text = "完成本店 ShopKey 授权后，可点击“立即同步知识库”拉取当前店铺云端知识；后续继续按 revision 自动同步。",
+                Text = "完成本店授权密钥验证后，可点击“立即同步知识库”拉取当前店铺云端知识；后续继续按 revision 自动同步。",
                 Foreground = new SolidColorBrush(Color.FromRgb(71, 85, 105)),
                 TextWrapping = TextWrapping.Wrap
             });
@@ -324,7 +324,7 @@ namespace Bot.Options
             });
             transferPanel.Children.Add(new TextBlock
             {
-                Text = "导出本店配置、知识库、规则、策略和本店业务数据；自动排除 店铺授权 ShopKey及其他敏感凭据。导入只接受相同 ShopKey 的备份，导入前会生成本机加密回滚包，完成后自动重启。",
+                Text = "导出本店配置、知识库、规则、策略和本店业务数据；自动排除店铺授权密钥及其他敏感凭据。导入只接受相同 ShopId 的备份，导入前会生成本机加密回滚包，完成后自动重启。",
                 Foreground = new SolidColorBrush(Color.FromRgb(71, 85, 105)),
                 TextWrapping = TextWrapping.Wrap,
                 Margin = new Thickness(0, 6, 0, 8)
@@ -410,8 +410,8 @@ namespace Bot.Options
             {
                 throw new InvalidOperationException(
                     string.IsNullOrWhiteSpace(error)
-                        ? "尚未管理本店 ShopKey，请点击【管理本店 ShopKey】登记店铺并粘贴服务端签发的密钥。"
-                        : "读取本店 ShopKey 失败：" + error);
+                        ? "尚未绑定本店授权密钥，请点击【管理本店授权密钥】登记店铺并粘贴服务端签发的密钥。"
+                        : "读取本店授权密钥失败：" + error);
             }
             return token;
         }
@@ -419,7 +419,7 @@ namespace Bot.Options
         private void ResetDiagnostics()
         {
             if (_diagnosticStatus == null || _diagnosticDetails == null) return;
-            _diagnosticStatus.Text = "尚未测试。请先配置服务端地址并绑定本店 ShopKey，再执行诊断。";
+            _diagnosticStatus.Text = "尚未测试。请先配置服务端地址并绑定本店授权密钥，再执行诊断。";
             _diagnosticStatus.Foreground = Brushes.Gray;
             _diagnosticDetails.Text = "测试结果会显示在这里。";
             RefreshDiagnosticButtons();
@@ -445,7 +445,7 @@ namespace Bot.Options
                 if (string.IsNullOrWhiteSpace(_connection.GetServerUrl()))
                     throw new InvalidOperationException("程序没有配置 Bot 服务端地址。" );
                 if (!_connection.HasToken)
-                    throw new InvalidOperationException("请先在当前店铺设置中配置服务端签发的 ShopKey。");
+                    throw new InvalidOperationException("请先在当前店铺设置中配置服务端签发的授权密钥。");
                 _knowledgeCloudSync.IsChecked = true;
                 SaveConnection(false);
 
@@ -482,7 +482,7 @@ namespace Bot.Options
             }
             if (!_connection.HasToken)
             {
-                _status.Text = "首次授权需要管理员从可信渠道登记本店身份并签发 ShopKey。客户端不会向服务端提交可伪造的身份认领请求。请将下方内部身份 ID 通过可信渠道提供给管理员。";
+                _status.Text = "首次授权需要管理员从可信渠道登记本店身份并签发 ShopAccessKey。客户端不会向服务端提交可伪造的身份认领请求。请将下方内部身份 ID 通过可信渠道提供给管理员。";
                 _status.Foreground = Brushes.DarkOrange;
                 MessageBox.Show(
                     _status.Text + "\n\n内部身份 ID：" + _shop.ShopKey,
@@ -516,8 +516,8 @@ namespace Bot.Options
             {
                 if (!hadKeyFile) return;
                 if (MessageBox.Show(
-                    "确定清除当前店铺本机保存的 ShopKey 吗？服务端授权和本地业务数据不会被删除。",
-                    "清除本店 ShopKey",
+                    "确定清除当前店铺本机保存的授权密钥 吗？服务端授权和本地业务数据不会被删除。",
+                    "清除本店授权密钥",
                     MessageBoxButton.YesNo,
                     MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
                 try
@@ -525,12 +525,12 @@ namespace Bot.Options
                     _connection.ClearToken();
                     ResetDiagnostics();
                     RefreshTokenStatus();
-                    _status.Text = "本机 ShopKey 已清除；服务端授权记录、本地配置和知识库均保留。";
+                    _status.Text = "本机授权密钥已清除；服务端授权记录、本地配置和知识库均保留。";
                     _status.Foreground = Brushes.DarkOrange;
                 }
                 catch (Exception ex)
                 {
-                    MessageBox.Show("清除 ShopKey 失败：" + ex.Message, "错误",
+                    MessageBox.Show("清除授权密钥失败：" + ex.Message, "错误",
                         MessageBoxButton.OK, MessageBoxImage.Error);
                 }
                 return;
@@ -539,13 +539,13 @@ namespace Bot.Options
             var candidate = (dialog.Token ?? string.Empty).Trim();
             if (candidate.Length < 32)
             {
-                MessageBox.Show("服务端 ShopKey 长度无效，请检查后重试。",
-                    "ShopKey 无效", MessageBoxButton.OK, MessageBoxImage.Warning);
+                MessageBox.Show("服务端授权密钥长度无效，请检查后重试。",
+                    "授权密钥无效", MessageBoxButton.OK, MessageBoxImage.Warning);
                 return;
             }
             if (hasReadableKey && string.Equals(candidate, savedKey, StringComparison.Ordinal))
             {
-                _status.Text = "ShopKey 未发生变化，本地配置和知识库均未修改。";
+                _status.Text = "授权密钥未发生变化，本地配置和知识库均未修改。";
                 _status.Foreground = Brushes.Gray;
                 return;
             }
@@ -560,19 +560,19 @@ namespace Bot.Options
                 RefreshTokenStatus(false);
                 var legacyCredential = string.Equals(_lastCredentialAuthMode, "legacy_client_token", StringComparison.OrdinalIgnoreCase);
                 _status.Text = legacyCredential
-                    ? "旧版客户端令牌仍在兼容使用，请尽快替换为服务端独立签发的本店 ShopKey。现有配置和数据全部保留。"
-                    : "本店 ShopKey 已验证并安全保存。原有配置、知识库、规则、订单和历史数据全部保留。";
+                    ? "旧版客户端令牌仍在兼容使用，请尽快替换为服务端独立签发的本店 ShopAccessKey。现有配置和数据全部保留。"
+                    : "本店授权密钥已验证并安全保存。原有配置、知识库、规则、订单和历史数据全部保留。";
                 _status.Foreground = legacyCredential ? Brushes.DarkOrange : Brushes.SeaGreen;
                 MessageBox.Show(
                     legacyCredential
-                        ? "旧版客户端令牌已保留用于迁移兼容。请在服务端【店铺授权】中为本店生成新的 qns_ ShopKey，再替换本机凭证。\n\n本地配置和数据均未修改。"
-                        : "当前店铺 ShopKey 验证成功并已保存。\n\n本地配置、知识库及其他店铺数据均未修改。",
+                        ? "旧版客户端令牌已保留用于迁移兼容。请在服务端【店铺授权】中为本店生成新的 qns_ ShopAccessKey，再替换本机凭证。\n\n本地配置和数据均未修改。"
+                        : "当前店铺授权密钥验证成功并已保存。\n\n本地配置、知识库及其他店铺数据均未修改。",
                     legacyCredential ? "旧版凭证兼容中" : "店铺授权完成",
                     MessageBoxButton.OK, legacyCredential ? MessageBoxImage.Warning : MessageBoxImage.Information);
             }
             catch (Exception ex)
             {
-                MessageBox.Show("ShopKey 验证或保存失败，原有配置未修改：\n" + ex.Message,
+                MessageBox.Show("授权密钥验证或保存失败，原有配置未修改：\n" + ex.Message,
                     "店铺授权失败", MessageBoxButton.OK, MessageBoxImage.Error);
             }
         }
@@ -689,14 +689,14 @@ namespace Bot.Options
             _serverUrl.Text = _connection.GetServerUrl();
             var fingerprint = _connection.TokenFingerprint;
             _fingerprint.Text = string.IsNullOrWhiteSpace(fingerprint)
-                ? "状态：尚未配置全局店铺授权 ShopKey"
-                : "状态：已管理本店 ShopKey｜指纹 " + fingerprint + "（不显示 ShopKey原文）";
+                ? "状态：尚未绑定本店服务端授权密钥"
+                : "状态：已绑定本店授权密钥｜指纹 " + fingerprint + "（不显示密钥原文）";
             _manageToken.IsEnabled = true;
             RefreshDiagnosticButtons();
             if (!updateMessage) return;
             _status.Text = string.IsNullOrWhiteSpace(fingerprint)
-                ? "请点击“管理本店 ShopKey”，粘贴服务端为当前店铺签发的授权 ShopKey。"
-                : "本店 ShopKey 已配置；其他店铺使用各自独立的授权密钥。";
+                ? "请点击“管理本店授权密钥”，粘贴服务端为当前店铺签发的 ShopAccessKey。"
+                : "本店授权密钥已绑定；其他店铺使用各自独立的授权密钥。";
             _status.Foreground = string.IsNullOrWhiteSpace(fingerprint) ? Brushes.Gray : Brushes.SeaGreen;
         }
 
@@ -745,7 +745,7 @@ namespace Bot.Options
         private string BuildIdentityText(ShopContext shop)
         {
             return "店铺：" + (string.IsNullOrWhiteSpace(shop.DisplayName) ? "（未提供显示名）" : shop.DisplayName)
-                + "\nShopKey：" + shop.ShopKey
+                + "\nShopId：" + shop.ShopKey
                 + "\n平台：" + shop.Platform
                 + "\n卖家身份：" + (shop.HasStableSellerId ? "TargetId（稳定凭据）" : "规范化昵称（兼容回退）")
                 + "\n店铺目录：" + _paths.GetShopRoot(shop);
@@ -804,7 +804,7 @@ namespace Bot.Options
             Content = root;
             root.Children.Add(new TextBlock
             {
-                Text = "管理本店 ShopKey",
+                Text = "管理本店授权密钥",
                 FontSize = 20,
                 FontWeight = FontWeights.Bold,
                 Margin = new Thickness(0, 0, 0, 6)
@@ -838,7 +838,7 @@ namespace Bot.Options
 
             _showToken = new CheckBox
             {
-                Content = "显示 ShopKey",
+                Content = "显示授权密钥",
                 Margin = new Thickness(0, 0, 0, 8)
             };
             _showToken.Checked += (s, e) =>
@@ -861,7 +861,7 @@ namespace Bot.Options
             {
                 root.Children.Add(new TextBlock
                 {
-                    Text = "当前 ShopKey 读取失败：" + readError + "\n可以在下方粘贴新的有效 ShopKey进行替换。",
+                    Text = "当前授权密钥读取失败：" + readError + "\n可以在下方粘贴新的有效授权密钥进行替换。",
                     Foreground = Brushes.DarkOrange,
                     TextWrapping = TextWrapping.Wrap,
                     Margin = new Thickness(0, 0, 0, 10)
@@ -876,7 +876,7 @@ namespace Bot.Options
             };
             var save = new Button
             {
-                Content = "保存 ShopKey",
+                Content = "保存授权密钥",
                 Width = 100,
                 Height = 32,
                 Margin = new Thickness(0, 0, 8, 0),
@@ -887,7 +887,7 @@ namespace Bot.Options
                 var candidate = CurrentToken().Trim();
                 if (candidate.Length < 32)
                 {
-                    MessageBox.Show("Bot ShopKey 长度无效，请检查后重试。",
+                    MessageBox.Show("Bot 授权密钥长度无效，请检查后重试。",
                         "令牌无效", MessageBoxButton.OK, MessageBoxImage.Warning);
                     return;
                 }
@@ -896,7 +896,7 @@ namespace Bot.Options
             };
             var clear = new Button
             {
-                Content = "清除 ShopKey",
+                Content = "清除授权密钥",
                 Width = 92,
                 Height = 32,
                 Margin = new Thickness(0, 0, 8, 0)

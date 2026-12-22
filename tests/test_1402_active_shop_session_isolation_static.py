@@ -53,7 +53,7 @@ def test_each_shop_uses_its_own_server_issued_shopkey_without_a_global_client_to
     source = text(BINDING)
     connection = text(ROOT / "src" / "Bot" / "ShopScope" / "ShopControlPlaneConnectionStore.cs")
     tray = text(ROOT / "src" / "Bot" / "AssistWindow" / "NotifyIcon" / "MenuCreator" / "HelpMenuCreator.cs")
-    assert "每个店铺使用服务端独立签发的高强度 ShopKey" in source
+    assert "每个店铺使用服务端独立签发的高强度授权密钥（ShopAccessKey）" in source
     assert "_tokens.TryLoad" in connection
     assert "ProgramTokenStore.Save(token)" not in connection
     assert "客户端配置" in tray
