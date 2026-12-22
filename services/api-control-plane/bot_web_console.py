@@ -246,7 +246,7 @@ def _runtime_client(request: Request) -> Dict[str, Any]:
     import bot_shop_authorization as shop_authorization
     if getattr(shop_authorization, "_cp", None) is not None:
         try:
-            client = shop_authorization.resolve_shop_key(credential)
+            client = shop_authorization.resolve_shop_access_key(credential)
             if client["shop_key"] != shop_identity:
                 raise HTTPException(status_code=403, detail="ShopKey 与当前店铺身份不匹配")
             return client
@@ -692,7 +692,7 @@ def bot_web_login(data: TokenLoginInput, request: Request) -> Dict[str, Any]:
     _rate_limit_login(request)
     shop_key = data.token.strip()
     import bot_shop_authorization as shop_authorization
-    client = shop_authorization.resolve_shop_key(shop_key)
+    client = shop_authorization.resolve_shop_access_key(shop_key)
     _clear_login_attempts(request)
     request.session["bot_web_client_id"] = int(client["id"])
     request.session["bot_web_client_name"] = str(client["name"])
