@@ -119,7 +119,7 @@ def test_shop_context_exposes_one_canonical_shop_id_and_legacy_name_is_same_valu
 
 def test_control_plane_returns_canonical_shop_id_separately_from_access_credential():
     server = read("services/api-control-plane/bot_shop_authorization.py")
-    resolve_key = server.split("def resolve_shop_key(", 1)[1].split(
+    resolve_key = server.split("def resolve_shop_access_key(", 1)[1].split(
         "def resolve_shop_identity(", 1
     )[0]
     resolve_identity = server.split("def resolve_shop_identity(", 1)[1].split(
