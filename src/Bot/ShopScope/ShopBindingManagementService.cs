@@ -7,6 +7,7 @@ namespace Bot.ShopScope
 {
     internal sealed class ShopAuthorizationStatus
     {
+        // Legacy field name: this value is the local ShopId, never the secret ShopAccessKey.
         public string ShopKey { get; set; }
         public bool Bound { get; set; }
         public string Status { get; set; }
