@@ -306,15 +306,15 @@ def bearer_token(request: Request) -> str:
 def require_client(request: Request) -> Dict[str, Any]:
     # X-Shop-Key is the stable internal shop-scope ID; Bearer is the server-issued
     # high-entropy ShopKey. Legacy client tokens are accepted only during migration.
-    shop_identity = shop_authorization.request_shop_id(request)
-    credential = bearer_token(request)
-    if not shop_identity:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="缺少当前店铺身份")
-    if not credential:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="缺少店铺授权 ShopKey")
-
     try:
         import bot_shop_authorization as shop_authorization
+        shop_identity = shop_authorization.request_shop_id(request)
+        credential = bearer_token(request)
+        if not shop_identity:
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="缺少当前店铺身份")
+        if not credential:
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="缺少店铺授权 ShopKey")
+
         if getattr(shop_authorization, "_cp", None) is not None:
             try:
                 client = shop_authorization.resolve_shop_access_key(credential)

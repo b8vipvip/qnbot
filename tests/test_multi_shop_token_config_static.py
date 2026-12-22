@@ -77,7 +77,10 @@ def test_public_registration_fails_closed_and_never_creates_shop_identity():
 def test_runtime_auth_uses_shopkey_bearer_and_checks_legacy_shop_identity():
     app = read("services/api-control-plane/app.py")
     auth = app.split("def require_client(request: Request)", 1)[1].split("def require_admin", 1)[0]
-    assert 'request.headers.get("x-shop-key")' in auth
+    assert auth.index("import bot_shop_authorization as shop_authorization") < auth.index(
+        "shop_authorization.request_shop_id(request)"
+    )
+    assert "shop_authorization.request_shop_id(request)" in auth
     assert "credential = bearer_token(request)" in auth
     assert "resolve_shop_access_key(credential)" in auth
     assert 'client["shop_id"] != shop_identity' in auth
