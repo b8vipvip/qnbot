@@ -377,6 +377,7 @@ namespace Bot.Options
                 }
                 else if (_autoDownload.IsChecked == true)
                 {
+                    _autoCheck.IsChecked = true;
                     _autoUpdate.IsChecked = false;
                 }
 
