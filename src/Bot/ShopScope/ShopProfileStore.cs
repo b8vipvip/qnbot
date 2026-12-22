@@ -48,17 +48,17 @@ namespace Bot.ShopScope
                 if (existing == null)
                 {
                     var collision = registry.Shops.FirstOrDefault(x =>
-                        string.Equals(x.ShopKey, shop.ShopKey, StringComparison.Ordinal));
+                        string.Equals(x.ShopId, shop.ShopId, StringComparison.Ordinal));
                     if (collision != null)
                     {
                         throw new InvalidDataException(
-                            "ShopKey collision detected for different seller identities: " + shop.ShopKey);
+                            "ShopId collision detected for different seller identities: " + shop.ShopId);
                     }
 
                     existing = new ShopProfile
                     {
                         SchemaVersion = CurrentSchemaVersion,
-                        ShopKey = shop.ShopKey,
+                        ShopId = shop.ShopId,
                         Platform = shop.Platform,
                         SellerId = shop.SellerId,
                         DisplayName = shop.DisplayName,
@@ -72,10 +72,10 @@ namespace Bot.ShopScope
                 }
                 else
                 {
-                    if (!string.Equals(existing.ShopKey, shop.ShopKey, StringComparison.Ordinal))
+                    if (!string.Equals(existing.ShopId, shop.ShopId, StringComparison.Ordinal))
                     {
                         throw new InvalidDataException(
-                            "The same seller identity is already registered with another ShopKey.");
+                            "The same seller identity is already registered with another ShopId.");
                     }
                     if (!string.Equals(existing.DisplayName, shop.DisplayName, StringComparison.Ordinal)
                         || (!string.IsNullOrWhiteSpace(shop.SellerNick)
@@ -97,7 +97,7 @@ namespace Bot.ShopScope
                 if (changed)
                 {
                     registry.Shops = registry.Shops
-                        .OrderBy(x => x.ShopKey, StringComparer.Ordinal)
+                        .OrderBy(x => x.ShopId, StringComparer.Ordinal)
                         .ToList();
                     WriteProfile(existing);
                     SaveRegistry(registry);
@@ -228,14 +228,14 @@ namespace Bot.ShopScope
             foreach (var profile in registry.Shops)
             {
                 if (profile == null
-                    || string.IsNullOrWhiteSpace(profile.ShopKey)
+                    || string.IsNullOrWhiteSpace(profile.ShopId)
                     || string.IsNullOrWhiteSpace(profile.Platform)
                     || string.IsNullOrWhiteSpace(profile.SellerId))
                 {
                     throw new InvalidDataException("Shop registry contains an incomplete profile.");
                 }
-                if (!shopKeys.Add(profile.ShopKey))
-                    throw new InvalidDataException("Shop registry contains a duplicate ShopKey.");
+                if (!shopKeys.Add(profile.ShopId))
+                    throw new InvalidDataException("Shop registry contains a duplicate ShopId.");
                 if (!identities.Add(profile.Platform + "\n" + profile.SellerId))
                     throw new InvalidDataException("Shop registry contains a duplicate seller identity.");
             }
@@ -286,7 +286,7 @@ namespace Bot.ShopScope
             return new ShopProfile
             {
                 SchemaVersion = source.SchemaVersion,
-                ShopKey = source.ShopKey,
+                ShopId = source.ShopId,
                 Platform = source.Platform,
                 SellerId = source.SellerId,
                 DisplayName = source.DisplayName,
