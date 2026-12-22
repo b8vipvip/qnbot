@@ -362,10 +362,10 @@ def test_legacy_bot_web_admin_token_mutation_routes_are_retired():
 
 
 def test_web_console_login_uses_resolved_shop_id_not_bearer_secret_for_shop_list():
-    source = read("services/api-control-plane/bot_web_console.py")
+    source = read(SERVICE)
     login = source.split('def bot_web_login(', 1)[1].split('@router.post("/api/bot-web/logout")', 1)[0]
-    assert "shop_access_key = data.token.strip()" in login
-    assert "resolve_shop_access_key(shop_access_key)" in login
+    assert "shop_key = data.token.strip()" in login
+    assert "resolve_shop_access_key(shop_key)" in login
     assert '_web_shops(int(client["id"]), str(client["shop_id"]))' in login
-    assert "_web_shops(int(client[\"id\"]), shop_access_key)" not in login
+    assert "_web_shops(int(client[\"id\"]), shop_key)" not in login
     assert 'client["shop_id"] != shop_identity' in source

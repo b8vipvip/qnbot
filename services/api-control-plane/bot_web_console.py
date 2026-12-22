@@ -690,9 +690,9 @@ def bot_web_page() -> FileResponse:
 @router.post("/api/bot-web/login")
 def bot_web_login(data: TokenLoginInput, request: Request) -> Dict[str, Any]:
     _rate_limit_login(request)
-    shop_access_key = data.token.strip()
+    shop_key = data.token.strip()
     import bot_shop_authorization as shop_authorization
-    client = shop_authorization.resolve_shop_access_key(shop_access_key)
+    client = shop_authorization.resolve_shop_access_key(shop_key)
     _clear_login_attempts(request)
     request.session["bot_web_client_id"] = int(client["id"])
     request.session["bot_web_client_name"] = str(client["name"])
