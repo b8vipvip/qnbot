@@ -262,3 +262,27 @@ def test_assembly_has_nonlegacy_update_baseline():
     assembly = read("src/Bot/Properties/AssemblyInfo.cs")
     assert 'AssemblyVersion("1.1.0.0")' in assembly
     assert 'AssemblyFileVersion("1.1.0.0")' in assembly
+
+
+
+def test_standalone_update_preferences_persist_each_checkbox_change_immediately():
+    ui = read("src/Bot/Options/BotUpdateOptionsControl.cs")
+    assert "_loadingSettings" in ui
+    assert "_updatingPreferenceDependencies" in ui
+    for name in ("_autoCheck", "_autoUpdate", "_notifyPopup", "_autoDownload"):
+        assert f"{name}.Checked += OnPreferenceChanged;" in ui
+        assert f"{name}.Unchecked += OnPreferenceChanged;" in ui
+    handler = ui.split("private void OnPreferenceChanged", 1)[1].split(
+        "private void LoadSettings()", 1
+    )[0]
+    assert "Save(string.Empty);" in handler
+    assert "自动更新设置已保存" in handler
+    assert "自动更新设置保存失败" in handler
+    assert "_autoCheck.IsChecked = true;" in handler
+    assert "_autoDownload.IsChecked = false;" in handler
+    assert "_autoUpdate.IsChecked = false;" in handler
+    load = ui.split("private void LoadSettings()", 1)[1].split(
+        "private void LoadSkippedVersionOnly()", 1
+    )[0]
+    assert "_loadingSettings = true;" in load
+    assert "_loadingSettings = false;" in load
