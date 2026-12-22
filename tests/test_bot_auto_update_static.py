@@ -277,9 +277,10 @@ def test_standalone_update_preferences_persist_each_checkbox_change_immediately(
     )[0]
     assert "Save(string.Empty);" in handler
     assert "自动更新设置已保存" in handler
-    assert "自动更新设置保存失败" in handler
-    assert "_autoCheck.IsChecked = true;" in handler
+    assert "保存自动更新设置失败" in handler
+    assert handler.count("_autoCheck.IsChecked = true;") >= 2
     assert "_autoDownload.IsChecked = false;" in handler
+    assert "_autoUpdate.IsChecked = false;" in handler
     assert "_autoUpdate.IsChecked = false;" in handler
     load = ui.split("private void LoadSettings()", 1)[1].split(
         "private void LoadSkippedVersionOnly()", 1
