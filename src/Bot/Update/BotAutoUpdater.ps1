@@ -623,8 +623,16 @@ function Clear-DirectoryContentsWithRetry([string]$Path, [int]$MaxAttempts = 24)
         foreach ($item in @(Get-ChildItem -LiteralPath $Path -Force -ErrorAction SilentlyContinue)) {
             try { Remove-Item -LiteralPath $item.FullName -Recurse -Force -ErrorAction Stop } catch { }
         }
-        $remaining = @(Get-ChildItem -LiteralPath $Path -Force -ErrorAction SilentlyContinue)
-        if (@($remaining).Count -eq 0) { return }
+        # Windows can keep an otherwise-empty directory handle open (for example,
+        # an indexer or security scanner). Removing that directory entry is not
+        # required for installation: the new package can safely populate it.
+        # Do not fail after deleting every old file merely because an empty
+        # directory such as Bin cannot itself be removed.
+        $remainingFiles = @(Get-ChildItem -LiteralPath $Path -File -Recurse -Force -ErrorAction Stop)
+        if (@($remainingFiles).Count -eq 0) {
+            Write-Host "Install directory contains no remaining files; preserving locked empty directories and continuing: $Path" -ForegroundColor Yellow
+            return
+        }
         Start-Sleep -Milliseconds ([Math]::Min(1500, 250 + ($attempt * 75)))
     }
     throw "Unable to clear install directory contents after $MaxAttempts attempts: $Path"
