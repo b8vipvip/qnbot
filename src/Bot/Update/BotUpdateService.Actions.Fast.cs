@@ -459,7 +459,19 @@ try {
     if (Test-Path -LiteralPath (Join-Path $InstallDir '.git')) {
         throw ('Refusing to overwrite a Git source repository: ' + $InstallDir)
     }
-    $actualHash = (Get-FileHash -LiteralPath $PackagePath -Algorithm SHA256).Hash.ToUpperInvariant()
+    # Bootstrap must not depend on PowerShell module auto-loading. Some
+    # Windows Server images run powershell.exe with a reduced PSModulePath,
+    # where Get-FileHash is unavailable even though .NET SHA256 is present.
+    $hashAlgorithm = [System.Security.Cryptography.SHA256]::Create()
+    $packageStream = $null
+    try {
+        $packageStream = [System.IO.File]::OpenRead($PackagePath)
+        $hashBytes = $hashAlgorithm.ComputeHash($packageStream)
+        $actualHash = [System.BitConverter]::ToString($hashBytes).Replace('-', '').ToUpperInvariant()
+    } finally {
+        if ($null -ne $packageStream) { $packageStream.Dispose() }
+        if ($null -ne $hashAlgorithm) { $hashAlgorithm.Dispose() }
+    }
     if ($actualHash -ne $ExpectedSha256) {
         throw ('Bootstrap SHA256 verification failed. Expected ' + $ExpectedSha256 + ', actual ' + $actualHash)
     }
