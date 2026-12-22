@@ -293,3 +293,12 @@ def test_runtime_auth_compares_bearer_resolved_canonical_shop_id():
     source = read("services/api-control-plane/app.py")
     assert 'client["shop_id"] != shop_identity' in source
     assert 'client["shop_key"] != shop_identity' not in source
+
+
+def test_runtime_auth_prefers_versioned_shop_id_header_with_legacy_fallback():
+    auth = read("services/api-control-plane/app.py")
+    assert "shop_authorization.request_shop_id(request)" in auth
+    helper = read("services/api-control-plane/bot_shop_authorization.py")
+    assert 'request.headers.get("x-shop-id")' in helper
+    assert 'request.headers.get("x-shop-key")' in helper
+    assert "canonical != legacy" in helper
