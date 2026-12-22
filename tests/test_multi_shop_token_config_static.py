@@ -253,7 +253,7 @@ def test_stable_shopkey_403_is_backed_off_per_shop_and_visible_in_status():
 def test_tray_shop_manager_can_open_detailed_per_shop_authorization_error():
     tray = read("src/Bot/AssistWindow/NotifyIcon/MenuCreator/HelpMenuCreator.cs")
     assert "grid.CellDoubleClick" in tray
-    assert "本店 ShopKey 授权诊断" in tray
+    assert "本店授权密钥诊断" in tray
     assert "row.AuthorizationDetail" in tray
     assert "原有本机凭据未修改" in tray
 
