@@ -220,7 +220,7 @@ def test_shop_manager_surfaces_distinct_shopkey_authorization_failures_per_shop(
     assert "GetShopAuthorizationStatusesAsync" in service
     assert "旧令牌已退役，需更新" in service
     assert "服务端授权密钥无效或未登记" in service
-    assert "授权密钥与当前店铺身份不匹配" in service
+    assert "授权密钥与店铺身份不匹配" in service
     assert "服务端授权已停用" in service
     assert "ApplyAuthorizationStatuses(rows, statuses)" in tray
     assert "row.AuthorizationDetail" in tray
@@ -264,6 +264,9 @@ def test_shop_identity_and_access_key_are_visibly_distinguished():
     context = read("src/Bot/ShopScope/ShopContext.cs")
     assert "\\nShopId：" in ui
     assert "管理本店授权密钥" in ui
+    assert 'Content = "显示授权密钥"' in ui
+    assert 'Content = "保存授权密钥"' in ui
+    assert 'Content = "清除授权密钥"' in ui
     assert "ShopAccessKey" in ui
     assert "复制身份 ID" in tray
     assert "qns_ 开头" in tray
