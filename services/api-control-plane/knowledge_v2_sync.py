@@ -289,6 +289,15 @@ _FEEDBACK_TYPES = {"sent", "send_failed", "accepted", "correction", "withdrawal"
 _TICKS_PER_SECOND = 10_000_000
 _UNIX_TICKS = 621355968000000000
 
+def _runtime_shop_header(request, legacy_header):
+    # HTTP requests must use the same identity parser as authentication.
+    # The explicit argument is retained for existing direct Python callers.
+    if request is None:
+        return (legacy_header or "").strip()
+    import bot_shop_authorization as shop_authorization
+    return shop_authorization.request_shop_id(request)
+
+
 def _feedback_now_ticks():
     return _UNIX_TICKS + int(time.time() * _TICKS_PER_SECOND)
 
@@ -360,6 +369,7 @@ def _validate_feedback(events, now):
 
 @router.post("/api/runtime/v1/bot-web/knowledge-v2-feedback-sync")
 def runtime_feedback_sync(payload: KnowledgeV2FeedbackInput, request: Request, x_shop_key: str | None = Header(default=None)):
+    x_shop_key = _runtime_shop_header(request, x_shop_key)
     client_id = int(bot_web_console._runtime_client(request)["id"])
     if not x_shop_key or payload.cursor < 0 or payload.cursor > 9223372036854775807:
         raise HTTPException(status_code=400, detail="反馈同步店铺或游标无效")
@@ -501,6 +511,7 @@ def _revision_digest(conn,tenant_id,shop_key):
 
 @router.post("/api/runtime/v1/bot-web/knowledge-v2-revision-sync")
 def runtime_revision_sync(payload: KnowledgeV2RevisionHistoryInput, request: Request, x_shop_key: str | None = Header(default=None)):
+    x_shop_key = _runtime_shop_header(request, x_shop_key)
     client_id=int(bot_web_console._runtime_client(request)["id"])
     if not x_shop_key or not 0<=payload.cursor<=9223372036854775807:
         raise HTTPException(status_code=400, detail="修订同步店铺或游标无效")
@@ -1712,6 +1723,7 @@ def _paged_manifest(revision,digest,record_count):
 @router.post("/api/runtime/v1/bot-web/knowledge-v2-paged-sync")
 def runtime_paged_sync(payload: KnowledgeV2PagedSyncInput, request: Request,
                        x_shop_key: str | None = Header(default=None)):
+    x_shop_key = _runtime_shop_header(request, x_shop_key)
     client_id=int(bot_web_console._runtime_client(request)["id"])
     if not x_shop_key or payload.revision<0:
         raise HTTPException(status_code=400,detail="同步店铺或版本无效")
@@ -1893,6 +1905,7 @@ def runtime_paged_sync(payload: KnowledgeV2PagedSyncInput, request: Request,
 
 @router.post("/api/runtime/v1/bot-web/knowledge-v2-sync")
 def runtime_sync(payload: KnowledgeV2SyncInput, request: Request, x_shop_key: str | None = Header(default=None)):
+    x_shop_key = _runtime_shop_header(request, x_shop_key)
     client=bot_web_console._runtime_client(request)
     client_id=int(client["id"])
     shop_key=(x_shop_key or "").strip()
