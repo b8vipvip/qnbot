@@ -45,6 +45,8 @@ namespace Bot.Options
         private readonly Button _checkButton;
         private readonly Button _installButton;
         private bool _subscribed;
+        private bool _loadingSettings;
+        private bool _updatingPreferenceDependencies;
 
         public BotUpdateOptionsControl()
         {
@@ -200,6 +202,18 @@ namespace Bot.Options
             };
             updatePanel.Children.Add(_autoDownload);
 
+            // The update page is also opened as a standalone window from the tray menu.
+            // That path does not participate in the generic options dialog's Save lifecycle,
+            // so persist every checkbox change immediately.
+            _autoCheck.Checked += OnPreferenceChanged;
+            _autoCheck.Unchecked += OnPreferenceChanged;
+            _autoUpdate.Checked += OnPreferenceChanged;
+            _autoUpdate.Unchecked += OnPreferenceChanged;
+            _notifyPopup.Checked += OnPreferenceChanged;
+            _notifyPopup.Unchecked += OnPreferenceChanged;
+            _autoDownload.Checked += OnPreferenceChanged;
+            _autoDownload.Unchecked += OnPreferenceChanged;
+
             var intervalRow = new StackPanel { Orientation = Orientation.Horizontal };
             intervalRow.Children.Add(new TextBlock
             {
@@ -347,15 +361,66 @@ namespace Bot.Options
             LoadSkippedVersionOnly();
         }
 
+        private void OnPreferenceChanged(object sender, RoutedEventArgs e)
+        {
+            if (_loadingSettings || _updatingPreferenceDependencies) return;
+
+            _updatingPreferenceDependencies = true;
+            try
+            {
+                // Automatic install/download both depend on receiving server release
+                // notifications, and are mutually exclusive operating modes.
+                if (_autoUpdate.IsChecked == true)
+                {
+                    _autoCheck.IsChecked = true;
+                    _autoDownload.IsChecked = false;
+                }
+                else if (_autoDownload.IsChecked == true)
+                {
+                    _autoCheck.IsChecked = true;
+                    _autoUpdate.IsChecked = false;
+                }
+
+                if (_autoCheck.IsChecked != true)
+                {
+                    _autoUpdate.IsChecked = false;
+                    _autoDownload.IsChecked = false;
+                }
+            }
+            finally
+            {
+                _updatingPreferenceDependencies = false;
+            }
+
+            try
+            {
+                Save(string.Empty);
+                _status.Text = "自动更新设置已保存。";
+            }
+            catch (Exception ex)
+            {
+                _status.Text = "保存自动更新设置失败：" + ex.Message;
+                MessageBox.Show(_status.Text, "自动更新设置", MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+        }
+
         private void LoadSettings()
         {
-            var settings = BotUpdateService.GetSettings();
-            _autoCheck.IsChecked = settings.AutoCheck || settings.AutoInstall;
-            _autoUpdate.IsChecked = settings.AutoInstall;
-            _notifyPopup.IsChecked = settings.NotifyPopup;
-            _autoDownload.IsChecked = settings.AutoDownload;
-            SelectInterval(settings.CheckIntervalHours);
-            LoadSkippedVersionOnly();
+            _loadingSettings = true;
+            try
+            {
+                var settings = BotUpdateService.GetSettings();
+                _autoCheck.IsChecked = settings.AutoCheck || settings.AutoInstall;
+                _autoUpdate.IsChecked = settings.AutoInstall;
+                _notifyPopup.IsChecked = settings.NotifyPopup;
+                _autoDownload.IsChecked = settings.AutoDownload;
+                SelectInterval(settings.CheckIntervalHours);
+                LoadSkippedVersionOnly();
+            }
+            finally
+            {
+                _loadingSettings = false;
+            }
         }
 
         private void LoadSkippedVersionOnly()
