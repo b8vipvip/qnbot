@@ -164,8 +164,10 @@ def test_update_defaults_keep_auto_install_opt_in_and_remove_second_confirmation
 
 def test_updater_backs_up_validates_restarts_and_rolls_back():
     script = read("src/Bot/Update/BotAutoUpdater.ps1")
-    assert "Get-FileHash" in script
+    assert "[System.Security.Cryptography.SHA256]::Create()" in script
+    assert "ComputeHash($packageStream)" in script
     assert "ExpectedSha256" in script
+    assert "$actualHash -ne $ExpectedSha256" in script
     assert "release-info.json" in script
     assert "Preparing bounded rollback backup" in script
     assert "Test-BotHealthy" in script
