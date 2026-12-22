@@ -28,8 +28,8 @@ def test_profile_store_does_not_rewrite_unchanged_profiles_every_tick():
     assert "WriteProfile(existing);" in store
     assert "SaveRegistry(registry);" in store
     assert "Interlocked.Increment(ref _registryWriteCount);" in store
-    assert "ShopKey collision detected" in store
-    assert "The same seller identity is already registered with another ShopKey." in store
+    assert "ShopId collision detected" in store
+    assert "The same seller identity is already registered with another ShopId." in store
 
 
 def test_one_second_web_sync_uses_weak_per_qn_shop_snapshot_cache():

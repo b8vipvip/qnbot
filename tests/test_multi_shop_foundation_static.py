@@ -30,12 +30,12 @@ def test_shop_key_is_deterministic_and_not_based_on_display_name():
     assert "DisplayName is informational only" in context
 
 
-def test_profile_store_preserves_shop_key_when_display_name_changes():
+def test_profile_store_preserves_shop_id_when_display_name_changes():
     source = read("src/Bot/ShopScope/ShopProfileStore.cs")
     assert "SameIdentity(x, shop)" in source
     assert "existing.DisplayName = shop.DisplayName" in source
-    assert "existing.ShopKey, shop.ShopKey" in source
-    assert "ShopKey collision detected" in source
+    assert "existing.ShopId, shop.ShopId" in source
+    assert "ShopId collision detected" in source
     assert "duplicate seller identity" in source
     assert "AtomicWrite" in source
     assert 'RegistrySchema = "qnbot.shop-registry"' in source

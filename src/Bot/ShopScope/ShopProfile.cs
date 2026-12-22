@@ -8,8 +8,29 @@ namespace Bot.ShopScope
         [JsonProperty("schema_version")]
         public int SchemaVersion { get; set; }
 
+        // New writes persist the canonical ShopId field. The legacy shop_key
+        // property is dual-written for older clients and reads old profile files.
+        private string _shopId = string.Empty;
+
+        [JsonProperty("shop_id")]
+        public string ShopId
+        {
+            get { return _shopId; }
+            set { _shopId = (value ?? string.Empty).Trim(); }
+        }
+
         [JsonProperty("shop_key")]
-        public string ShopKey { get; set; }
+        public string ShopKey
+        {
+            get { return ShopId; }
+            set
+            {
+                // Old profile.json / shops.json files only contain shop_key.
+                // Do not let the compatibility alias overwrite an explicit shop_id.
+                if (string.IsNullOrWhiteSpace(ShopId))
+                    ShopId = value;
+            }
+        }
 
         [JsonProperty("platform")]
         public string Platform { get; set; }
@@ -43,7 +64,7 @@ namespace Bot.ShopScope
                 sellerNick = (SellerId ?? string.Empty).Substring(fallbackPrefix.Length).Trim();
 
             return new ShopContext(
-                ShopKey,
+                ShopId,
                 Platform,
                 SellerId,
                 DisplayName,

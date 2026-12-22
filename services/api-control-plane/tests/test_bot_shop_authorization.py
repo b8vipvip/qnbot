@@ -296,11 +296,13 @@ def test_rotating_shopkey_invalidates_old_key_and_increments_session_version(tmp
     runtime_id = auth.resolve_shop_key(old_key)["id"]
     old_version = auth.resolve_shop_key(old_key)["auth_version"]
     rotated = auth.admin_rotate_shop_key(runtime_id, "admin")
-    assert rotated["shop_key"] != old_key
-    assert rotated["warning"].startswith("旧 ShopKey 已立即失效")
+    assert rotated["shop_access_key"].startswith("qns_")
+    assert rotated["shop_key"] == rotated["shop_access_key"]  # legacy response alias
+    assert rotated["shop_access_key"] != old_key
+    assert rotated["warning"].startswith("旧服务端授权密钥已立即失效")
     with pytest.raises(HTTPException):
         auth.resolve_shop_key(old_key)
-    current = auth.resolve_shop_key(rotated["shop_key"])
+    current = auth.resolve_shop_key(rotated["shop_access_key"])
     assert current["id"] == runtime_id
     assert current["auth_version"] == old_version + 1
 
@@ -566,9 +568,10 @@ def test_admin_can_create_new_shop_with_exact_client_reported_internal_identity(
     result = auth.admin_create_shop(auth.ShopAuthorizationInput(
         shop_identity_key=identity, name="Brand New Shop", seller="Seller C"
     ), "admin")
-    assert result["shop_key"].startswith("qns_")
+    assert result["shop_access_key"].startswith("qns_")
+    assert result["shop_key"] == result["shop_access_key"]  # legacy response alias
     assert result["shop"]["shop_identity_key"] == identity
-    resolved = auth.resolve_shop_key(result["shop_key"])
+    resolved = auth.resolve_shop_key(result["shop_access_key"])
     assert resolved["shop_key"] == identity
 
 

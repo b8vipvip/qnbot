@@ -51,7 +51,7 @@ def test_client_token_admin_endpoints_are_retired_in_favor_of_shop_authorization
     assert "不再轮换客户端令牌" in admin
     assert '@router.post("/api/admin/shops")' in shop_auth
     assert '@router.get("/api/admin/shops")' in shop_auth
-    assert "ShopKey 只显示这一次" in shop_auth
+    assert "服务端授权密钥只显示这一次" in shop_auth
 
 
 
