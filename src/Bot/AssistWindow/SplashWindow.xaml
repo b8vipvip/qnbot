@@ -7,14 +7,14 @@
         ShowInTaskbar="False" WindowStartupLocation="CenterScreen"
         Topmost="True" Opacity="0">
     <Window.Icon><BitmapImage UriSource="/Bot;component/Asset/image/qnbot.ico"/></Window.Icon>
-    <Window.RenderTransform><TranslateTransform Y="12"/></Window.RenderTransform>
     <Window.Resources>
         <Storyboard x:Key="Entrance">
             <DoubleAnimation Storyboard.TargetProperty="Opacity" From="0" To="1" Duration="0:0:0.38"/>
-            <DoubleAnimation Storyboard.TargetProperty="(UIElement.RenderTransform).(TranslateTransform.Y)" From="12" To="0" Duration="0:0:0.38"/>
+            <DoubleAnimation Storyboard.TargetName="SplashCard" Storyboard.TargetProperty="(UIElement.RenderTransform).(TranslateTransform.Y)" From="12" To="0" Duration="0:0:0.38"/>
         </Storyboard>
     </Window.Resources>
-    <Border CornerRadius="22" Background="#0B1730" BorderBrush="#25466D" BorderThickness="1">
+    <Border x:Name="SplashCard" CornerRadius="22" Background="#0B1730" BorderBrush="#25466D" BorderThickness="1">
+        <Border.RenderTransform><TranslateTransform Y="12"/></Border.RenderTransform>
         <Border.Effect><DropShadowEffect BlurRadius="28" ShadowDepth="8" Opacity="0.35" Color="#061020"/></Border.Effect>
         <Grid ClipToBounds="True">
             <Ellipse Width="260" Height="260" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,-150,-80,0" Fill="#142F58" Opacity="0.75"/>

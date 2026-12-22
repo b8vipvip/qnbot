@@ -30,3 +30,21 @@ def test_startup_splash_is_compiled_and_shown_around_real_initialization():
     assert "await BootStrap.Init()" in tray
     assert "splash.Close()" in tray
     assert tray.index("splash.Show()") < tray.index("await BootStrap.Init()") < tray.index("splash.Close()")
+
+
+def test_startup_splash_animation_targets_card_not_window():
+    xaml_path = BOT / "AssistWindow" / "SplashWindow.xaml"
+    xaml_text = xaml_path.read_text(encoding="utf-8-sig")
+    root = ET.parse(xaml_path).getroot()
+    ns = {
+        "w": "http://schemas.microsoft.com/winfx/2006/xaml/presentation",
+        "x": "http://schemas.microsoft.com/winfx/2006/xaml",
+    }
+    window = root
+    assert window.tag == "{http://schemas.microsoft.com/winfx/2006/xaml/presentation}Window"
+    assert window.find("w:RenderTransform", ns) is None
+    card = root.find(".//w:Border[@x:Name='SplashCard']", ns)
+    assert card is not None
+    assert card.find("w:Border.RenderTransform/w:TranslateTransform", ns) is not None
+    assert 'Storyboard.TargetName="SplashCard"' in xaml_text
+    assert 'Storyboard.TargetProperty="(UIElement.RenderTransform).(TranslateTransform.Y)"' in xaml_text
