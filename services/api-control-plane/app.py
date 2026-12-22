@@ -317,7 +317,7 @@ def require_client(request: Request) -> Dict[str, Any]:
         import bot_shop_authorization as shop_authorization
         if getattr(shop_authorization, "_cp", None) is not None:
             try:
-                client = shop_authorization.resolve_shop_key(credential)
+                client = shop_authorization.resolve_shop_access_key(credential)
                 if client["shop_key"] != shop_identity:
                     raise HTTPException(status_code=403, detail="ShopKey 与当前店铺身份不匹配")
                 return client
