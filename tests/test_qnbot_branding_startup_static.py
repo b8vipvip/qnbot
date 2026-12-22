@@ -7,7 +7,7 @@ BOT = ROOT / "src" / "Bot"
 
 
 def test_qnbot_icon_source_is_valid_windows_ico_and_project_application_icon():
-    encoded = (BOT / "Asset" / "image" / "qnbot.ico.base64").read_text(encoding="ascii").strip()
+    encoded = "".join((BOT / "Asset" / "image" / "qnbot.ico.base64").read_text(encoding="ascii").split())
     icon = base64.b64decode(encoded, validate=True)
     assert icon[:4] == b"\x00\x00\x01\x00"
     assert int.from_bytes(icon[4:6], "little") >= 1
