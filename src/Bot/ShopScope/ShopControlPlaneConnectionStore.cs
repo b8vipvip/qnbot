@@ -34,7 +34,7 @@ namespace Bot.ShopScope
         {
             // The API Control Plane is a program/deployment endpoint, not a shop secret.
             // Every shop on one Bot installation uses the same endpoint; only the token
-            // remains ShopKey-scoped. Preserve existing installs by migrating the first
+            // remains ShopId-scoped. Preserve existing installs by migrating the first
             // historical per-shop URL into the old global slot once.
             var global = GetProgramServerUrl();
             if (!string.IsNullOrWhiteSpace(global)) return global;
@@ -67,7 +67,7 @@ namespace Bot.ShopScope
 
         public bool TryGetToken(out string token, out string error)
         {
-            // The per-shop DPAPI slot now stores the server-issued ShopKey. Never
+            // The per-shop DPAPI slot stores the server-issued ShopAccessKey. Never
             // fall back to the old program-global client token or another shop's key.
             return _tokens.TryLoad(out token, out error);
         }
@@ -98,7 +98,7 @@ namespace Bot.ShopScope
             get { return _tokens.TokenPath; }
         }
 
-        [Obsolete("Client-wide tokens are retired. Configure a ShopKey for each shop.")]
+        [Obsolete("Client-wide tokens are retired. Configure a ShopAccessKey for each shop.")]
         public static string GetProgramClientToken()
         {
             return string.Empty;
@@ -107,7 +107,7 @@ namespace Bot.ShopScope
         [Obsolete("Client-wide tokens are retired. Configure a ShopKey for each shop.")]
         public static void SaveProgramClientToken(string token)
         {
-            throw new InvalidOperationException("客户端全局令牌已取消，请在对应店铺设置中配置 ShopKey。");
+            throw new InvalidOperationException("客户端全局令牌已取消，请在对应店铺设置中配置 ShopAccessKey。");
         }
 
         public static void ClearProgramClientToken()
