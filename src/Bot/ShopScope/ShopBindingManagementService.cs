@@ -86,7 +86,7 @@ namespace Bot.ShopScope
                 return "旧令牌已退役，需更新";
             if (detail.IndexOf("ShopKey 不存在或未授权", StringComparison.OrdinalIgnoreCase) >= 0)
                 return "服务端授权密钥无效或未登记";
-            if (detail.IndexOf("授权密钥与当前店铺身份不匹配", StringComparison.OrdinalIgnoreCase) >= 0)
+            if (detail.IndexOf("ShopKey 与当前店铺身份不匹配", StringComparison.OrdinalIgnoreCase) >= 0)
                 return "ShopKey 与店铺身份不匹配";
             if (detail.IndexOf("授权已停用或撤销", StringComparison.OrdinalIgnoreCase) >= 0)
                 return "服务端授权已停用";
