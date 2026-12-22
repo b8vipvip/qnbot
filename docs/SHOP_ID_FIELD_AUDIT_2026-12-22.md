@@ -52,6 +52,17 @@
 - 清除本机 DPAPI 凭证不撤销服务端授权；停用/轮换授权不删除知识库、消息、订单、规则、备份或 RuntimePrincipalId。
 - 昵称、卖家展示名、窗口标题和 CDP SessionId 均不能作为自动合并身份的证据。
 
+## 授权删除与旧令牌回退保护
+
+删除 ShopAccessKey 不能物理删除 `bot_shop_authorizations` 中的身份授权行。否则同一 ShopId 的历史旧 client token 可能因授权记录消失而重新通过 `sync_legacy_binding` 的兼容分支。
+
+当前修复采用软撤销：
+- 将原授权行置为 `enabled=0`，清空 `key_prefix`，更新为不可用的随机凭证摘要。
+- 设置 `revoked_at` 并递增 `auth_version`，保留 ShopId 与 RuntimePrincipalId 作为撤销墓碑。
+- 旧 ShopAccessKey 不再解析；旧 client token 也因授权行仍存在而不能回退。
+- 重新签发时在原行更新密钥，保留同一 ShopId 与 RuntimePrincipalId，不新建第二个主体。
+- 知识库、消息、订单、规则、设备及历史数据均不删除。
+
 ## 后续分阶段工作
 
 ### P0：运行时入口与兼容路径
