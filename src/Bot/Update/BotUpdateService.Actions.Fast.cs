@@ -459,9 +459,8 @@ try {
     if (Test-Path -LiteralPath (Join-Path $InstallDir '.git')) {
         throw ('Refusing to overwrite a Git source repository: ' + $InstallDir)
     }
-    # Bootstrap must not depend on PowerShell module auto-loading. Some
-    # Windows Server images run powershell.exe with a reduced PSModulePath,
-    # where Get-FileHash is unavailable even though .NET SHA256 is present.
+    # Use .NET SHA256 directly so bootstrap does not depend on PowerShell module
+    # auto-loading, which may be unavailable on reduced Windows Server images.
     $hashAlgorithm = [System.Security.Cryptography.SHA256]::Create()
     $packageStream = $null
     try {
