@@ -350,7 +350,7 @@ namespace Bot.AssistWindow.NotifyIcon.MenuCreator
                     };
                     var hint = new Label
                     {
-                        Text = "这里仅配置服务端地址。每个店铺的 ShopKey 在【客户端配置 → 店铺管理】中单独绑定；同一店铺可在多台设备使用。",
+                        Text = "这里仅配置服务端地址。每个店铺的服务端授权密钥在【客户端配置 → 店铺管理】中单独绑定；同一店铺可在多台设备使用。",
                         AutoSize = false,
                         Location = new Point(18, 82),
                         Size = new Size(464, 48)
