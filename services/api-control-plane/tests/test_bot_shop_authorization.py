@@ -750,3 +750,17 @@ def test_session_identity_rejects_missing_runtime_principal(tmp_path):
     with pytest.raises(HTTPException) as caught:
         auth.resolve_shop_identity("qn_deterministic12")
     assert caught.value.status_code == 503
+
+
+def test_knowledge_sync_header_uses_canonical_identity_and_rejects_conflict():
+    from starlette.requests import Request
+    from knowledge_v2_sync import _runtime_shop_header
+
+    def request(headers):
+        return Request({"type": "http", "method": "POST", "path": "/", "headers": [(k.encode(), v.encode()) for k, v in headers.items()]})
+
+    assert _runtime_shop_header(request({"x-shop-id": "shop-a"}), None) == "shop-a"
+    assert _runtime_shop_header(request({"x-shop-key": "shop-a"}), "shop-a") == "shop-a"
+    with pytest.raises(HTTPException) as caught:
+        _runtime_shop_header(request({"x-shop-id": "shop-a", "x-shop-key": "shop-b"}), "shop-b")
+    assert caught.value.status_code == 400

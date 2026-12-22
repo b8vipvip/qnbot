@@ -500,7 +500,7 @@ def test_runtime_sync_rejects_physical_deletion_and_accepts_same_id_tombstones(t
     # synchronized cloud record by sending a shorter full-corpus snapshot.
     rejected = module.runtime_sync(
         module.KnowledgeV2SyncInput(revision=1, records=[first]),
-        types.SimpleNamespace(),
+        None,
         x_shop_key="shop-a",
     )
     assert rejected["revision"] == 1
@@ -516,7 +516,7 @@ def test_runtime_sync_rejects_physical_deletion_and_accepts_same_id_tombstones(t
     tombstone["Status"] = "deleted"
     accepted = module.runtime_sync(
         module.KnowledgeV2SyncInput(revision=1, records=[first, tombstone]),
-        types.SimpleNamespace(),
+        None,
         x_shop_key="shop-a",
     )
     assert accepted["revision"] == 2
@@ -529,7 +529,7 @@ def test_runtime_sync_rejects_physical_deletion_and_accepts_same_id_tombstones(t
     # record must not resurrect a cloud tombstone at the same revision.
     stale_resurrection = module.runtime_sync(
         module.KnowledgeV2SyncInput(revision=2, records=initial),
-        types.SimpleNamespace(),
+        None,
         x_shop_key="shop-a",
     )
     assert stale_resurrection["revision"] == 2
