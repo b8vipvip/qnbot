@@ -1806,9 +1806,16 @@ def admin_create_client(data: ClientInput, _: str = Depends(require_admin)) -> D
 @app.post("/api/admin/clients/{client_id}/toggle")
 def admin_toggle_client(client_id: int, _: str = Depends(require_admin)) -> Dict[str, Any]:
     with db() as conn:
-        row = conn.execute("SELECT enabled FROM client_tokens WHERE id=?", (client_id,)).fetchone()
+        row = conn.execute(
+            "SELECT enabled,is_internal FROM client_tokens WHERE id=?", (client_id,)
+        ).fetchone()
         if not row:
             raise HTTPException(status_code=404, detail="客户端不存在")
+        if bool(row["is_internal"]):
+            raise HTTPException(
+                status_code=400,
+                detail="内部店铺运行身份不能通过旧客户端令牌接口启停，请使用店铺授权管理",
+            )
         enabled = 0 if row["enabled"] else 1
         conn.execute("UPDATE client_tokens SET enabled=? WHERE id=?", (enabled, client_id))
     return {"ok": True, "enabled": bool(enabled)}
