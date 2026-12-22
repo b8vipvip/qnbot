@@ -126,7 +126,7 @@ def test_windows_shop_settings_uses_trusted_admin_enrollment_without_public_clai
     assert "需要管理员登记店铺" in ui
     assert "RegisterPendingShopAsync(_shop)" not in ui
     assert "RegisterPendingShopAsync(_shop)" not in ui
-    assert "ShopKey 验证成功并已保存" in ui
+    assert "授权密钥验证成功并已保存" in ui
     assert "原有配置、知识库、规则、订单和历史数据全部保留" in ui
     assert "/api/runtime/v1/shop-auth/verify" in binding
     assert 'new AuthenticationHeaderValue("Bearer", token)' in binding
@@ -149,7 +149,7 @@ def test_tray_client_configuration_is_first_level_and_contains_server_and_shop_m
     assert 'CreateItem("店铺管理", OnShopManagementClicked)' in tray
     assert 'notifyIcon.InsertItem(0, clientConfig)' in tray
     assert 'dialog.Text = "Bot 服务端配置"' in tray
-    assert "店铺授权由各店铺 ShopKey 独立完成" in tray
+    assert "店铺授权由各店铺专属授权密钥独立完成" in tray
     assert "GetProgramClientToken()" not in tray
     assert "SaveProgramClientToken(token.Text)" not in tray
     assert "GetProgramClientToken" in store
@@ -219,13 +219,13 @@ def test_shop_manager_surfaces_distinct_shopkey_authorization_failures_per_shop(
 
     assert "GetShopAuthorizationStatusesAsync" in service
     assert "旧令牌已退役，需更新" in service
-    assert "服务端未识别该 ShopKey" in service
-    assert "ShopKey 与店铺身份不匹配" in service
+    assert "服务端授权密钥无效或未登记" in service
+    assert "授权密钥与当前店铺身份不匹配" in service
     assert "服务端授权已停用" in service
     assert "ApplyAuthorizationStatuses(rows, statuses)" in tray
     assert "row.AuthorizationDetail" in tray
     assert "服务端授权状态" in tray
-    assert "该店铺专属的新 ShopKey" in tray
+    assert "该店铺专属的新授权密钥" in tray
     assert "服务端店铺授权中使用此身份 ID 登记" in tray
 
 
@@ -256,3 +256,16 @@ def test_tray_shop_manager_can_open_detailed_per_shop_authorization_error():
     assert "本店 ShopKey 授权诊断" in tray
     assert "row.AuthorizationDetail" in tray
     assert "原有本机凭据未修改" in tray
+
+
+def test_shop_identity_and_access_key_are_visibly_distinguished():
+    ui = read("src/Bot/Options/ShopBindingOptionsControl.cs")
+    tray = read("src/Bot/AssistWindow/NotifyIcon/MenuCreator/HelpMenuCreator.cs")
+    context = read("src/Bot/ShopScope/ShopContext.cs")
+    assert "\\nShopId：" in ui
+    assert "管理本店授权密钥" in ui
+    assert "ShopAccessKey" in ui
+    assert "复制身份 ID" in tray
+    assert "qns_ 开头" in tray
+    assert "public string ShopId" in context
+    assert "public string ShopKey { get { return ShopId; } }" in context
