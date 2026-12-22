@@ -320,8 +320,8 @@ namespace Bot.ShopScope
 
             try
             {
-                var resolvedShopKey = ShopIdentityResolver.Resolve(qn.Seller).ShopKey;
-                if (!string.Equals(resolvedShopKey, shop.ShopKey, StringComparison.Ordinal)
+                var resolvedShopId = ShopIdentityResolver.Resolve(qn.Seller).ShopId;
+                if (!string.Equals(resolvedShopId, shop.ShopId, StringComparison.Ordinal)
                     || !string.Equals((qn.Seller.Nick ?? string.Empty).Trim(),
                         (seller ?? string.Empty).Trim(), StringComparison.Ordinal))
                 {
