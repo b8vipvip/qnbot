@@ -107,7 +107,8 @@ class RuntimeAuthFailureTracker:
                     "reason": reason,
                     "client_id": client_id or None,
                     "credential_id": credential_id,
-                    "claimed_shop_key": shop_key,
+                    "claimed_shop_id": shop_key,
+                    "claimed_shop_key": shop_key,  # legacy response alias for the X-Shop-Key header
                     "user_agent": user_agent,
                     "method": method,
                     "path": path,
@@ -120,8 +121,8 @@ class RuntimeAuthFailureTracker:
             "total": sum(item["count"] for item in groups),
             "groups": groups,
             "notes": (
-                "Data resets on process restart. claimed_shop_key and user_agent are "
-                "untrusted request headers; credential_id is a process-local keyed alias, "
+                "Data resets on process restart. claimed_shop_id (legacy claimed_shop_key) "
+                "and user_agent are untrusted request headers; credential_id is a process-local keyed alias, "
                 "not a token or token hash."
             ),
         }
