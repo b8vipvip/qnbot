@@ -95,14 +95,14 @@ def test_migrates_legacy_identity_as_candidate_without_treating_it_as_secret(tmp
     assert candidate["shop_identity_key"] == "qn_deterministic12"
     assert auth_count == 0
     with pytest.raises(HTTPException) as caught:
-        auth.resolve_shop_key("qn_deterministic12")
+        auth.resolve_shop_access_key("qn_deterministic12")
     assert caught.value.status_code == 403
 
 
 def test_server_issued_shopkey_resolves_to_legacy_data_identity(tmp_path):
     cp = setup(tmp_path)
     secret = provision(cp)
-    resolved = auth.resolve_shop_key(secret)
+    resolved = auth.resolve_shop_access_key(secret)
     assert resolved["id"] == 1
     assert resolved["shop_key"] == "qn_deterministic12"
     assert resolved["auth_mode"] == "shop_key"
@@ -112,15 +112,15 @@ def test_unknown_and_disabled_shopkeys_are_rejected(tmp_path):
     cp = setup(tmp_path)
     secret = provision(cp)
     with pytest.raises(HTTPException) as missing:
-        auth.resolve_shop_key("")
+        auth.resolve_shop_access_key("")
     assert missing.value.status_code == 401
     with pytest.raises(HTTPException) as unknown:
-        auth.resolve_shop_key("not-issued-by-server")
+        auth.resolve_shop_access_key("not-issued-by-server")
     assert unknown.value.status_code == 403
     with cp.db() as conn:
         conn.execute("UPDATE bot_shop_authorizations SET enabled=0")
     with pytest.raises(HTTPException) as disabled:
-        auth.resolve_shop_key(secret)
+        auth.resolve_shop_access_key(secret)
     assert disabled.value.status_code == 403
 
 
@@ -136,7 +136,7 @@ def test_shopkey_maps_to_one_shop_and_one_runtime_principal(tmp_path):
                 VALUES(?,?,?,?,?,?,1,'admin','2026-12-01','2026-12-01')
             """, (auth._shop_key_hash("qns_" + "B" * 48), "qns_BBBBBBB",
                   "qn_anotherid12", 1, "Other", "Other"))
-    assert auth.resolve_shop_key(secret)["shop_key"] == "qn_deterministic12"
+    assert auth.resolve_shop_access_key(secret)["shop_key"] == "qn_deterministic12"
 
 
 def test_ambiguous_legacy_shop_identity_is_quarantined_instead_of_guessing_owner(tmp_path):
@@ -185,7 +185,7 @@ def test_admin_issues_one_time_shopkey_for_existing_candidate_and_never_stores_p
     result = auth.admin_create_shop(data, "admin")
     assert result["shop_key"].startswith("qns_")
     assert len(result["shop_key"]) >= 40
-    resolved = auth.resolve_shop_key(result["shop_key"])
+    resolved = auth.resolve_shop_access_key(result["shop_key"])
     assert resolved["shop_key"] == "qn_deterministic12"
     with cp.db() as conn:
         row = conn.execute(
@@ -220,7 +220,7 @@ def test_admin_can_provision_new_identity_without_public_preclaim(tmp_path):
     result = auth.admin_create_shop(auth.ShopAuthorizationInput(
         shop_identity_key="qn_admincreated12", name="Verified Seller", seller="Verified Seller"
     ), "admin")
-    resolved = auth.resolve_shop_key(result["shop_key"])
+    resolved = auth.resolve_shop_access_key(result["shop_key"])
     assert resolved["shop_key"] == "qn_admincreated12"
     assert resolved["id"] > 1
 
@@ -228,15 +228,15 @@ def test_admin_can_provision_new_identity_without_public_preclaim(tmp_path):
 def test_admin_toggle_disables_and_restores_only_shop_authorization(tmp_path):
     cp = setup(tmp_path)
     secret = provision(cp)
-    runtime_id = auth.resolve_shop_key(secret)["id"]
-    version_before = auth.resolve_shop_key(secret)["auth_version"]
+    runtime_id = auth.resolve_shop_access_key(secret)["id"]
+    version_before = auth.resolve_shop_access_key(secret)["auth_version"]
     disabled = auth.admin_toggle_shop(runtime_id, "admin")
     assert disabled["enabled"] is False
     with pytest.raises(HTTPException):
-        auth.resolve_shop_key(secret)
+        auth.resolve_shop_access_key(secret)
     enabled = auth.admin_toggle_shop(runtime_id, "admin")
     assert enabled["enabled"] is True
-    restored = auth.resolve_shop_key(secret)
+    restored = auth.resolve_shop_access_key(secret)
     assert restored["id"] == runtime_id
     assert restored["auth_version"] == version_before + 2
     assert enabled["data_preserved"] is True
@@ -293,16 +293,16 @@ def test_unauthenticated_registration_does_not_disclose_existing_shop_authorizat
 def test_rotating_shopkey_invalidates_old_key_and_increments_session_version(tmp_path):
     cp = setup(tmp_path)
     old_key = provision(cp)
-    runtime_id = auth.resolve_shop_key(old_key)["id"]
-    old_version = auth.resolve_shop_key(old_key)["auth_version"]
+    runtime_id = auth.resolve_shop_access_key(old_key)["id"]
+    old_version = auth.resolve_shop_access_key(old_key)["auth_version"]
     rotated = auth.admin_rotate_shop_key(runtime_id, "admin")
     assert rotated["shop_access_key"].startswith("qns_")
     assert rotated["shop_key"] == rotated["shop_access_key"]  # legacy response alias
     assert rotated["shop_access_key"] != old_key
     assert rotated["warning"].startswith("旧服务端授权密钥已立即失效")
     with pytest.raises(HTTPException):
-        auth.resolve_shop_key(old_key)
-    current = auth.resolve_shop_key(rotated["shop_access_key"])
+        auth.resolve_shop_access_key(old_key)
+    current = auth.resolve_shop_access_key(rotated["shop_access_key"])
     assert current["id"] == runtime_id
     assert current["auth_version"] == old_version + 1
 
@@ -467,7 +467,7 @@ def test_concurrent_shopkey_issuance_has_exactly_one_winner(tmp_path):
     assert len(successes) == 1
     assert len(failures) == workers - 1
     assert all(item.status_code == 409 for item in failures)
-    assert auth.resolve_shop_key(successes[0]["shop_key"])["shop_key"] == "qn_deterministic12"
+    assert auth.resolve_shop_access_key(successes[0]["shop_key"])["shop_key"] == "qn_deterministic12"
     with cp.db() as conn:
         assert conn.execute("SELECT COUNT(*) FROM bot_shop_authorizations").fetchone()[0] == 1
 
@@ -478,7 +478,7 @@ def test_concurrent_shopkey_rotation_leaves_exactly_one_credential_active(tmp_pa
 
     cp = setup(tmp_path)
     old_key = provision(cp)
-    runtime_id = auth.resolve_shop_key(old_key)["id"]
+    runtime_id = auth.resolve_shop_access_key(old_key)["id"]
     workers = 6
     barrier = Barrier(workers)
 
@@ -493,7 +493,7 @@ def test_concurrent_shopkey_rotation_leaves_exactly_one_credential_active(tmp_pa
     valid = []
     for key in issued:
         try:
-            auth.resolve_shop_key(key)
+            auth.resolve_shop_access_key(key)
             valid.append(key)
         except HTTPException as exc:
             assert exc.status_code == 403
@@ -536,10 +536,10 @@ def test_all_identities_sharing_one_runtime_principal_are_quarantined(tmp_path):
 def test_admin_can_rename_shop_without_changing_identity_or_credential(tmp_path):
     cp = setup(tmp_path)
     secret = provision(cp)
-    runtime_id = auth.resolve_shop_key(secret)["id"]
+    runtime_id = auth.resolve_shop_access_key(secret)["id"]
     result = auth.admin_rename_shop(runtime_id, auth.ShopAuthorizationRenameInput(name="New Shop Name"), "admin")
     assert result["name"] == "New Shop Name"
-    assert auth.resolve_shop_key(secret)["shop_key"] == "qn_deterministic12"
+    assert auth.resolve_shop_access_key(secret)["shop_key"] == "qn_deterministic12"
     with cp.db() as conn:
         row = conn.execute("SELECT shop_name FROM bot_shop_authorizations WHERE runtime_client_id=?", (runtime_id,)).fetchone()
         candidate = conn.execute("SELECT shop_name FROM bot_shop_authorization_candidates WHERE shop_identity_key='qn_deterministic12'").fetchone()
@@ -550,12 +550,12 @@ def test_admin_can_rename_shop_without_changing_identity_or_credential(tmp_path)
 def test_admin_delete_revokes_shop_access_key_with_tombstone_and_preserves_shop_data_principal(tmp_path):
     cp = setup(tmp_path)
     secret = provision(cp)
-    runtime_id = auth.resolve_shop_key(secret)["id"]
+    runtime_id = auth.resolve_shop_access_key(secret)["id"]
     result = auth.admin_delete_shop_authorization(runtime_id, "admin")
     assert result["deleted"] is True
     assert result["data_preserved"] is True
     with pytest.raises(HTTPException):
-        auth.resolve_shop_key(secret)
+        auth.resolve_shop_access_key(secret)
     with pytest.raises(HTTPException) as legacy:
         auth.sync_legacy_binding(1, "qn_deterministic12")
     assert legacy.value.status_code == 403
@@ -577,10 +577,10 @@ def test_admin_delete_revokes_shop_access_key_with_tombstone_and_preserves_shop_
         shop_identity_key="qn_deterministic12", name="Seller A", seller="Seller A"
     ), "admin")
     assert reissued["shop_access_key"] != secret
-    assert auth.resolve_shop_key(reissued["shop_access_key"])["id"] == runtime_id
-    assert auth.resolve_shop_key(reissued["shop_access_key"])["shop_id"] == "qn_deterministic12"
+    assert auth.resolve_shop_access_key(reissued["shop_access_key"])["id"] == runtime_id
+    assert auth.resolve_shop_access_key(reissued["shop_access_key"])["shop_id"] == "qn_deterministic12"
     with pytest.raises(HTTPException):
-        auth.resolve_shop_key(secret)
+        auth.resolve_shop_access_key(secret)
 
 
 def test_admin_can_create_new_shop_with_exact_client_reported_internal_identity(tmp_path):
@@ -592,14 +592,14 @@ def test_admin_can_create_new_shop_with_exact_client_reported_internal_identity(
     assert result["shop_access_key"].startswith("qns_")
     assert result["shop_key"] == result["shop_access_key"]  # legacy response alias
     assert result["shop"]["shop_identity_key"] == identity
-    resolved = auth.resolve_shop_key(result["shop_access_key"])
+    resolved = auth.resolve_shop_access_key(result["shop_access_key"])
     assert resolved["shop_key"] == identity
 
 
 def test_shop_id_is_the_only_public_business_identity_and_credentials_are_separate(tmp_path):
     cp = setup(tmp_path)
     secret = provision(cp)
-    resolved = auth.resolve_shop_key(secret)
+    resolved = auth.resolve_shop_access_key(secret)
     assert resolved["shop_id"] == "qn_deterministic12"
     assert resolved["shop_key"] == resolved["shop_id"]  # compatibility alias only
     assert secret != resolved["shop_id"]
@@ -707,3 +707,13 @@ def test_admin_identity_audit_requires_one_shop_id_to_avoid_unbounded_scans(tmp_
     with pytest.raises(HTTPException) as caught:
         auth.admin_shop_identity_audit("", "admin")
     assert caught.value.status_code == 422
+
+
+def test_legacy_resolver_name_remains_a_shop_access_key_compatibility_alias(monkeypatch):
+    called = {}
+    def resolve(value):
+        called["value"] = value
+        return {"shop_id": "qn_compat"}
+    monkeypatch.setattr(auth, "resolve_shop_access_key", resolve)
+    assert auth.resolve_shop_key("qns_compat_secret") == {"shop_id": "qn_compat"}
+    assert called["value"] == "qns_compat_secret"
