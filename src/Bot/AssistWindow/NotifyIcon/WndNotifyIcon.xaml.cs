@@ -67,18 +67,21 @@ namespace Bot.AssistWindow.NotifyIcon
             notifyIcon.StartBlink(base.FindResource("iconGray") as ImageSource);
 
             SplashWindow splash = null;
+            var startupStage = "bootstrap-init";
             try
             {
                 splash = new SplashWindow();
                 splash.Show();
                 await BootStrap.Init();
+                startupStage = "refresh-bound-seller-menu";
                 await RefreshBoundSellerMenuAsync();
                 UpdateStartupHealthService.ReportReady();
             }
             catch (Exception ex)
             {
-                Log.Error("QNBOT 启动初始化失败：" + ex.Message);
+                Log.Error("QNBOT 启动初始化失败，stage=" + startupStage + "：" + ex.Message);
                 Log.Exception(ex);
+                UpdateStartupHealthService.ReportStartupFailure(startupStage, ex);
             }
             finally
             {
