@@ -42,8 +42,9 @@ def install(control_plane: Any) -> None:
                         # path that can add a legacy binding during migration.
                         import bot_shop_authorization as shop_authorization
                         if getattr(shop_authorization, "_cp", None) is not None:
-                            # The ShopId/ShopAccessKey registry is active. Validate the
-                            # pre-existing legacy binding without refreshing seller data,
+                            # The ShopId/ShopAccessKey registry is active. This branch is
+                            # deliberately read-only: validate the pre-existing legacy binding
+                            # without refreshing seller data,
                             # creating aliases, or mutating knowledge-tenant membership.
                             shop_authorization.sync_legacy_binding(int(client["id"]), shop_key)
                         else:
