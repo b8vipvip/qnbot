@@ -443,30 +443,48 @@ def admin_create_shop(data: ShopAuthorizationInput, _: str = Depends(_admin)) ->
                 "shop_name": data.name.strip()[:160],
             }
         existing = conn.execute(
-            "SELECT 1 FROM bot_shop_authorizations WHERE shop_identity_key=?",
+            "SELECT runtime_client_id,enabled FROM bot_shop_authorizations WHERE shop_identity_key=?",
             (identity,),
         ).fetchone()
-        if existing:
+        if existing and bool(existing["enabled"]):
             raise HTTPException(status_code=409, detail="该店铺已经拥有 ShopKey 授权，请使用重新生成操作")
         runtime_id = int(candidate["runtime_client_id"])
+        if existing and int(existing["runtime_client_id"]) != runtime_id:
+            raise HTTPException(status_code=409, detail="撤销记录与当前店铺运行主体不一致，禁止自动重绑")
         existing_principal = conn.execute(
-            "SELECT shop_identity_key FROM bot_shop_authorizations WHERE runtime_client_id=?",
-            (runtime_id,),
+            """SELECT shop_identity_key FROM bot_shop_authorizations
+               WHERE runtime_client_id=? AND shop_identity_key<>?""",
+            (runtime_id, identity),
         ).fetchone()
         if existing_principal:
             raise HTTPException(status_code=409, detail="该内部运行主体已分配给其他店铺，禁止重复授权")
         shop_key = "qns_" + secrets.token_urlsafe(32)
-        conn.execute("""
-            INSERT INTO bot_shop_authorizations
-            (shop_key_hash,key_prefix,shop_identity_key,runtime_client_id,shop_name,seller,
-             enabled,source,legacy_client_id,created_at,updated_at)
-            VALUES(?,?,?,?,?,?,1,'admin',?,?,?)
-        """, (
-            _shop_key_hash(shop_key), shop_key[:12], identity,
-            runtime_id, data.name.strip(),
-            (data.seller.strip() or str(candidate["seller"] or ""))[:160],
-            int(candidate["runtime_client_id"]), now, now,
-        ))
+        if existing:
+            # Reissue in place: preserve the ShopId and RuntimePrincipalId while
+            # replacing the credential and clearing the soft-delete tombstone.
+            conn.execute("""
+                UPDATE bot_shop_authorizations
+                SET shop_key_hash=?,key_prefix=?,shop_name=?,seller=?,enabled=1,
+                    source='admin',legacy_client_id=?,updated_at=?,last_used_at=NULL,
+                    revoked_at=NULL,auth_version=auth_version+1
+                WHERE shop_identity_key=?
+            """, (
+                _shop_key_hash(shop_key), shop_key[:12], data.name.strip(),
+                (data.seller.strip() or str(candidate["seller"] or ""))[:160],
+                runtime_id, now, identity,
+            ))
+        else:
+            conn.execute("""
+                INSERT INTO bot_shop_authorizations
+                (shop_key_hash,key_prefix,shop_identity_key,runtime_client_id,shop_name,seller,
+                 enabled,source,legacy_client_id,created_at,updated_at)
+                VALUES(?,?,?,?,?,?,1,'admin',?,?,?)
+            """, (
+                _shop_key_hash(shop_key), shop_key[:12], identity,
+                runtime_id, data.name.strip(),
+                (data.seller.strip() or str(candidate["seller"] or ""))[:160],
+                runtime_id, now, now,
+            ))
     return {
         "ok": True,
         "shop": {"name": data.name.strip(), "seller": data.seller.strip(), "shop_identity_key": identity},
@@ -581,8 +599,11 @@ def admin_rename_shop(
 
 @router.delete("/api/admin/shops/{runtime_client_id}")
 def admin_delete_shop_authorization(runtime_client_id: int, _: str = Depends(_admin)) -> Dict[str, Any]:
-    # Delete only the credential registry row. Keep the internal principal,
-    # candidate identity, knowledge, orders, messages and all shop data intact.
+    # Revoke the credential but retain a disabled registry tombstone. Physically
+    # deleting this row would let a pre-existing legacy client token fall back
+    # through sync_legacy_binding and regain access to the same ShopId.
+    now = core._now()
+    replacement_secret = "qns_" + secrets.token_urlsafe(32)
     with _cp.db() as conn:
         conn.execute("BEGIN IMMEDIATE")
         row = conn.execute(
@@ -591,16 +612,18 @@ def admin_delete_shop_authorization(runtime_client_id: int, _: str = Depends(_ad
         ).fetchone()
         if row is None:
             raise HTTPException(status_code=404, detail="授权码不存在")
-        conn.execute(
-            "DELETE FROM bot_shop_authorizations WHERE runtime_client_id=?",
-            (runtime_client_id,),
-        )
+        conn.execute("""
+            UPDATE bot_shop_authorizations
+            SET shop_key_hash=?,key_prefix='',enabled=0,updated_at=?,last_used_at=NULL,
+                revoked_at=?,auth_version=auth_version+1
+            WHERE runtime_client_id=?
+        """, (_shop_key_hash(replacement_secret), now, now, runtime_client_id))
     return {
         "ok": True,
         "deleted": True,
         "shop_identity_key": str(row["shop_identity_key"]),
         "data_preserved": True,
-        "message": "授权码已删除；店铺数据和内部身份保留，可重新签发授权码。",
+        "message": "授权凭证已删除并撤销；服务端保留身份撤销记录以阻止旧令牌回退访问，可重新签发。",
     }
 
 @router.get("/api/admin/shops/identity-audit")

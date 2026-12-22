@@ -547,7 +547,7 @@ def test_admin_can_rename_shop_without_changing_identity_or_credential(tmp_path)
     assert candidate["shop_name"] == "New Shop Name"
 
 
-def test_admin_delete_removes_only_shopkey_authorization_and_preserves_shop_data_principal(tmp_path):
+def test_admin_delete_revokes_shop_access_key_with_tombstone_and_preserves_shop_data_principal(tmp_path):
     cp = setup(tmp_path)
     secret = provision(cp)
     runtime_id = auth.resolve_shop_key(secret)["id"]
@@ -556,10 +556,31 @@ def test_admin_delete_removes_only_shopkey_authorization_and_preserves_shop_data
     assert result["data_preserved"] is True
     with pytest.raises(HTTPException):
         auth.resolve_shop_key(secret)
+    with pytest.raises(HTTPException) as legacy:
+        auth.sync_legacy_binding(1, "qn_deterministic12")
+    assert legacy.value.status_code == 403
     with cp.db() as conn:
         assert conn.execute("SELECT 1 FROM client_tokens WHERE id=?", (runtime_id,)).fetchone() is not None
         assert conn.execute("SELECT 1 FROM bot_shop_authorization_candidates WHERE shop_identity_key='qn_deterministic12'").fetchone() is not None
-        assert conn.execute("SELECT 1 FROM bot_shop_authorizations WHERE runtime_client_id=?", (runtime_id,)).fetchone() is None
+        tombstone = conn.execute(
+            "SELECT shop_key_hash,key_prefix,enabled,auth_version,revoked_at FROM bot_shop_authorizations WHERE runtime_client_id=?",
+            (runtime_id,),
+        ).fetchone()
+    assert tombstone is not None
+    assert tombstone["shop_key_hash"] != auth._shop_key_hash(secret)
+    assert tombstone["key_prefix"] == ""
+    assert tombstone["enabled"] == 0
+    assert tombstone["auth_version"] == 2
+    assert tombstone["revoked_at"]
+
+    reissued = auth.admin_create_shop(auth.ShopAuthorizationInput(
+        shop_identity_key="qn_deterministic12", name="Seller A", seller="Seller A"
+    ), "admin")
+    assert reissued["shop_access_key"] != secret
+    assert auth.resolve_shop_key(reissued["shop_access_key"])["id"] == runtime_id
+    assert auth.resolve_shop_key(reissued["shop_access_key"])["shop_id"] == "qn_deterministic12"
+    with pytest.raises(HTTPException):
+        auth.resolve_shop_key(secret)
 
 
 def test_admin_can_create_new_shop_with_exact_client_reported_internal_identity(tmp_path):
