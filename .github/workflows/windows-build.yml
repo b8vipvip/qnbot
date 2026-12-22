@@ -124,9 +124,19 @@ jobs:
         run: .\tests\windows\test-auto-delivery-diagnostics.ps1
       - name: Set up MSBuild
         uses: microsoft/setup-msbuild@v2
+      - name: Validate QNBOT branding assets and splash wiring
+        shell: pwsh
+        run: python -m pytest -q tests/test_qnbot_branding_startup_static.py
       - name: Restore NuGet packages
         shell: pwsh
         run: nuget restore src/Bot.sln -PackagesDirectory src/packages -NonInteractive
+      - name: Restore branded QNBOT application icon
+        shell: pwsh
+        run: |
+          $encoded = (Get-Content -LiteralPath 'src\Bot\Asset\image\qnbot.ico.base64' -Raw).Trim()
+          $bytes = [Convert]::FromBase64String($encoded)
+          [System.IO.File]::WriteAllBytes((Join-Path $PWD 'src\Bot\Asset\image\qnbot.ico'), $bytes)
+          if ((Get-Item 'src\Bot\Asset\image\qnbot.ico').Length -lt 1000) { throw 'QNBOT icon asset is incomplete.' }
       - name: Build Bot solution x64
         shell: pwsh
         run: |

@@ -9,6 +9,7 @@
     <AppDesignerFolder>Properties</AppDesignerFolder>
     <RootNamespace>Bot</RootNamespace>
     <AssemblyName>Bot</AssemblyName>
+    <ApplicationIcon>Asset\image\qnbot.ico</ApplicationIcon>
     <TargetFrameworkVersion>v4.8</TargetFrameworkVersion>
     <FileAlignment>512</FileAlignment>
     <ProjectTypeGuids>{60dc8134-eba5-43b8-bcc9-bb4bc16c2548};{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}</ProjectTypeGuids>
@@ -148,6 +149,7 @@
     <Compile Include="Asset\AssetImageEnum.cs" />
     <Compile Include="Asset\AssetImageHelper.cs" />
     <Compile Include="Asset\AssetXmlHelper.cs" />
+    <Compile Include="AssistWindow\SplashWindow.xaml.cs"><DependentUpon>SplashWindow.xaml</DependentUpon></Compile>
     <Compile Include="AssistWindow\NotifyIcon\CtlNotifyIcon.cs" />
     <Compile Include="AssistWindow\NotifyIcon\MenuCreator\HelpMenuCreator.cs" />
     <Compile Include="AssistWindow\NotifyIcon\MenuCreator\SellerMenuCreator.cs" />
@@ -224,6 +226,7 @@
     <Compile Include="StartUp\BootStrap.cs" />
     <Compile Include="StartUp\Params.cs" />
     <Compile Include="StartUp\StartUp.cs" />
+    <Page Include="AssistWindow\SplashWindow.xaml"><Generator>MSBuild:Compile</Generator><SubType>Designer</SubType></Page>
     <Page Include="AssistWindow\Widget\Robot\CtlConversation.xaml"><SubType>Designer</SubType><Generator>MSBuild:Compile</Generator></Page>
     <Page Include="AssistWindow\Widget\Robot\CtlImage.xaml"><Generator>MSBuild:Compile</Generator><SubType>Designer</SubType></Page>
     <Page Include="AssistWindow\Widget\Robot\CtlOneGoods.xaml"><Generator>MSBuild:Compile</Generator><SubType>Designer</SubType></Page>
@@ -278,6 +281,7 @@
     <Resource Include="Asset\image\folder_close_16.png" />
     <Resource Include="Asset\image\folder_open_16.png" />
     <Resource Include="Asset\image\gray.ico" />
+    <Resource Include="Asset\image\qnbot.ico" />
     <Resource Include="Asset\image\img_20.png" />
     <Resource Include="Asset\image\loading.gif" />
     <Resource Include="Asset\image\noimage.jpg" />

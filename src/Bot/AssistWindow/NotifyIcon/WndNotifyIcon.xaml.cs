@@ -66,13 +66,32 @@ namespace Bot.AssistWindow.NotifyIcon
             CreateHelpMenu();
             notifyIcon.StartBlink(base.FindResource("iconGray") as ImageSource);
 
-            await BootStrap.Init();
-            await RefreshBoundSellerMenuAsync();
-            UpdateStartupHealthService.ReportReady();
-            notifyIcon.StopBlink();
-            if (!_exitRequested && IsLoaded)
+            SplashWindow splash = null;
+            try
             {
-                Visibility = Visibility.Collapsed;
+                splash = new SplashWindow();
+                splash.Show();
+                await BootStrap.Init();
+                await RefreshBoundSellerMenuAsync();
+                UpdateStartupHealthService.ReportReady();
+            }
+            catch (Exception ex)
+            {
+                Log.Error("QNBOT 启动初始化失败：" + ex.Message);
+                Log.Exception(ex);
+            }
+            finally
+            {
+                if (splash != null)
+                {
+                    try { splash.Close(); }
+                    catch (Exception ex) { Log.ErrorWithMaxCount("关闭启动欢迎窗口失败：" + ex.Message, 3); }
+                }
+                notifyIcon.StopBlink();
+                if (!_exitRequested && IsLoaded)
+                {
+                    Visibility = Visibility.Collapsed;
+                }
             }
         }
 
