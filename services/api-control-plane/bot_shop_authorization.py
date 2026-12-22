@@ -249,6 +249,20 @@ def init_db() -> None:
         conn.execute("CREATE INDEX IF NOT EXISTS idx_bot_shop_auth_enabled ON bot_shop_authorizations(enabled,updated_at DESC)")
 
 
+
+def request_shop_id(request: Request) -> str:
+    """Read canonical ShopId from the versioned header, preserving legacy clients.
+
+    If both headers are present they must identify the same shop. Neither header
+    is an authorization credential; Bearer ShopAccessKey remains mandatory.
+    """
+    canonical = (request.headers.get("x-shop-id") or "").strip()
+    legacy = (request.headers.get("x-shop-key") or "").strip()
+    if canonical and legacy and canonical != legacy:
+        raise HTTPException(status_code=400, detail="X-Shop-Id 与旧版 X-Shop-Key 店铺身份不一致")
+    return canonical or legacy
+
+
 def resolve_shop_access_key(shop_access_key: str) -> Dict[str, Any]:
     """Resolve a high-entropy server-issued ShopAccessKey to its canonical ShopId."""
     key = (shop_access_key or "").strip()
