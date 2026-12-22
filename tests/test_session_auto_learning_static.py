@@ -481,7 +481,7 @@ def test_settings_and_diagnostic_actions_never_resolve_shop_by_display_name():
     assert "shop.DisplayName, seller" not in show
     assert "string.Equals(activeSeller, seller, StringComparison.Ordinal)" in show
     assert "FindConnectedQnByShopKey(shop.ShopId)" in send
-    assert "ShopIdentityResolver.Resolve(qn.Seller).ShopKey" in send
+    assert "ShopIdentityResolver.Resolve(qn.Seller).ShopId" in send
     assert send.index("using (ShopSettingsScope.Enter(shop))") < send.index(
         "KnowledgeLearningService.AllowNextManualSend"
     )
