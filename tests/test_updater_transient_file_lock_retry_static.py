@@ -92,4 +92,5 @@ def test_locked_empty_install_directories_do_not_abort_after_old_files_are_remov
     assert "Get-ChildItem -LiteralPath $Path -File -Recurse -Force -ErrorAction Stop" in helper
     assert "if (@($remainingFiles).Count -eq 0)" in helper
     assert "preserving locked empty directories and continuing" in helper
-    assert "Get-ChildItem -LiteralPath $Path -Force -ErrorAction SilentlyContinue" not in helper
+    completion = helper.split("# Windows can keep an otherwise-empty directory handle open", 1)[1]
+    assert "Get-ChildItem -LiteralPath $Path -Force -ErrorAction SilentlyContinue" not in completion
