@@ -116,7 +116,7 @@ namespace Bot.AssistWindow.NotifyIcon.MenuCreator
                     grid.Columns["identity"].FillWeight = 36;
                     grid.Columns["status"].FillWeight = 42;
                     var buttons = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 48, FlowDirection = FlowDirection.RightToLeft, Padding = new Padding(8) };
-                    bind.Text = "绑定 / 更新 ShopKey";
+                    bind.Text = "绑定 / 更新授权密钥";
                     unbind.Text = "解除本机绑定";
                     refresh.Text = "刷新";
                     copyIdentity.Text = "复制身份 ID";
@@ -156,7 +156,7 @@ namespace Bot.AssistWindow.NotifyIcon.MenuCreator
                         MessageBox.Show(dialog,
                             "店铺：" + row.DisplayName + "\\n授权状态：" + row.AuthorizationStatus
                             + "\\n\\n详细原因：" + row.AuthorizationDetail,
-                            "本店 ShopKey 授权诊断", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                            "本店授权密钥诊断", MessageBoxButtons.OK, MessageBoxIcon.Information);
                     };
 
                     bind.Click += async (s, args) =>
@@ -170,17 +170,17 @@ namespace Bot.AssistWindow.NotifyIcon.MenuCreator
                             var result = await ShopTokenBindingService.ClaimAsync(row.Shop, key.Trim(), false);
                             if (result == null || !result.Success)
                             {
-                                MessageBox.Show(dialog, "ShopKey 验证失败，未保存：\\n" + (result == null ? "无验证结果" : result.Error)
-                                    + "\\n\\n请确认该店铺已在服务端“店铺授权”中登记，并使用该店铺专属的新 ShopKey。原有本机凭据未修改。",
+                                MessageBox.Show(dialog, "授权密钥验证失败，未保存：\\n" + (result == null ? "无验证结果" : result.Error)
+                                    + "\\n\\n请确认该店铺已在服务端“店铺授权”中登记，并使用该店铺专属的新授权密钥。原有本机凭据未修改。",
                                     "绑定失败", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                                 return;
                             }
                             new ShopControlPlaneConnectionStore(row.Shop, paths).SaveToken(key.Trim());
                             row.Bound = true;
                             row.AuthorizationStatus = "已授权";
-                            row.AuthorizationDetail = "本店服务端 ShopKey 验证成功。";
+                            row.AuthorizationDetail = "本店服务端授权密钥验证成功。";
                             render();
-                            MessageBox.Show(dialog, "当前店铺 ShopKey 验证成功并已使用 DPAPI 安全保存。其他店铺及其数据不受影响。",
+                            MessageBox.Show(dialog, "当前店铺授权密钥验证成功并已使用 DPAPI 安全保存。其他店铺及其数据不受影响。",
                                 "绑定成功", MessageBoxButtons.OK, MessageBoxIcon.Information);
                             try { await WndNotifyIcon.Inst.RefreshBoundSellerMenuAsync(); } catch { }
                         }
@@ -194,13 +194,13 @@ namespace Bot.AssistWindow.NotifyIcon.MenuCreator
                     {
                         var row = selected();
                         if (row == null || !row.Bound) return;
-                        if (MessageBox.Show(dialog, "解除本机该店铺绑定？只清除本机 DPAPI ShopKey，不会停用服务端授权，也不会删除店铺数据。",
+                        if (MessageBox.Show(dialog, "解除本机该店铺绑定？只清除本机 DPAPI 授权密钥，不会停用服务端授权，也不会删除店铺数据。",
                             "解除绑定", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
                         try
                         {
                             await ShopBindingManagementService.UnbindAsync(row.Shop);
                             row.Bound = false;
-                            row.AuthorizationStatus = "未配置本店 ShopKey";
+                            row.AuthorizationStatus = "未绑定本店授权密钥";
                             row.AuthorizationDetail = "本机凭据已清除；服务端授权和店铺数据保持不变。";
                             render();
                             try { await WndNotifyIcon.Inst.RefreshBoundSellerMenuAsync(); } catch { }
@@ -221,7 +221,7 @@ namespace Bot.AssistWindow.NotifyIcon.MenuCreator
                         {
                             Clipboard.SetText(row.Shop.ShopKey);
                             MessageBox.Show(dialog,
-                                "店铺内部身份 ID 已复制。若状态为“服务端未识别该 ShopKey”，请在服务端店铺授权中使用此身份 ID 登记并签发该店铺专属 ShopKey。",
+                                "店铺内部身份 ID 已复制。若状态为“服务端尚未登记该店铺身份 ID 或当前授权密钥无效”，请在服务端店铺授权中使用此身份 ID 登记并签发该店铺专属授权密钥。",
                                 "复制成功", MessageBoxButtons.OK, MessageBoxIcon.Information);
                         }
                         catch (Exception ex) { MessageBox.Show(dialog, "复制身份 ID 失败：" + ex.Message, "店铺管理", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
@@ -274,13 +274,13 @@ namespace Bot.AssistWindow.NotifyIcon.MenuCreator
             using (var ok = new Button())
             using (var cancel = new Button())
             {
-                dialog.Text = "绑定店铺 ShopKey";
+                dialog.Text = "绑定店铺授权密钥";
                 dialog.StartPosition = FormStartPosition.CenterParent;
                 dialog.ClientSize = new Size(520, 150);
                 dialog.FormBorderStyle = FormBorderStyle.FixedDialog;
                 dialog.MaximizeBox = false;
                 dialog.MinimizeBox = false;
-                label.Text = "店铺：" + shopName + "\n请输入服务端为该店铺签发的 ShopKey：";
+                label.Text = "店铺：" + shopName + "\n请输入服务端为该店铺签发的授权密钥（qns_ 开头）：";
                 label.SetBounds(16, 14, 488, 38);
                 input.SetBounds(16, 58, 488, 24);
                 input.UseSystemPasswordChar = true;
@@ -411,7 +411,7 @@ namespace Bot.AssistWindow.NotifyIcon.MenuCreator
                             Log.Info("托盘服务端地址已更新: server=" + normalized);
                             MessageBox.Show(dialog,
                                 "服务端地址已保存：\n" + normalized
-                                    + "\n\n店铺授权由各店铺 ShopKey 独立完成，不再使用全局客户端令牌。",
+                                    + "\n\n店铺授权由各店铺专属授权密钥独立完成，不再使用全局客户端令牌。",
                                 "保存成功", MessageBoxButtons.OK, MessageBoxIcon.Information);
                             dialog.DialogResult = DialogResult.OK;
                             try { await WndNotifyIcon.Inst.RefreshBoundSellerMenuAsync(); }
