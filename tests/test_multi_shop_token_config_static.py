@@ -12,7 +12,7 @@ def test_shop_auth_secret_is_dpapi_protected_and_stored_per_internal_shop_identi
     assert "ProtectedData.Protect" in source
     assert "ProtectedData.Unprotect" in source
     assert "DataProtectionScope.CurrentUser" in source
-    assert '"qianniu" + "-ai-bot|control-plane-token|" + _shop.ShopKey' in source
+    assert '"qianniu" + "-ai-bot|control-plane-token|" + _shop.ShopId' in source
     assert 'Schema = "qnbot.shop-token"' in source
     assert 'JsonProperty("protected_token")' in source
     assert 'GetConfigPath(_shop, "control-plane-token.json")' in source
@@ -272,3 +272,17 @@ def test_shop_identity_and_access_key_are_visibly_distinguished():
     assert "qns_ 开头" in tray
     assert "public string ShopId" in context
     assert "public string ShopKey { get { return ShopId; } }" in context
+
+
+def test_dpapi_token_document_separates_shop_id_metadata_from_server_access_key():
+    source = read("src/Bot/ShopScope/ShopTokenStore.cs")
+    assert '[JsonProperty("shop_id")]' in source
+    assert '[JsonProperty("shop_key")]' in source
+    assert "public string ShopId" in source
+    assert "public string ShopKey" in source
+    assert "get { return ShopId; }" in source
+    assert "ShopId = _shop.ShopId" in source
+    assert 'JsonProperty("protected_token")' in source
+    assert "document.ShopId, _shop.ShopId" in source
+    assert "服务端授权密钥长度无效" in source
+    assert "ShopId 不匹配" in source

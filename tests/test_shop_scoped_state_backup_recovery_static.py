@@ -38,5 +38,5 @@ def test_token_backup_fallback_keeps_shop_and_current_user_dpapi_guards():
     source = read("src/Bot/ShopScope/ShopTokenStore.cs")
     assert "TryLoadFromPath(backupPath, out token, out backupError)" in source
     assert "DataProtectionScope.CurrentUser" in source
-    assert '"qianniu" + "-ai-bot|control-plane-token|" + _shop.ShopKey' in source
+    assert '"qianniu" + "-ai-bot|control-plane-token|" + _shop.ShopId' in source
     assert "document.Fingerprint, Fingerprint(token)" in source

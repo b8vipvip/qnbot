@@ -63,6 +63,16 @@
 - 重新签发时在原行更新密钥，保留同一 ShopId 与 RuntimePrincipalId，不新建第二个主体。
 - 知识库、消息、订单、规则、设备及历史数据均不删除。
 
+## Windows DPAPI 凭证文件
+
+`control-plane-token.json` 保存的是服务端 ShopAccessKey 的 DPAPI 密文，而不是 ShopId 本身：
+- `protected_token`：DPAPI CurrentUser 保护后的 ShopAccessKey 密文。
+- `fingerprint`：ShopAccessKey 的短 SHA-256 指纹，用于诊断，不可用于认证。
+- `shop_id`：规范身份元数据，决定本机凭证槽位和 DPAPI entropy。
+- `shop_key`：旧版 JSON 身份元数据兼容别名，与 `shop_id` 同值，不是授权密钥。
+- DPAPI entropy 仍使用原始 ShopId 字节值；把代码属性从旧别名改为 `ShopId` 不改变 entropy，因此不会使既有凭证无法解密。
+- 新版本双写 `shop_id` 与 `shop_key`；旧文件只有 `shop_key` 时仍可读取。
+
 ## 后续分阶段工作
 
 ### P0：运行时入口与兼容路径

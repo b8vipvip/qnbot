@@ -12,7 +12,7 @@ def test_token_store_falls_back_to_atomic_backup_without_changing_dpapi_identity
     assert 'TryLoadFromPath(backupPath, out token, out backupError)' in source
     assert 'ProtectedData.Unprotect' in source
     assert 'DataProtectionScope.CurrentUser' in source
-    assert '"qianniu" + "-ai-bot|control-plane-token|" + _shop.ShopKey' in source
+    assert '"qianniu" + "-ai-bot|control-plane-token|" + _shop.ShopId' in source
     assert 'Log.ErrorWithMaxCount(' in source
     assert '已安全回退到 .bak' in source
 
