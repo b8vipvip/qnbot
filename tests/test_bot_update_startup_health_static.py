@@ -51,3 +51,22 @@ def test_failed_candidate_startup_is_diagnosed_and_exact_pid_stopped_before_roll
     assert "Wait-Process -Id $candidatePid -Timeout 15" in rollback
     assert "Rollback refused to overwrite locked program files" in rollback
     assert rollback.index("Stop-Process -Id $candidatePid") < rollback.index("Clear-DirectoryContentsWithRetry $InstallDir")
+
+
+def test_startup_initialization_exceptions_publish_version_bound_failure_ack():
+    assert "ReportStartupFailure(string stage, Exception exception)" in REPORTER
+    assert 'status = "FAILED"' in REPORTER
+    assert "expected_version = expectedVersion" in REPORTER
+    assert "stage = (stage ?? string.Empty).Trim()" in REPORTER
+    assert "error = exception == null ? \"Unknown startup failure\" : exception.ToString()" in REPORTER
+    assert "UpdateStartupHealthService.ReportStartupFailure(startupStage, ex);" in TRAY
+    assert 'var startupStage = "bootstrap-init";' in TRAY
+    assert 'startupStage = "refresh-bound-seller-menu";' in TRAY
+
+
+def test_updater_stops_waiting_when_candidate_reports_explicit_startup_failure():
+    failure = UPDATER.index("[string]$health.status -eq 'FAILED'")
+    healthy = UPDATER.index("[string]$health.status -eq 'OK'", failure)
+    assert failure < healthy
+    assert "candidate explicitly reported its startup exception" in UPDATER
+    assert "Get-BotStartupFailureDiagnostic ([int]$newBot.Id)" in UPDATER

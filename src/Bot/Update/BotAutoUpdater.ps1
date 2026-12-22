@@ -653,6 +653,13 @@ function Test-BotHealthy([string]$ExpectedExe, [int]$ExpectedPid, [string]$Healt
         if (Test-Path -LiteralPath $HealthFile -PathType Leaf) {
             try {
                 $health = Get-Content -LiteralPath $HealthFile -Raw | ConvertFrom-Json
+                if ([int]$health.pid -eq $ExpectedPid -and
+                    [string]$health.status -eq 'FAILED') {
+                    # The candidate explicitly reported its startup exception. Stop waiting
+                    # for the full health timeout; the caller will include this JSON in the
+                    # rollback diagnostic and restore the previous verified program.
+                    return $false
+                }
                 if ([string]$health.status -eq 'OK' -and
                     [int]$health.pid -eq $ExpectedPid -and
                     [string]$health.release_version -eq $ExpectedReleaseVersion -and
