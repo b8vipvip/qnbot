@@ -32,7 +32,7 @@ def test_diagnostics_use_shop_auth_and_the_real_text_default_gateway():
     assert '"/api/runtime/v1/config"' in service
     assert '"/v1/chat/completions"' in service
     assert 'new AuthenticationHeaderValue("Bearer", token.Trim())' in service
-    assert '"X-Shop-Key", shop.ShopKey' in service
+    assert '"X-Shop-Key", shop.ShopId' in service
     assert '["model"] = "text-default"' in service
     assert 'root["qianniu_routing"]' in service
     assert 'root["choices"]' in service
@@ -43,9 +43,9 @@ def test_diagnostics_use_shop_auth_and_the_real_text_default_gateway():
 
 def test_ai_chain_diagnostic_sends_to_current_buyer_through_production_path():
     service = read("src/Bot/ShopScope/ShopApiDiagnosticsService.cs")
-    assert "ShopContextLocator.FindConnectedQnByShopKey(shop.ShopKey)" in service
-    assert "ShopIdentityResolver.Resolve(qn.Seller).ShopKey" in service
-    assert "resolvedShopKey, shop.ShopKey" in service
+    assert "ShopContextLocator.FindConnectedQnByShopKey(shop.ShopId)" in service
+    assert "ShopIdentityResolver.Resolve(qn.Seller).ShopId" in service
+    assert "resolvedShopId, shop.ShopId" in service
     assert "qn.GetCurrentConversationID()" in service
     assert '"【Bot链路测试，可手动撤回】"' in service
     assert "KnowledgeLearningService.AllowNextManualSend" in service
@@ -68,3 +68,18 @@ def test_rejected_shop_token_uses_per_shop_operator_action_backoff():
     assert "UnauthorizedBackoffUntil.TryRemove(shop.ShopKey, out ignored)" in service
     assert "Saving a new token or a successful authenticated request clears this backoff." in service
 
+
+
+def test_api_diagnostics_distinguish_shop_id_from_shop_access_key():
+    service = read("src/Bot/ShopScope/ShopApiDiagnosticsService.cs")
+    assert "ShopAccessKey/ShopId 鉴权" in service
+    assert '"ShopId：" + shop.ShopId' in service
+    assert "无法按ShopId定位客服实例" in service
+    assert "resolvedShopId, shop.ShopId" in service
+    assert 'TryAddWithoutValidation("X-Shop-Key", shop.ShopId)' in service
+    assert "无法验证客服ShopId" in service
+
+    connection = read("src/Bot/ShopScope/ShopControlPlaneConnectionStore.cs")
+    assert "ShopId-scoped" in connection
+    assert "server-issued ShopAccessKey" in connection
+    assert "Configure a ShopAccessKey for each shop." in connection
