@@ -54,6 +54,44 @@ namespace Bot.UpdateNs
             return Volatile.Read(ref _postUpdateStartupReady) != 0;
         }
 
+        internal static void ReportStartupFailure(string stage, Exception exception)
+        {
+            var path = Environment.GetEnvironmentVariable(HealthFileEnvironmentVariable);
+            if (string.IsNullOrWhiteSpace(path)) return;
+
+            var expectedVersion = (Environment.GetEnvironmentVariable(ExpectedVersionEnvironmentVariable) ?? string.Empty).Trim();
+            var currentVersion = (BotUpdateService.CurrentVersion ?? string.Empty).Trim();
+            try
+            {
+                var directory = Path.GetDirectoryName(path);
+                if (!string.IsNullOrWhiteSpace(directory)) Directory.CreateDirectory(directory);
+                var temporary = path + ".tmp";
+                var payload = new
+                {
+                    status = "FAILED",
+                    pid = Process.GetCurrentProcess().Id,
+                    release_version = currentVersion,
+                    expected_version = expectedVersion,
+                    executable_path = Process.GetCurrentProcess().MainModule.FileName,
+                    stage = (stage ?? string.Empty).Trim(),
+                    error = exception == null ? "Unknown startup failure" : exception.ToString(),
+                    created_at = DateTime.UtcNow.ToString("o")
+                };
+                File.WriteAllText(temporary, JsonConvert.SerializeObject(payload));
+                if (File.Exists(path)) File.Delete(path);
+                File.Move(temporary, path);
+                Log.Error("更新候选 Bot 启动失败回执已写入: stage=" + stage + ", path=" + path);
+            }
+            catch (Exception reportException)
+            {
+                Log.ErrorWithMaxCount("写入更新启动失败回执失败: " + reportException.Message, 5);
+            }
+            finally
+            {
+                ClearOneShotUpdateEnvironment();
+            }
+        }
+
         internal static void ReportReady()
         {
             TryReportLastUpdaterResult();
@@ -108,6 +146,7 @@ namespace Bot.UpdateNs
             catch (Exception ex)
             {
                 Log.Exception(ex);
+                ReportStartupFailure("health-report", ex);
             }
             finally
             {
