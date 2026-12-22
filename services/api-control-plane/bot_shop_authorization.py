@@ -307,13 +307,18 @@ def resolve_shop_identity(shop_identity_key: str) -> Dict[str, Any]:
         raise HTTPException(status_code=401, detail="缺少当前店铺身份")
     with _cp.db() as conn:
         row = conn.execute("""
-            SELECT runtime_client_id,shop_name,seller,enabled,auth_version
-            FROM bot_shop_authorizations WHERE shop_identity_key=?
+            SELECT a.runtime_client_id,a.shop_name,a.seller,a.enabled,a.auth_version,
+                   c.id AS principal_exists
+            FROM bot_shop_authorizations a
+            LEFT JOIN client_tokens c ON c.id=a.runtime_client_id
+            WHERE a.shop_identity_key=?
         """, (identity,)).fetchone()
     if row is None:
         raise HTTPException(status_code=403, detail="当前店铺尚未完成 ShopKey 授权")
     if not bool(row["enabled"]):
         raise HTTPException(status_code=403, detail="当前店铺授权已停用或撤销")
+    if row["principal_exists"] is None:
+        raise HTTPException(status_code=503, detail="店铺数据主体缺失，已阻止访问")
     _touch_last_used("identity:" + identity, "shop_identity_key", identity)
     return {
         "id": int(row["runtime_client_id"]),
@@ -354,6 +359,7 @@ def sync_legacy_binding(client_id: int, shop_identity_key: str) -> Dict[str, Any
     return {
         "id": int(row["runtime_client_id"] or client_id),
         "name": str(row["name"] or row["seller"] or "legacy shop"),
+        "shop_id": identity,
         "shop_key": identity,
         "seller": str(row["seller"] or ""),
         "auth_mode": "legacy_client_token",
