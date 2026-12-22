@@ -3,11 +3,11 @@
 ## 目标
 
 废弃“一个客户端令牌绑定多个店铺”的授权模型。新模型以服务端签发的高强度 ShopAccessKey（服务端授权密钥）作为唯一店铺授权凭证：
-- 一个服务端 ShopKey 只对应一个店铺。
-- 一个店铺可以在多台 Windows 设备使用同一个 ShopKey。
+- 一个服务端 ShopAccessKey 只对应一个店铺。
+- 一个店铺可以在多台 Windows 设备使用同一个 ShopAccessKey。
 - 一台 Windows 设备可以配置多个店铺，每个店铺分别保存自己的 ShopKey。
 - 客户端不再需要全局客户端令牌。
-- 服务端可独立停用、恢复或重新签发每个店铺的 ShopKey。
+- 服务端可独立停用、恢复或重新签发每个店铺的 ShopAccessKey。
 
 ## 身份分层
 
@@ -25,12 +25,12 @@
 ## 请求认证
 
 新客户端请求同时携带：
-- Authorization: Bearer <服务端签发的 ShopKey>
+- Authorization: Bearer <服务端签发的 ShopAccessKey>
 - X-Shop-Key: <旧内部店铺身份 ID>
 
 服务端先验证 Bearer ShopAccessKey，再确认它映射的 shop_identity_key 与 X-Shop-Key 完全一致，随后将对应 runtime_client_id 作为数据主体。内部身份 ID 单独出现时不能获得访问权限。
 
-旧客户端可在迁移窗口内通过旧客户端令牌和迁移前既有绑定只读兼容；启用 V2 授权注册表后，旧令牌不能创建/认领新绑定、解除绑定、覆盖、重新启用或替代已停用的 ShopKey。
+旧客户端可在迁移窗口内通过旧客户端令牌和迁移前既有绑定只读兼容；启用 V2 授权注册表后，旧令牌不能创建/认领新绑定、解除绑定、覆盖、重新启用或替代已停用的 ShopAccessKey。
 
 ## 服务端数据表
 
@@ -46,7 +46,7 @@
 2. 管理员先在服务端“店铺授权”页面登记店铺名称和可信内部店铺身份，并签发 ShopAccessKey；公开运行时接口不接受客户端自助认领身份。
 3. 管理员复制一次性显示的 ShopAccessKey，安全交付给对应店铺设备。
 4. 客户端用 ShopAccessKey + ShopId调用验证接口；成功后使用 DPAPI CurrentUser 按店铺独立保存。
-5. 同一店铺其他设备由管理员安全交付同一个 ShopKey 后，重复执行绑定步骤。
+5. 同一店铺其他设备由管理员安全交付同一个 ShopAccessKey 后，重复执行绑定步骤。
 
 ## 撤销和恢复
 
@@ -61,7 +61,7 @@
 - 可唯一确定 runtime_client_id 的旧绑定自动进入候选列表。
 - 一个内部身份对应多个运行主体，或多个内部身份共享一个运行主体时，记录冲突并隔离，不自动猜测归属。
 - 旧客户端令牌只作为迁移前已存在绑定的只读兼容路径；V2 注册表启用后，旧令牌不能通过 claim/unbind 接口创建、认领或解除店铺绑定。
-- 公开 runtime shop-auth/register 接口始终 fail-closed（403）；首次身份登记和 ShopKey 签发仅允许管理员可信后台操作。
+- 公开 runtime shop-auth/register 接口始终 fail-closed（403）；首次身份登记和 ShopAccessKey 签发仅允许管理员可信后台操作。
 - 管理员为每个候选店铺签发新的 ShopAccessKey 后，Windows 和 Web 端逐店迁移。
 - 所有业务入口（普通 API、流式请求、Web Console、企业微信、AI 代理、知识库、充值辅助）必须走统一认证解析。
 
