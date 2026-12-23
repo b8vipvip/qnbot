@@ -63,7 +63,7 @@ def test_focused_webview_not_background_buyer_switch_owns_shared_desk():
     assert "EnsureVisibleForMultiShopAttachedMode" in scanner
     assert "DeskSellerBindingRegistry.GetSeller(desk)" in settings
     assert "尚未能唯一确认对应的店铺身份" in settings
-    assert "稳定的 TargetId/ShopId" in settings
+    assert "稳定 TargetId/ShopKey 身份映射" in settings
     assert "不能仅凭昵称猜测" in settings
 
 
