@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-import bot_shop_authorization as shop_authorization
-
 import hashlib
 import json
 import secrets
@@ -420,7 +418,7 @@ def runtime_register_shop(request: Request) -> Dict[str, Any]:
 def runtime_verify_shop_key(request: Request) -> Dict[str, Any]:
     # The shared resolver supports the new server-issued ShopKey and the temporary
     # legacy client-token bridge. A predictable internal shop ID is never a credential.
-    identity = shop_authorization.request_shop_id(request)
+    identity = (request.headers.get("x-shop-key") or "").strip()
     shop = core._runtime_client(request)
     if not identity or identity != shop["shop_key"]:
         raise HTTPException(status_code=403, detail="ShopKey 与当前店铺身份不匹配")
