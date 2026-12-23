@@ -317,14 +317,12 @@ class ImageKnowledgeSaveInput(ShopIdRequestBody):
     enabled: bool = True
 
 
-class ImageKnowledgeLegacyMigrationInput(BaseModel):
-    shop_key: str = Field(min_length=1, max_length=64)
+class ImageKnowledgeLegacyMigrationInput(ShopIdRequestBody):
     seller: str = Field(min_length=1, max_length=160)
     confirmed: bool = False
 
 
-class ImageKnowledgeSyncInput(BaseModel):
-    shop_key: str = Field(min_length=1, max_length=64)
+class ImageKnowledgeSyncInput(ShopIdRequestBody):
     seller: str = Field(min_length=1, max_length=160)
     since_revision: Any = 0
     upserts: List[Dict[str, Any]] = Field(default_factory=list, max_length=5)
@@ -600,15 +598,17 @@ def web_image_knowledge_list(
 @router.get("/api/bot-web/image-knowledge/{image_id}/image")
 def web_image_knowledge_image(
     image_id: str,
-    shop_key: str = Query(..., min_length=1, max_length=64),
+    shop_id: str = Query("", max_length=64),
+    shop_key: str = Query("", max_length=64),
     seller: str = Query(..., min_length=1, max_length=160),
     client: Dict[str, Any] = Depends(core._web_client),
 ):
     client_id = int(client["id"])
+    shop_id = _resolve_shop_id_alias(shop_id, shop_key)
     image_id = _safe_image_id(image_id)
     with core._cp.db() as conn:
         conn.execute("BEGIN")
-        canonical = _require_image_shop_scope(client_id, shop_key, seller, conn)
+        canonical = _require_image_shop_scope(client_id, shop_id, seller, conn)
         row = conn.execute(
             "SELECT mime_type,image_bytes FROM bot_web_image_knowledge WHERE client_id=? AND shop_key=? AND seller=? AND id=?",
             (client_id, shop_id, canonical, image_id),
@@ -682,9 +682,9 @@ def web_image_knowledge_save(data: ImageKnowledgeSaveInput, client: Dict[str, An
             "DELETE FROM bot_web_image_knowledge_tombstones WHERE client_id=? AND shop_key=? AND id=?",
             (client_id, data.shop_id, image_id),
         )
-    return {"ok": True, "id": image_id, "shop_id": data.shop_id, "shop_id": data.shop_id,
-                "shop_id": data.shop_id, "shop_key": data.shop_id, "seller": canonical,
-            "image_name": name, "image_sha256": digest, "revision": revision, "updated_at": now}
+    return {"ok": True, "id": image_id, "shop_id": data.shop_id, "shop_key": data.shop_id,
+            "seller": canonical, "image_name": name, "image_sha256": digest,
+            "revision": revision, "updated_at": now}
 
 
 @router.post("/api/bot-web/image-knowledge")
@@ -712,7 +712,7 @@ def web_image_knowledge_delete(
     now = _now()
     with _IMAGE_KNOWLEDGE_LOCK, core._cp.db() as conn:
         conn.execute("BEGIN IMMEDIATE")
-        canonical = _require_image_shop_scope(client_id, shop_key, seller, conn)
+        canonical = _require_image_shop_scope(client_id, shop_id, seller, conn)
         row = conn.execute(
             "SELECT revision FROM bot_web_image_knowledge WHERE client_id=? AND shop_key=? AND seller=? AND id=?",
             (client_id, shop_id, canonical, image_id),
@@ -729,7 +729,7 @@ def web_image_knowledge_delete(
         )
         if current_revision != expected_revision:
             raise HTTPException(status_code=409, detail={"code":"image_knowledge_revision_conflict","message":"图片知识已在另一端更新，请刷新后重试","current_revision":current_revision})
-        revision = _next_image_revision(conn, client_id, shop_key)
+        revision = _next_image_revision(conn, client_id, shop_id)
         conn.execute(
             "DELETE FROM bot_web_image_knowledge WHERE client_id=? AND shop_key=? AND seller=? AND id=?",
             (client_id, shop_id, canonical, image_id),
@@ -787,6 +787,7 @@ def web_image_knowledge_migrate_legacy(
                 migrated.append(row["id"])
     return {
         "ok": True,
+        "shop_id": data.shop_id,
         "shop_key": data.shop_id,
         "migrated_count": len(migrated),
         "migrated_ids": migrated,
@@ -1033,6 +1034,7 @@ def runtime_image_knowledge_sync(
             # a full reconciliation instead of pinning it forever at a future cursor.
             return {
                 "ok": True,
+                "shop_id": data.shop_id,
                 "shop_key": data.shop_id,
                 "seller": canonical,
                 "revision": 0,
@@ -1109,6 +1111,7 @@ def runtime_image_knowledge_sync(
 
     return {
         "ok": True,
+        "shop_id": data.shop_id,
         "shop_key": data.shop_id,
         "seller": canonical,
         "revision": page_revision,
