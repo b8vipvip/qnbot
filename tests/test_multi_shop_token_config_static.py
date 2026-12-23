@@ -133,7 +133,7 @@ def test_windows_shop_settings_uses_trusted_admin_enrollment_without_public_clai
     assert "原有配置、知识库、规则、订单和历史数据全部保留" in ui
     assert "/api/runtime/v1/shop-auth/verify" in binding
     assert 'new AuthenticationHeaderValue("Bearer", token)' in binding
-    assert '"X-Shop-Key", shopId' in binding
+    assert '"X-Shop-Id", shopId' in binding
 
 
 def test_shop_without_stable_seller_id_requires_explicit_nickname_binding_confirmation():
@@ -208,10 +208,10 @@ def test_recharge_and_manual_recharge_use_current_shop_credentials():
     recharge = read("src/Bot/ChromeNs/RechargeStatusAutoQueryService.cs")
     manual = read("src/Bot/ChromeNs/ManualRechargeAssistantService.cs")
     assert "ReadConnection(shop, out serverUrl, out token)" in recharge
-    assert 'request.Headers.TryAddWithoutValidation("X-Shop-Key", shop.ShopKey)' in recharge
+    assert 'request.Headers.TryAddWithoutValidation("X-Shop-Id", shop.ShopId)' in recharge
     assert "new ShopProfileStore(new ShopScopedPathProvider()).GetAll()" in recharge
     assert "ShopSettingsScope.Current" in manual
-    assert 'request.Headers.TryAddWithoutValidation("X-Shop-Key", activeShop.ShopKey)' in manual
+    assert 'request.Headers.TryAddWithoutValidation("X-Shop-Id", activeShop.ShopKey)' in manual
     assert "ControlPlaneClientToken" not in recharge
     assert "ControlPlaneClientToken" not in manual
 
@@ -283,7 +283,7 @@ def test_shop_token_authority_uses_canonical_shop_id_for_state_and_keeps_wire_he
     assert "UnauthorizedBackoffUntil[shop.ShopId]" in source
     assert "PromptedAt.TryGetValue(shop.ShopId" in source
     assert "string.Equals(ambient.ShopId, expectedShop.ShopId" in source
-    assert 'request.Headers.TryAddWithoutValidation("X-Shop-Key", shopId)' in source
+    assert 'request.Headers.TryAddWithoutValidation("X-Shop-Id", shopId)' in source
     assert "the non-secret ShopId" in source
     assert "Bearer remains the sole authorization secret" in source
     assert 'detail.Value<string>("bound_shop_id")' in source
