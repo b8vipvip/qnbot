@@ -148,7 +148,7 @@ def test_shop_settings_document_dual_writes_canonical_shop_id_and_legacy_alias()
     assert 'JsonProperty("shop_id")' in source
     assert 'JsonProperty("shop_key")' in source
     assert "ShopId = _shop.ShopId" in source
-    assert "ShopKey = _shop.ShopId" in source
+    assert "LegacyShopKey = _shop.ShopId" in source
     assert '"qianniu" + "-ai-bot|shop-settings|" + _shop.ShopId' in source
     assert "document.ShopId, _shop.ShopId" in source
 
