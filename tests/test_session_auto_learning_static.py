@@ -341,8 +341,8 @@ def test_pending_session_resume_does_not_leave_ambiguous_or_duplicate_rows_pendi
 def test_bot_answer_mirror_refresh_stays_on_owning_qn_shop():
     robot = read("src/Bot/AssistWindow/Widget/Robot/CtlRobot.xaml.cs")
     assert "var activeQn = _preQN ?? QN.CurQN;" in robot
-    assert "if (string.Equals(activeShopKey, shopKey, StringComparison.Ordinal))" in robot
-    assert "catch { activeShopKey = string.Empty; }" in robot
+    assert "if (string.Equals(activeShopId, shopId, StringComparison.Ordinal))" in robot
+    assert "catch { activeShopId = string.Empty; }" in robot
 
 
 def test_nickname_fallback_identity_cannot_merge_multiple_unstable_qn_instances():
@@ -477,7 +477,7 @@ def test_settings_and_diagnostic_actions_never_resolve_shop_by_display_name():
     assert "FindConnectedQnByShopId(shop.ShopId)" in constructor
     assert "liveSellerNick" in constructor
     assert "savedSellerNick" in constructor
-    assert "string.Equals(savedSellerNick, shop.ShopKey, StringComparison.Ordinal)" in constructor
+    assert "string.Equals(savedSellerNick, shop.ShopId, StringComparison.Ordinal)" in constructor
     assert "shop.DisplayName, seller" not in show
     assert "string.Equals(activeSeller, seller, StringComparison.Ordinal)" in show
     assert "FindConnectedQnByShopId(shop.ShopId)" in send
@@ -506,11 +506,11 @@ def test_bot_mirror_and_history_restore_follow_active_shopkey_not_stale_qn():
         robot.index("public void ReShowAfterQNChange"):
         robot.index("private void RefreshConversations")
     ]
-    assert "ActiveShopSessionRegistry.GetActiveShopKey()" in resolver
+    assert "ActiveShopSessionRegistry.GetActiveShopId()" in resolver
     assert "ShopIdentityResolver.Resolve(qn.Seller).ShopKey" in resolver
     assert "ActiveShopSessionRegistry.GetActiveSessionId()" in resolver
     assert "ShopContextLocator.FindConnectedQnByShopKey(" in resolver
-    assert "activeShopKey, activeSessionId" in resolver
+    assert "activeShopId, activeSessionId" in resolver
     assert "ActiveShopSessionRegistry.IsCurrentSessionForReadOnlyUi(qn)" in resolver
     assert "ActiveShopSessionRegistry.IsCurrentSessionForReadOnlyUi(current)" in resolver
     assert "var current = QN.CurQN;" not in resolver
@@ -573,7 +573,7 @@ def test_manual_reply_ai_optimization_records_are_shop_scoped_end_to_end():
     assert "MatchesRecentBotAnswer(shop.ShopKey, seller, buyer, variants, message, receivedAt)" in bridge
     assert "StartForManualReply(\n                            seller, buyer, variants[0], manualAt, shop.ShopKey)" in bridge
     assert "GetRecords(shopKey, seller, 500)" in history_ui
-    assert "string.Equals(x.ShopKey, shopKey, StringComparison.Ordinal)" in history_ui
+    assert "string.Equals(x.ShopKey, shopId, StringComparison.Ordinal)" in history_ui
 
 def test_learning_cleanup_preserves_pending_reports_and_startup_can_retry_schema():
     service = read("src/Bot/ChromeNs/ConversationSessionLearningService.cs")
@@ -677,26 +677,26 @@ def test_native_send_requires_exact_shop_identity_and_background_events_cannot_s
     activate = coordinator[start:coordinator.index("private static bool OwnsAuthoritativeSession", start)]
     authority = coordinator[
         coordinator.index("private static bool OwnsAuthoritativeSession", start):
-        coordinator.index("private static string ShopKey(QN qn)", start)
+        coordinator.index("private static string ShopId(QN qn)", start)
     ]
-    assert "_activeShopKey.Length > 0" in active
-    assert "shopKey.Length > 0" in active
-    assert "string.Equals(_activeShopKey, shopKey, StringComparison.Ordinal)" in active
+    assert "_activeShopId.Length > 0" in active
+    assert "shopId.Length > 0" in active
+    assert "string.Equals(_activeShopId, shopId, StringComparison.Ordinal)" in active
     assert "Activate(qn," in chat_event
     assert "false, evidence" in chat_event
-    activation_guard = activate[activate.index("lock (Sync)"):activate.index("_activeShopKey = shopKey;")]
-    assert "!focusProof && _activeShopKey.Length > 0" in activation_guard
-    assert "!string.Equals(_activeShopKey, shopKey, StringComparison.Ordinal)" in activation_guard
+    activation_guard = activate[activate.index("lock (Sync)"):activate.index("_activeShopId = shopId;")]
+    assert "!focusProof && _activeShopId.Length > 0" in activation_guard
+    assert "!string.Equals(_activeShopId, shopId, StringComparison.Ordinal)" in activation_guard
     assert "!string.Equals(_activeSessionId, sessionId, StringComparison.Ordinal)" in activation_guard
     assert "DateTime.UtcNow - _lastFocusProofUtc" not in chat_event
-    assert "_activeShopKey.Length == 0 || shopKey.Length == 0" in native
-    assert 'reason = "ShopKey缺失或不一致"' in native
+    assert "_activeShopId.Length == 0 || shopId.Length == 0" in native
+    assert 'reason = "ShopId缺失或不一致"' in native
     assert "sessionId.Length > 0" not in native
-    assert "if (shopKey.Length == 0) return false;" in activate
+    assert "if (shopId.Length == 0) return false;" in activate
     for path in (active, native, activate):
-        assert "OwnsAuthoritativeSession(qn, shopKey, sessionId)" in path
+        assert "OwnsAuthoritativeSession(qn, shopId, sessionId)" in path
     assert "!cdp.IsInvalidated && !cdp.IsShopIdentityRetired" in authority
-    assert "server.IsAuthoritativeShopSession(shopKey, sessionId)" in authority
+    assert "server.IsAuthoritativeShopSession(shopId, sessionId)" in authority
 
 def test_legacy_shop_backfill_is_once_per_verified_shop_not_on_every_history_read():
     history = read("src/Bot/ChromeNs/BotConversationHistoryStore.cs")
@@ -747,11 +747,11 @@ def test_conversation_shop_resolution_prefers_exact_scope_and_active_shop_over_s
     ]
     assert "ShopSettingsScope.Current" in resolver
     assert "scopedShop.SellerNick" in resolver
-    assert "ActiveShopSessionRegistry.GetActiveShopKey()" in resolver
+    assert "ActiveShopSessionRegistry.GetActiveShopId()" in resolver
     assert "ActiveShopSessionRegistry.IsActive(activeQn)" in resolver
     assert "FindConnectedQnByShopId(activeShopId)" in resolver
     assert "ShopContextLocator.ResolveRuntimeBySeller(activeQn)" in resolver
-    assert resolver.index("if (activeShopKey.Length > 0)") < resolver.index(
+    assert resolver.index("if (activeShopId.Length > 0)") < resolver.index(
         "ResolveRuntimeBySellerNick(seller)"
     )
 
@@ -790,8 +790,8 @@ def test_read_only_message_mirror_does_not_require_focus_proof_but_native_action
         "private QN ResolveMessageMirrorQn()", 1
     )[1].split("private List<ConversationContextTurn> LoadMessageMirrorTurns", 1)[0]
 
-    assert "OwnsAuthoritativeSession(qn, shopKey, sessionId)" in read_only
-    assert "_activeShopKey" in read_only
+    assert "OwnsAuthoritativeSession(qn, shopId, sessionId)" in read_only
+    assert "_activeShopId" in read_only
     assert "_activeSessionId" in read_only
     assert "HasFreshFocusProofLocked" not in read_only
     assert "HasFreshFocusProofLocked()" in active
@@ -1167,12 +1167,12 @@ def test_active_shop_acceptance_snapshot_is_atomic_hmac_aliased_and_focus_proven
     ]
     assert "ActiveShopSessionRegistry.GetReadOnlyAcceptanceState(" in snapshot
     assert snapshot.index("ActiveShopSessionRegistry.GetReadOnlyAcceptanceState(") < snapshot.index("lock (_sellerSessionSync)")
-    assert 'ActiveShopRef = RuntimeAcceptanceDiagnosticRef("shop", activeShopKey)' in snapshot
+    assert 'ActiveShopRef = RuntimeAcceptanceDiagnosticRef("shop", activeShopId)' in snapshot
     assert 'ActiveSessionRef = RuntimeAcceptanceDiagnosticRef("session", activeSessionId)' in snapshot
     assert "ActiveFocusProofFresh = activeFocusProofFresh" in snapshot
     assert "ActiveFocusProofAgeSeconds = activeFocusProofAgeSeconds" in snapshot
     assert "ActiveShopKey =" not in snapshot.split("snapshot = new", 1)[1]
-    assert "ShopKey = activeShopKey" not in snapshot.split("snapshot = new", 1)[1]
+    assert "ShopKey = activeShopId" not in snapshot.split("snapshot = new", 1)[1]
 
     activation = coordinator.split("private static bool Activate(", 1)[1].split(
         "private static bool OwnsAuthoritativeSession", 1
