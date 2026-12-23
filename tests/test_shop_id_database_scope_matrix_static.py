@@ -75,8 +75,22 @@ def test_database_scope_matrix_documents_implicit_and_explicit_tenant_keys():
         "bot_web_image_knowledge",
         "bot_web_image_upload_sessions",
         "bot_conditional_business_advice",
-        "bot_conversation_reads",
+        "bot_conversation_reads",\n        "bot_messages",\n        "wecom_handoff_tickets",\n        "bot_client_data_backups",
     ):
         assert table in doc
     assert "不能全局替换或统一改名" in doc
-    assert "不能直接重命名历史 SQLite 列" in doc
+    assert "不直接重命名历史 SQLite 列" in doc
+
+
+def test_principal_scoped_message_handoff_and_backup_tables_are_explicitly_mapped():
+    console = read("services/api-control-plane/bot_web_console.py")
+    wecom = read("services/api-control-plane/wecom_bridge.py")
+    backup = read("services/api-control-plane/client_data_backup.py")
+    assert "UNIQUE(client_id, message_key)" in console
+    assert "FOREIGN KEY(client_id) REFERENCES client_tokens(id)" in console
+    assert "CREATE TABLE IF NOT EXISTS wecom_handoff_tickets" in wecom
+    assert "client_id INTEGER NOT NULL" in wecom
+    assert "claim_client_id INTEGER" in wecom
+    assert "CREATE TABLE IF NOT EXISTS bot_client_data_backups" in backup
+    assert "client_id INTEGER PRIMARY KEY" in backup
+    assert "RuntimePrincipalId" in read("docs/SHOP_ID_DATABASE_SCOPE_MATRIX.md")
