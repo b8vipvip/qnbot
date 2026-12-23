@@ -377,7 +377,7 @@ namespace Bot.ChromeNs
         // drops the cache's reference; an in-flight decision can safely finish with
         // the snapshot it already holds. Exact key/value removal protects a newer
         // revision from a concurrent idle-cache sweep.
-        private static void TrimCatalogCache(string protectedShopKey)
+        private static void TrimCatalogCache(string protectedShopId)
         {
             try
             {
@@ -390,7 +390,7 @@ namespace Bot.ChromeNs
                         .OrderBy(x => Interlocked.Read(ref x.Value.LastAccessUtcTicks))
                         .ThenBy(x => x.Key, StringComparer.Ordinal))
                     {
-                        if (string.Equals(pair.Key, protectedShopKey, StringComparison.Ordinal))
+                        if (string.Equals(pair.Key, protectedShopId, StringComparison.Ordinal))
                             continue;
                         var lastAccess = Interlocked.Read(ref pair.Value.LastAccessUtcTicks);
                         if (count <= MaxCatalogCacheShops
@@ -423,7 +423,7 @@ namespace Bot.ChromeNs
                 .Where(x => x != null && !string.IsNullOrWhiteSpace(x.MessageKey))
                 .Select(x => x.MessageKey).Distinct(StringComparer.Ordinal));
             return Evaluate(
-                burst.SellerNick, burst.BuyerNick, burst.ShopKey, burst.CombinedQuestion,
+                burst.SellerNick, burst.BuyerNick, burst.ShopId, burst.CombinedQuestion,
                 messageKey, false, string.Empty);
         }
 
@@ -432,7 +432,7 @@ namespace Bot.ChromeNs
         {
             if (burst == null) return null;
             return Evaluate(
-                burst.SellerNick, burst.BuyerNick, burst.ShopKey, burst.CombinedQuestion,
+                burst.SellerNick, burst.BuyerNick, burst.ShopId, burst.CombinedQuestion,
                 messageKey, !withdrawn, withdrawn ? string.Empty : visualSummary);
         }
 
@@ -450,7 +450,7 @@ namespace Bot.ChromeNs
                     snapshot.EventTime = snapshot.EventTime.ToLocalTime();
                 var shop = ResolveShop(snapshot.Seller, snapshot.ShopKey);
                 if (shop == null || !string.Equals(shop.ShopId, snapshot.ShopKey, StringComparison.Ordinal))
-                    throw new InvalidOperationException("订单事件ShopKey无法再次验证");
+                    throw new InvalidOperationException("订单事件ShopId无法再次验证");
                 using (ShopSettingsScope.Enter(shop))
                     OrderGuidanceDeliveryGuard.ObserveOrder(snapshot);
                 var eventKey = "order-event|" + Digest(snapshot.ShopKey + "|" + snapshot.Seller + "|"
