@@ -393,7 +393,7 @@ namespace Bot.AssistWindow.Widget
             // this HWND. During a WebView focus hand-off its seller/title may be empty,
             // but the stable ShopId->HWND mapping remains sufficient for local settings
             // reads and writes. It is NOT used as proof for RPA/automatic message sends.
-            var boundShopId = (DeskSellerBindingRegistry.GetShopId(desk) ?? string.Empty).Trim();
+            var boundShopId = (DeskSellerBindingRegistry.GetShopKey(desk) ?? string.Empty).Trim();
             if (boundShopId.Length == 0) return null;
 
             ShopContext boundShop;
