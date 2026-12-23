@@ -360,7 +360,7 @@ def test_conditional_advice_server_uses_shopkey_wide_atomic_encrypted_ledger():
     assert "_cp.encrypt_secret(value)" in api
     assert "_cp.decrypt_secret(value)" in api
     assert "bot_shop_authorization.request_shop_id(request)" in api
-    assert 'shop_id != str(client.get("shop_id") or "")' in api
+    assert 'shop_id != str(client.get("shop_id") or client.get("shop_key") or "")' in api
     assert 'shop_key != str(client.get("shop_key") or "")' not in api
     assert "/api/runtime/v1/bot-web/conditional-business-advice/claim" in api
     assert "/api/runtime/v1/bot-web/conditional-business-advice/renew" in api
