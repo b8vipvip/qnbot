@@ -432,14 +432,14 @@ namespace Bot.ChromeNs
         }
 
         internal static void GetReadOnlyAcceptanceState(
-            out string shopKey,
+            out string shopId,
             out string sessionId,
             out bool focusProofFresh,
             out int? focusProofAgeSeconds)
         {
             lock (Sync)
             {
-                shopKey = _activeShopKey;
+                shopId = _activeShopKey;
                 sessionId = _activeSessionId;
                 focusProofFresh = HasFreshFocusProofLocked();
                 if (_lastFocusProofUtc == DateTime.MinValue)
@@ -461,14 +461,14 @@ namespace Bot.ChromeNs
         {
             if (qn == null || qn.Seller == null) return false;
             var seller = (qn.Seller.Nick ?? string.Empty).Trim();
-            var shopKey = ShopKey(qn);
+            var shopId = ShopId(qn);
             var sessionId = qn.CDP == null ? string.Empty : (qn.CDP.SessionId ?? string.Empty).Trim();
-            if (!OwnsAuthoritativeSession(qn, shopKey, sessionId)) return false;
+            if (!OwnsAuthoritativeSession(qn, shopId, sessionId)) return false;
             lock (Sync)
             {
                 return seller.Length > 0
                     && _activeShopKey.Length > 0
-                    && shopKey.Length > 0
+                    && shopId.Length > 0
                     && string.Equals(_activeSeller, seller, StringComparison.Ordinal)
                     && string.Equals(_activeShopKey, shopId, StringComparison.Ordinal)
                     && _activeSessionId.Length > 0
@@ -485,14 +485,14 @@ namespace Bot.ChromeNs
         {
             if (qn == null || qn.Seller == null) return false;
             var seller = (qn.Seller.Nick ?? string.Empty).Trim();
-            var shopKey = ShopKey(qn);
+            var shopId = ShopId(qn);
             var sessionId = qn.CDP == null ? string.Empty : (qn.CDP.SessionId ?? string.Empty).Trim();
-            if (!OwnsAuthoritativeSession(qn, shopKey, sessionId)) return false;
+            if (!OwnsAuthoritativeSession(qn, shopId, sessionId)) return false;
             lock (Sync)
             {
                 return seller.Length > 0
                     && _activeShopKey.Length > 0
-                    && shopKey.Length > 0
+                    && shopId.Length > 0
                     && string.Equals(_activeSeller, seller, StringComparison.Ordinal)
                     && string.Equals(_activeShopKey, shopId, StringComparison.Ordinal)
                     && _activeSessionId.Length > 0
@@ -568,10 +568,10 @@ namespace Bot.ChromeNs
             reason = string.Empty;
             if (qn == null || qn.Seller == null) { reason = "QN卖家身份为空"; return false; }
             var seller = (qn.Seller.Nick ?? string.Empty).Trim();
-            var shopKey = ShopKey(qn);
+            var shopId = ShopId(qn);
             var sessionId = qn.CDP == null ? string.Empty : (qn.CDP.SessionId ?? string.Empty).Trim();
             var targetId = qn.Seller.TargetId == null ? string.Empty : qn.Seller.TargetId.Trim();
-            if (!OwnsAuthoritativeSession(qn, shopKey, sessionId))
+            if (!OwnsAuthoritativeSession(qn, shopId, sessionId))
             { reason = "CDP会话已失效或不再拥有该店铺"; return false; }
 
             // document.hasFocus() can become false when the operator moves focus to the
@@ -580,9 +580,9 @@ namespace Bot.ChromeNs
             // Sync (the Desk registry also reads the active-session registry) to avoid
             // lock inversion. This is an independent, live native-window proof, not a TTL
             // extension: it must be the foreground Desk mapped to this exact seller/ShopKey.
-            var desk = DeskSellerBindingRegistry.FindSellerDesk(seller, shopKey);
+            var desk = DeskSellerBindingRegistry.FindSellerDesk(seller, shopId);
             var foregroundDeskProvesSeller = desk != null
-                && DeskSellerBindingRegistry.IsSellerForDesk(desk, seller, shopKey);
+                && DeskSellerBindingRegistry.IsSellerForDesk(desk, seller, shopId);
 
             // Resolve buyer aliases outside the global active-session lock. Alias resolution
             // may consult the shop profile store; never hold Sync across that work.
@@ -602,7 +602,7 @@ namespace Bot.ChromeNs
                 if (_activeSeller.Length == 0) { reason = "尚未确认当前活动店铺"; return false; }
                 if (!string.Equals(_activeSeller, seller, StringComparison.Ordinal))
                 { reason = "活动seller不一致: active=" + _activeSeller + ", target=" + seller; return false; }
-                if (_activeShopKey.Length == 0 || shopKey.Length == 0
+                if (_activeShopKey.Length == 0 || shopId.Length == 0
                     || !string.Equals(_activeShopKey, shopId, StringComparison.Ordinal))
                 { reason = "ShopKey缺失或不一致"; return false; }
                 if (_activeTargetId.Length > 0
@@ -652,7 +652,7 @@ namespace Bot.ChromeNs
                 {
                     QN.CurQN = qn;
                     Log.Info("已按ShopKey/CDP会话纠正全局当前店铺，阻止后台WebView抢占: seller="
-                        + seller + ", shopKey=" + shopId + ", reason=" + (reason ?? string.Empty));
+                        + seller + ", shopId=" + shopId + ", reason=" + (reason ?? string.Empty));
                 }
             }
             // Reasserting the global QN pointer is not new foreground evidence. Only the
@@ -663,14 +663,14 @@ namespace Bot.ChromeNs
         {
             var seller = qn == null || qn.Seller == null ? string.Empty : (qn.Seller.Nick ?? string.Empty).Trim();
             if (seller.Length == 0) return false;
-            var shopKey = ShopKey(qn);
-            if (shopKey.Length == 0) return false;
+            var shopId = ShopId(qn);
+            if (shopId.Length == 0) return false;
             targetId = (targetId ?? string.Empty).Trim();
             sessionId = (sessionId ?? string.Empty).Trim();
-            if (!OwnsAuthoritativeSession(qn, shopKey, sessionId)) return false;
+            if (!OwnsAuthoritativeSession(qn, shopId, sessionId)) return false;
 
             string previousSeller;
-            string previousShopKey;
+            string previousShopId;
             bool changed;
             lock (Sync)
             {
@@ -683,13 +683,13 @@ namespace Bot.ChromeNs
                     return false;
 
                 previousSeller = _activeSeller;
-                previousShopKey = _activeShopKey;
+                previousShopId = _activeShopKey;
                 changed = !string.Equals(_activeSeller, seller, StringComparison.Ordinal)
                     || !string.Equals(_activeShopKey, shopId, StringComparison.Ordinal)
                     || (_activeSessionId.Length > 0 && sessionId.Length > 0
                         && !string.Equals(_activeSessionId, sessionId, StringComparison.Ordinal));
                 _activeSeller = seller;
-                _activeShopKey = shopKey;
+                _activeShopKey = shopId;
                 _activeTargetId = targetId.Length > 0 ? targetId : (qn.Seller.TargetId ?? string.Empty).Trim();
                 _activeSessionId = sessionId;
                 if (focusProof) _lastFocusProofUtc = DateTime.UtcNow;
@@ -700,7 +700,7 @@ namespace Bot.ChromeNs
                 DeskSellerBindingRegistry.BindForegroundSeller(qn, "active-shop:" + (evidence ?? string.Empty));
             if (changed)
             {
-                Log.Info("活动店铺会话已切换: previousSeller=" + previousSeller + ", previousShopKey=" + previousShopKey
+                Log.Info("活动店铺会话已切换: previousSeller=" + previousSeller + ", previousShopId=" + previousShopId
                     + ", seller=" + seller + ", shopId=" + shopId + ", targetId=" + _activeTargetId
                     + ", session=" + sessionId + ", focusProof=" + focusProof + ", evidence=" + (evidence ?? string.Empty));
             }
@@ -715,16 +715,16 @@ namespace Bot.ChromeNs
             return true;
         }
 
-        private static bool OwnsAuthoritativeSession(QN qn, string shopKey, string sessionId)
+        private static bool OwnsAuthoritativeSession(QN qn, string shopId, string sessionId)
         {
             var cdp = qn.CDP;
             var server = MyWebSocketServer.WSocketSvrInst;
             return sessionId.Length > 0 && cdp != null && !cdp.IsInvalidated && !cdp.IsShopIdentityRetired
                 && string.Equals(cdp.SessionId, sessionId, StringComparison.Ordinal)
-                && server != null && server.IsAuthoritativeShopSession(shopKey, sessionId);
+                && server != null && server.IsAuthoritativeShopSession(shopId, sessionId);
         }
 
-        private static string ShopKey(QN qn)
+        private static string ShopId(QN qn)
         {
             try
             {
