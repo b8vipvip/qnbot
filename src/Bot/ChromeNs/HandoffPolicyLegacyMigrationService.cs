@@ -81,6 +81,7 @@ namespace Bot.ChromeNs
                         request.Headers.TryAddWithoutValidation("Accept", "application/json");
                         request.Headers.TryAddWithoutValidation("User-Agent", "qianniu-bot-handoff-policy-migration/2.0");
                         request.Headers.TryAddWithoutValidation("X-Shop-Id", shop.ShopId);
+                        request.Headers.TryAddWithoutValidation("X-Shop-Key", shop.ShopKey);
 
                         using (var response = await http.SendAsync(request).ConfigureAwait(false))
                         {
