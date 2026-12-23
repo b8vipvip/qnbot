@@ -15,9 +15,9 @@ def test_v2_cloud_sync_dispatches_by_exact_shopkey_not_seller_nickname():
         service.index("internal static void QueueSync")
     ]
 
-    assert "shop.ShopId" in queue
-    assert "States.GetOrAdd(shop.ShopId" in queue
-    assert "TryAcquireState(shop.ShopId,state)" in queue
+    assert "shop.ShopKey" in queue
+    assert "States.GetOrAdd(shop.ShopKey" in queue
+    assert "TryAcquireState(shop.ShopKey,state)" in queue
     assert "sellerNick" not in queue
     assert "ResolveBySellerNick" not in queue
 
@@ -52,10 +52,10 @@ def test_v2_cloud_sync_serializes_jobs_per_shopkey_and_does_not_drop_manual_sync
         service.index("private static async Task SyncOnce")
     ]
 
-    assert "TryAcquireState(shop.ShopId,state)" in queue
+    assert "TryAcquireState(shop.ShopKey,state)" in queue
     assert "finally" in queue
-    assert "ReleaseStateAfterSync(shop.ShopId,state)" in queue
-    assert "TryAcquireState(shop.ShopId,state)" in manual
+    assert "ReleaseStateAfterSync(shop.ShopKey,state)" in queue
+    assert "TryAcquireState(shop.ShopKey,state)" in manual
     assert "Volatile.Read(ref state.Syncing) == -1" in manual
     assert "本店 Knowledge V2 正在同步" in manual
     assert "await SyncOnce(shop, state)" in manual
@@ -90,11 +90,11 @@ def test_runtime_settings_save_is_atomic_and_cache_load_cannot_overwrite_new_val
     public = read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Public.cs")
     index = read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Index.cs")
     save = public.split("public static void SetSettings(", 1)[1].split("public static KnowledgeV2Decision Resolve(", 1)[0]
-    assert "using (EnterShopLock(SettingsLocks, shop.ShopId))" in save
+    assert "using (EnterShopLock(SettingsLocks, shop.ShopKey))" in save
     assert "store.SetString(" not in save
-    assert save.index("store.MergeValues(values, true)") < save.index("var persisted = store.ExportValues()") < save.index("SettingsCache[shop.ShopId] =")
+    assert save.index("store.MergeValues(values, true)") < save.index("var persisted = store.ExportValues()") < save.index("SettingsCache[shop.ShopKey] =")
     load = index.split("private static RuntimeSettings GetSettings(", 1)[1].split("private static ShopContext ResolveShop(", 1)[0]
-    assert load.index("using (EnterShopLock(SettingsLocks, shop.ShopId))") < load.index("ExportValues()") < load.index("SettingsCache[shop.ShopId] = cached")
+    assert load.index("using (EnterShopLock(SettingsLocks, shop.ShopKey))") < load.index("ExportValues()") < load.index("SettingsCache[shop.ShopKey] = cached")
     resolve = index.split("private static ShopContext ResolveShop(", 1)[1].split("private static ShopContext ResolveShopRequired", 1)[0]
     assert "DirectOrderIdentityResolver.IdentityEquals(shop.SellerNick, seller)" in resolve
     assert "shop.HasStableSellerId" in resolve
