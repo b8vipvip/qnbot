@@ -952,7 +952,6 @@ namespace Bot.Options
                         var controlPlaneUrl = (shopConnection.GetServerUrl() ?? string.Empty).TrimEnd('/');
                         var endpointUrl = (endpoint.BaseUrl ?? string.Empty).TrimEnd('/');
                         if (controlPlaneUrl.Length > 0 && endpointUrl.StartsWith(controlPlaneUrl, StringComparison.OrdinalIgnoreCase))
-                            http.DefaultRequestHeaders.TryAddWithoutValidation("X-Shop-Id", activeShop.ShopId);
                             http.DefaultRequestHeaders.TryAddWithoutValidation("X-Shop-Key", activeShop.ShopKey);
                     }
                     http.DefaultRequestHeaders.TryAddWithoutValidation("Accept", "application/json");
