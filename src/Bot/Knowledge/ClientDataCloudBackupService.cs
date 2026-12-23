@@ -994,7 +994,13 @@ namespace Bot.Knowledge
                 if (!string.Equals(backupSchema, "qnbot.shop-data-backup", StringComparison.Ordinal)
                     && !string.Equals(backupSchema, LegacyBackupSchema, StringComparison.Ordinal))
                     throw new Exception("云端文件不是店铺隔离版千牛 Bot 数据备份");
-                if (!string.Equals(Convert.ToString(manifest["shopId"] ?? manifest["shopKey"]), shop.ShopId, StringComparison.Ordinal))
+                var manifestShopId = Convert.ToString(manifest["shopId"] ?? manifest["shopKey"]);
+                var legacyManifestShopId = Convert.ToString(manifest["shopKey"]);
+                if (!string.IsNullOrWhiteSpace(manifestShopId)
+                    && !string.IsNullOrWhiteSpace(legacyManifestShopId)
+                    && !string.Equals(manifestShopId, legacyManifestShopId, StringComparison.Ordinal))
+                    throw new Exception("云备份中的 ShopId 与旧 shopKey 字段不一致，已阻止恢复。");
+                if (!string.Equals(manifestShopId, shop.ShopId, StringComparison.Ordinal))
                     throw new Exception("云备份 ShopId 与当前店铺不匹配，已阻止跨店恢复");
 
                 var settingsEntry = zip.GetEntry("settings.json");
