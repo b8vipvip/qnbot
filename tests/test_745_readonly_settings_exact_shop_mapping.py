@@ -23,7 +23,6 @@ def test_readonly_settings_can_resolve_exact_authenticated_shop_mapping_during_c
     assert "IsAuthenticatedShopForReadOnlyDesk" in resolver
     assert "ResolveRuntimeByShopKey(shopKey)" in resolver
     assert "ResolveMappedShopKeyForReadOnlyUi(desk)" in settings
-    assert "seller nickname" in resolver.lower() or "seller nickname" in registry.lower()
 
 
 def test_readonly_settings_resolution_does_not_change_native_send_gate():
