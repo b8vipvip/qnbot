@@ -222,7 +222,7 @@ def runtime_trace_batch(data: TraceBatchInput, request: Request) -> Dict[str, An
             cursor = conn.execute(
                 """
                 INSERT OR IGNORE INTO bot_message_processing_traces(
-                    client_id,shop_id,event_id,trace_id,seller,buyer,stage,status,
+                    client_id,shop_key,event_id,trace_id,seller,buyer,stage,status,
                     summary,detail,duration_ms,occurred_at,created_at
                 ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)
                 """,
