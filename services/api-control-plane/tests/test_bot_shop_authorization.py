@@ -78,7 +78,7 @@ def provision(cp, secret="qns_" + "A" * 48):
              enabled,source,created_at,updated_at)
             VALUES(?,?,?,?,?,?,1,'admin','2026-12-01','2026-12-01')
         """, (
-            auth._shop_key_hash(secret), secret[:12], "qn_deterministic12",
+            auth._shop_access_key_hash(secret), secret[:12], "qn_deterministic12",
             1, "Seller A", "Seller A",
         ))
     return secret
@@ -567,7 +567,7 @@ def test_admin_delete_revokes_shop_access_key_with_tombstone_and_preserves_shop_
             (runtime_id,),
         ).fetchone()
     assert tombstone is not None
-    assert tombstone["shop_key_hash"] != auth._shop_key_hash(secret)
+    assert tombstone["shop_key_hash"] != auth._shop_access_key_hash(secret)
     assert tombstone["key_prefix"] == ""
     assert tombstone["enabled"] == 0
     assert tombstone["auth_version"] == 2
@@ -616,7 +616,7 @@ def test_one_canonical_shop_id_has_one_authorization_and_one_runtime_principal(t
     with cp.db() as conn:
         row = conn.execute(
             "SELECT shop_identity_key,runtime_client_id FROM bot_shop_authorizations WHERE shop_key_hash=?",
-            (auth._shop_key_hash(secret),),
+            (auth._shop_access_key_hash(secret),),
         ).fetchone()
         assert row["shop_identity_key"] == "qn_deterministic12"
         with pytest.raises(sqlite3.IntegrityError):
