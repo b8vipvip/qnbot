@@ -102,7 +102,7 @@ namespace Bot.ChromeNs
 
         public static bool HasVerifiedLocalImage(string shopKey, string seller, string entityId, string imageSha256)
         {
-            var shop = ResolveScope(shopKey, seller);
+            var shop = ResolveScope(shopId, seller);
             seller = (shop.SellerNick ?? string.Empty).Trim();
             if (!IsSafeEntityId(entityId) || string.IsNullOrWhiteSpace(imageSha256)) return false;
             EnsureSchema();
@@ -553,7 +553,7 @@ namespace Bot.ChromeNs
         /// Build one bounded delta request. Images are sent one at a time so the normal
         /// three-second status/message sync cannot accidentally create multi-megabyte bursts.
         /// </summary>
-        public static JObject BuildCloudSyncRequest(string shopKey, string seller)
+        public static JObject BuildCloudSyncRequest(string shopId, string seller)
         {
             var shop = ResolveScope(shopKey, seller);
             seller = (shop.SellerNick ?? string.Empty).Trim();
@@ -674,7 +674,8 @@ namespace Bot.ChromeNs
                 }
                 return new JObject
                 {
-                    ["shop_key"] = shop.ShopKey,
+                    ["shop_id"] = shop.ShopId,
+                    ["shop_key"] = shop.ShopId,
                     ["seller"] = seller,
                     ["since_revision"] = state == null ? 0 : state.LastCloudRevision,
                     ["upserts"] = upserts,
@@ -690,7 +691,7 @@ namespace Bot.ChromeNs
         /// directory; Save() then applies the same validation and atomic file ownership rules
         /// as a locally uploaded image.
         /// </summary>
-        public static void ApplyCloudSyncResponse(string shopKey, string seller, JObject response)
+        public static void ApplyCloudSyncResponse(string shopId, string seller, JObject response)
         {
             var shop = ResolveScope(shopKey, seller);
             seller = (shop.SellerNick ?? string.Empty).Trim();
