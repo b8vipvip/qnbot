@@ -32,6 +32,11 @@ def test_backup_is_encrypted_with_current_shop_token_and_shop_key_integrity_chec
     assert "HMACSHA256" in source
     assert "ConstantTimeEquals" in source
     assert "本店 Bot 令牌/ShopId 不一致或云备份已损坏" in source
+    assert '["shopId"] = shop.ShopId' in source
+    assert '["shopKey"] = shop.ShopId' in source
+    assert 'manifest["shopId"] ?? manifest["shopKey"]' in source
+    assert "旧 shopKey 字段不一致" in source
+    assert 'TryAddWithoutValidation("X-Shop-Id", shop.ShopId)' in source
 
 
 def test_logs_tokens_dpapi_files_and_transient_cloud_state_are_excluded():
