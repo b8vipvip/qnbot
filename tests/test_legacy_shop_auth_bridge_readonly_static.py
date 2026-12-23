@@ -7,7 +7,7 @@ ROOT = Path(__file__).resolve().parents[1]
 def test_legacy_runtime_middleware_does_not_mutate_bindings_after_shop_authorization_registry_exists():
     source = (ROOT / "services/api-control-plane/bot_client_shop_binding.py").read_text(encoding="utf-8")
     start = source.index("async def enforce_runtime_shop_binding")
-    end = source.index("\\ndef init_db", start)
+    end = source.index("def init_db", start)
     middleware = source[start:end]
 
     registry_branch = middleware.index('if getattr(bot_shop_authorization, "_cp", None) is not None:')
@@ -25,7 +25,7 @@ def test_legacy_runtime_middleware_does_not_mutate_bindings_after_shop_authoriza
 def test_legacy_runtime_middleware_resolves_canonical_shop_id_header_and_rejects_conflicts():
     source = (ROOT / "services/api-control-plane/bot_client_shop_binding.py").read_text(encoding="utf-8")
     start = source.index("async def enforce_runtime_shop_binding")
-    end = source.index("\\ndef init_db", start)
+    end = source.index("def init_db", start)
     middleware = source[start:end]
 
     assert "bot_shop_authorization.request_shop_id(request)" in middleware
