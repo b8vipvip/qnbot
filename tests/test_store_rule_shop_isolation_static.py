@@ -58,7 +58,7 @@ def test_store_rule_cloud_sync_is_per_shop_and_has_apply_backup():
     assert "跳过旧响应" in client
     assert "KnowledgeV2CloudSyncService.IsEnabledForShop(shop)" in client
     assert "ShopControlPlaneConnectionStore(shop, Paths)" in client
-    assert '"X-Shop-Key", shop.ShopKey' in client
+    assert '"X-Shop-Id", shop.ShopId' in client
     assert '"/api/runtime/v1/bot-web/store-rule-sync"' in client
     assert "Paths.GetBackupRoot(shop)" in client
     assert "StorePromptProfileService.ApplyCloudPayload" in client
@@ -81,7 +81,7 @@ def test_server_store_rule_sync_uses_token_scoped_state_and_rebind_cleanup():
     assert "windows_profile_json" in server
     assert "_merge_rule_profiles" in server
     assert "conflicts_json" in server
-    assert 'detail="缺少 X-Shop-Key"' in server
+    assert 'detail="缺少 X-Shop-Id"' in server
     assert '"/api/runtime/v1/bot-web/store-rule-sync"' in server
     assert '"bot_store_rule_state"' in binding
     assert "import store_rule_sync" in bootstrap
