@@ -139,3 +139,8 @@
 - AI proxy 路径参数与消息追踪写入逻辑之前把 ShopId 命名为 `shop_key` 并比较兼容别名。现改为 ShopId 本地变量/路径参数和 `client.shop_id`，响应保留旧 `shop_key` 别名；消息追踪的历史 SQLite 列名仍保留。
 - Bot 总开关同步现以 `shop_id` 本地变量校验和返回规范身份，同时保留数据库 `shop_key` 列及响应兼容别名。
 - Runtime auth failure diagnostics 内部将请求头身份变量改为 `claimed_shop_id`，对外 `claimed_shop_key` 保留为旧字段别名。
+
+- Windows 店铺设置的本机身份摘要、首次登记提示和授权管理窗口统一显示 ShopId / ShopAccessKey；不再把本机 ShopId 标成“内部身份 ID”或把 DPAPI 中的秘密凭证称为 ShopKey。
+- `ShopContext` 构造参数已改名为 `shopId`；`ShopContextLocator` 增加 `ResolveRuntimeByShopId` / `FindConnectedQnByShopId`，原 ShopKey 方法保留为显式兼容转发；活动会话增加 `GetActiveShopId`，旧 getter 仅作别名。设置窗口、右侧面板和控制面板状态入口切换到规范 API。
+- 店铺授权状态 DTO 增加规范 `ShopId`，旧 `ShopKey` 是同值别名；新增 `GetBoundShopIdsAsync`，旧 `GetBoundShopKeysAsync` 仅作兼容转发。
+- 发现客户端授权状态分类器仍匹配旧服务端错误文案（ShopKey），但服务端已返回 ShopAccessKey / ShopId。现同时识别新旧错误文案，避免无效凭据或身份不匹配被误报为通用连接失败。
