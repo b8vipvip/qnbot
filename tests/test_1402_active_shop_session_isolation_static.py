@@ -74,3 +74,10 @@ def test_expired_webview_focus_can_only_fall_back_to_exact_foreground_desk_bindi
     assert "if (!HasFreshFocusProofLocked() && !foregroundDeskProvesSeller)" in native
     assert "_activeTargetId" in native
     assert "OwnsAuthoritativeSession(qn, shopKey, sessionId)" in native
+
+def test_settings_header_uses_canonical_shop_id_not_legacy_shopkey_label():
+    source = text(OPTIONS)
+    assert '" · ShopId：" + _shop.ShopId' in source
+    assert '"保存到本店独立配置（ShopId）：" + _shop.ShopId' in source
+    assert '" · ShopKey：" + _shop.ShopKey' not in source
+    assert '"保存到本店独立配置：" + _shop.ShopKey' not in source

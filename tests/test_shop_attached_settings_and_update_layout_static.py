@@ -20,7 +20,7 @@ def test_attached_bot_is_the_only_runtime_workbench():
     assert not (ROOT / "src/Bot/AssistWindow/BotDesktopWindow.cs").exists()
 
 
-def test_each_attached_settings_window_uses_its_bound_desk_seller_shopkey():
+def test_each_attached_settings_window_uses_its_bound_desk_seller_shopid():
     entry = read("src/Bot/AssistWindow/Widget/RightPanel.SettingsEntry.cs")
     window = read("src/Bot/Options/WndOption.xaml.cs")
     assert "DeskSellerBindingRegistry.GetSeller(desk)" in entry
@@ -29,7 +29,8 @@ def test_each_attached_settings_window_uses_its_bound_desk_seller_shopkey():
     assert "WndOption.MyShow(shopContext, Wnd);" in entry
     assert "WndOption.MyShow(Wnd.Desk.WndTitle, Wnd);" not in entry
     assert "ShopContextLocator.ResolveBySellerNick(seller)" in window
-    assert "ShopKey：" in window
+    assert "ShopId：" in window
+    assert "ShopKey：" not in window
     assert "Application.Current.Windows.OfType<WndOption>()" in window
     assert "ShowSameNickOneInstance<WndOption>" not in window
     assert "using (ShopSettingsScope.Enter(_shop))" in window
