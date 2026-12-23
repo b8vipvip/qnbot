@@ -127,7 +127,7 @@ namespace Bot.ShopScope
                     var recovered = ReadAndValidate(backupPath);
                     PromoteVerifiedBackup(backupPath);
                     Log.ErrorWithMaxCount(
-                        "本店设置主文件不可读取，已从经过 DPAPI/ShopKey 校验的原子备份恢复: shopId="
+                        "本店设置主文件不可读取，已从经过 DPAPI/ShopId 校验的原子备份恢复: shopId="
                         + _shop.ShopId + ", primary=" + SafeError(primaryFailure == null ? string.Empty : primaryFailure.Message),
                         5);
                     return recovered;
@@ -353,7 +353,7 @@ namespace Bot.ShopScope
         }
     }
     /// <summary>
-    /// Per-ShopKey operation locks whose entries are removed when the last holder
+    /// Per-ShopId operation locks whose entries are removed when the last holder
     /// exits. This preserves same-shop serialization without retaining one monitor
     /// forever for every shop that has ever been opened.
     /// </summary>
@@ -393,7 +393,7 @@ namespace Bot.ShopScope
         internal IDisposable Enter(string shopId)
         {
             shopId = (shopId ?? string.Empty).Trim();
-            if (shopId.Length == 0) throw new ArgumentException("A ShopKey is required.", nameof(shopId));
+            if (shopId.Length == 0) throw new ArgumentException("A ShopId is required.", nameof(shopId));
             while (true)
             {
                 var entry = _entries.GetOrAdd(shopId, _ => new Entry());
