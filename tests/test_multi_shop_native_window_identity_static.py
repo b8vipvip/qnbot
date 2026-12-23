@@ -23,12 +23,12 @@ def test_shared_hwnd_registry_allows_multiple_sellers_but_one_active_seller():
     rpa = read("src/Bot/ChromeNs/QNRpa.MultiShopDeskBinding.cs")
     assert "ShopToHwnd" in registry
     assert "ActiveSellerByHwnd" in registry
-    assert "同一ShopKey不能绑定两个Desk" in registry
+    assert "同一ShopId不能绑定两个Desk" in registry
     assert "同一Desk不能绑定两个seller" not in registry
     assert "Desk.Create(new QnChatWnd(seller, hwnd, pid))" not in registry
     assert "BindForegroundSeller" in registry
     assert "MarkActiveSeller" in registry
-    assert "共享千牛窗口活动ShopKey已切换" in registry
+    assert "共享千牛窗口活动ShopId已切换" in registry
     assert "DeskSellerBindingRegistry.FindSellerDesk(seller, shopKey)" in rpa
     assert "desks.Count == 1 && RuntimeShopCount() <= 1" in rpa
     assert "ActiveShopSessionRegistry.ValidateNativeSend(_qn" in rpa
