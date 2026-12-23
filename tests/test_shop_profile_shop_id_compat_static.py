@@ -45,8 +45,8 @@ def test_runtime_auth_diagnostics_name_the_untrusted_header_shop_id():
 
 
 def test_admin_console_distinguishes_shop_id_from_shop_access_key():
-    app = read("services/api-control-plane/static/app.js")
-    page = read("services/api-control-plane/static/index.html")
+    app = (ROOT / "services/api-control-plane/static/app.js").read_text(encoding="utf-8")
+    page = (ROOT / "services/api-control-plane/static/index.html").read_text(encoding="utf-8")
     assert '店铺身份 ID（ShopId）' in page
     assert '服务端授权密钥（ShopAccessKey）' in app
     assert 'navigator.clipboard.writeText(r.shop_access_key||r.shop_key)' in app
