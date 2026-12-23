@@ -327,3 +327,13 @@ def test_shop_authorization_status_uses_shop_id_and_classifies_current_server_er
     assert 'detail.IndexOf("ShopAccessKey 不存在或未授权"' in source
     assert 'detail.IndexOf("ShopId 与当前店铺身份不匹配"' in source
     assert 'detail.IndexOf("ShopKey 不存在或未授权"' in source
+
+
+def test_tray_authorization_status_uses_canonical_shop_ids():
+    tray = read("src/Bot/AssistWindow/NotifyIcon/WndNotifyIcon.xaml.cs")
+    menu = read("src/Bot/AssistWindow/NotifyIcon/MenuCreator/HelpMenuCreator.cs")
+    assert "GetBoundShopIdsAsync" in tray
+    assert "x.ShopId, x => x" in tray
+    assert "profile.ShopId" in tray
+    assert "status.ShopId" in menu
+    assert "row.Shop.ShopId" in menu
