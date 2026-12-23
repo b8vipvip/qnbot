@@ -135,7 +135,7 @@ namespace Bot.Knowledge
         private static readonly ConcurrentDictionary<string, StoreState> Stores =
             new ConcurrentDictionary<string, StoreState>(StringComparer.Ordinal);
 
-        private static readonly ShopIdLockRegistry OperationLocks = new ShopIdLockRegistry();
+        private static readonly ShopKeyLockRegistry OperationLocks = new ShopKeyLockRegistry();
 
         public static KnowledgeV2RevisionGenerationResult GenerateCandidates(string seller, CancellationToken token = default(CancellationToken))
         {
