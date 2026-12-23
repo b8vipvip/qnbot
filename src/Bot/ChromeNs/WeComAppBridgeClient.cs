@@ -30,7 +30,7 @@ namespace Bot.ChromeNs
         {
             if (Interlocked.Exchange(ref _started, 1) != 0) return;
             Task.Run(PollLoopAsync);
-            Log.Info("企业微信应用人工回复桥接轮询已启动：按 ShopId 分别领取和回报人工回复。" );
+            Log.Info("企业微信应用人工回复桥接轮询已启动：按 ShopKey 分别领取和回报人工回复。" );
         }
 
         public static bool IsConfigured()
@@ -60,7 +60,7 @@ namespace Bot.ChromeNs
                 : (decision.Reason ?? string.Empty);
             var payload = new JObject
             {
-                ["shop_key"] = shop.ShopId,
+                ["shop_key"] = shop.ShopKey,
                 ["seller"] = seller ?? string.Empty,
                 ["buyer"] = buyer ?? string.Empty,
                 ["question"] = SafePayload(question, 6000),
@@ -125,7 +125,7 @@ namespace Bot.ChromeNs
                     try
                     {
                         var shop = Profiles.GetOrCreate(ShopIdentityResolver.Resolve(qn.Seller)).ToContext();
-                        result[shop.ShopId] = shop;
+                        result[shop.ShopKey] = shop;
                     }
                     catch { }
                 }
@@ -138,7 +138,7 @@ namespace Bot.ChromeNs
         {
             if (shop == null) return;
             var shopRef = Convert.ToBase64String(SHA256.Create().ComputeHash(
-                Encoding.UTF8.GetBytes(shop.ShopId ?? string.Empty))).Substring(0, 12);
+                Encoding.UTF8.GetBytes(shop.ShopKey ?? string.Empty))).Substring(0, 12);
             DateTime forbiddenUntil;
             if (ForbiddenUntilUtc.TryGetValue(shopRef, out forbiddenUntil)
                 && forbiddenUntil > DateTime.UtcNow)
@@ -204,7 +204,7 @@ namespace Bot.ChromeNs
                         throw new Exception("人工回复任务缺少买家或回复内容");
                     KnowledgeLearningService.AllowNextManualSend(seller, buyer, reply);
                     using (MessageProcessingTraceService.BeginOutboundSource(
-                        shop.ShopId, seller, buyer, string.Empty, "企业微信人工回复"))
+                        shop.ShopKey, seller, buyer, string.Empty, "企业微信人工回复"))
                         success = await qn.SendTextWithRetryAsync(buyer, reply, 1);
                     if (!success)
                     {
@@ -212,11 +212,11 @@ namespace Bot.ChromeNs
                     }
                     else
                     {
-                        ReplyDeduplicationService.RememberDelivered(seller, buyer, reply, shop.ShopId);
+                        ReplyDeduplicationService.RememberDelivered(seller, buyer, reply, shop.ShopKey);
                         KnowledgeLearningService.RegisterAnswerSource(
                             seller, buyer, question, reply, "人工回复-企业微信应用");
                         Log.Info("本店企业微信人工回复已发送；后续由 Knowledge V2 完整会话学习统一处理。shop="
-                            + shop.ShopId + ", ticket=" + ticketId + ", seller=" + seller + ", buyer=" + buyer);
+                            + shop.ShopKey + ", ticket=" + ticketId + ", seller=" + seller + ", buyer=" + buyer);
                     }
                 }
                 catch (Exception ex)
@@ -240,8 +240,8 @@ namespace Bot.ChromeNs
                         (seller ?? string.Empty).Trim(), StringComparison.OrdinalIgnoreCase)) continue;
                     try
                     {
-                        if (string.Equals(ShopIdentityResolver.Resolve(qn.Seller).ShopId,
-                            shop.ShopId, StringComparison.Ordinal)) return qn;
+                        if (string.Equals(ShopIdentityResolver.Resolve(qn.Seller).ShopKey,
+                            shop.ShopKey, StringComparison.Ordinal)) return qn;
                     }
                     catch { }
                 }
@@ -261,7 +261,7 @@ namespace Bot.ChromeNs
         {
             var payload = new JObject
             {
-                ["shop_key"] = shop.ShopId,
+                ["shop_key"] = shop.ShopKey,
                 ["claim_token"] = claimToken,
                 ["success"] = success,
                 ["error"] = SafePayload(error, 480)
@@ -295,8 +295,8 @@ namespace Bot.ChromeNs
                 request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
                 request.Headers.TryAddWithoutValidation("Accept", "application/json");
                 request.Headers.TryAddWithoutValidation("User-Agent", "qianniu-bot-wecom-bridge/2.0");
-                request.Headers.TryAddWithoutValidation("X-Shop-Id", shop.ShopId);
-                request.Headers.TryAddWithoutValidation("X-Shop-Key", shop.ShopId);
+                request.Headers.TryAddWithoutValidation("X-Shop-Id", shop.ShopKey);
+                request.Headers.TryAddWithoutValidation("X-Shop-Key", shop.ShopKey);
                 if (payload != null)
                     request.Content = new StringContent(payload.ToString(Formatting.None), Encoding.UTF8, "application/json");
                 using (var response = await http.SendAsync(request))
