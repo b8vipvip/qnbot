@@ -135,13 +135,13 @@ namespace Bot.Knowledge
         private static readonly ConcurrentDictionary<string, StoreState> Stores =
             new ConcurrentDictionary<string, StoreState>(StringComparer.Ordinal);
 
-        private static readonly ShopKeyLockRegistry OperationLocks = new ShopKeyLockRegistry();
+        private static readonly ShopIdLockRegistry OperationLocks = new ShopIdLockRegistry();
 
         public static KnowledgeV2RevisionGenerationResult GenerateCandidates(string seller, CancellationToken token = default(CancellationToken))
         {
             var shop = ResolveShopRequired(seller);
             using (ShopSettingsScope.Enter(shop))
-            using (OperationLocks.Enter(shop.ShopKey))
+            using (OperationLocks.Enter(shop.ShopId))
                 return GenerateCandidatesCore(seller, token);
         }
 
@@ -286,7 +286,7 @@ namespace Bot.Knowledge
             var shop = ResolveShopRequired(seller);
             List<KnowledgeV2RevisionCandidateRow> rows;
             using (ShopSettingsScope.Enter(shop))
-            using (OperationLocks.Enter(shop.ShopKey))
+            using (OperationLocks.Enter(shop.ShopId))
             {
                 RecoverCommittedCandidates(seller);
                 rows = ReadRows(seller);
@@ -308,7 +308,7 @@ namespace Bot.Knowledge
         {
             var shop = ResolveShopRequired(seller);
             using (ShopSettingsScope.Enter(shop))
-            using (OperationLocks.Enter(shop.ShopKey))
+            using (OperationLocks.Enter(shop.ShopId))
                 return ApplyCandidateCore(seller, candidateId, out error, operationReceipt);
         }
 
@@ -382,7 +382,7 @@ namespace Bot.Knowledge
             if (string.IsNullOrWhiteSpace(candidateId) || string.IsNullOrWhiteSpace(operationReceipt)) return false;
             var shop = ResolveShopRequired(seller);
             using (ShopSettingsScope.Enter(shop))
-            using (OperationLocks.Enter(shop.ShopKey))
+            using (OperationLocks.Enter(shop.ShopId))
             {
                 // A different command or an earlier local action is not proof of
                 // this claim. Applying uses the knowledge DB's atomic receipt.
@@ -403,7 +403,7 @@ namespace Bot.Knowledge
             error = string.Empty;
             var shop = ResolveShopRequired(seller);
             using (ShopSettingsScope.Enter(shop))
-            using (OperationLocks.Enter(shop.ShopKey))
+            using (OperationLocks.Enter(shop.ShopId))
             {
                 var row = FindRow(seller, candidateId);
                 if (row == null)
@@ -429,7 +429,7 @@ namespace Bot.Knowledge
         {
             var shop = ResolveShopRequired(seller);
             using (ShopSettingsScope.Enter(shop))
-            using (OperationLocks.Enter(shop.ShopKey))
+            using (OperationLocks.Enter(shop.ShopId))
                 return RejectCandidateCore(seller, candidateId, reason, out error, operationReceipt);
         }
 
@@ -677,7 +677,7 @@ namespace Bot.Knowledge
 
         private static StoreState GetState(ShopContext shop)
         {
-            return Stores.GetOrAdd(shop.ShopKey, _ =>
+            return Stores.GetOrAdd(shop.ShopId, _ =>
             {
                 var root = Paths.GetKnowledgeRoot(shop);
                 if (!Directory.Exists(root)) Directory.CreateDirectory(root);
@@ -697,7 +697,7 @@ namespace Bot.Knowledge
         private static ShopContext ResolveShopRequired(string seller)
         {
             var shop = ShopContextLocator.ResolveCurrentOrBySellerNick(Clean(seller));
-            if (shop == null || !shop.HasStableSellerId || string.IsNullOrWhiteSpace(shop.ShopKey)) throw new InvalidOperationException("Knowledge V2修订服务无法确定当前店铺身份。");
+            if (shop == null || !shop.HasStableSellerId || string.IsNullOrWhiteSpace(shop.ShopId)) throw new InvalidOperationException("Knowledge V2修订服务无法确定当前店铺身份。");
             return shop;
         }
 
