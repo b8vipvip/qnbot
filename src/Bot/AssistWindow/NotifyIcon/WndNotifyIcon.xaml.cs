@@ -199,9 +199,9 @@ namespace Bot.AssistWindow.NotifyIcon
                     return;
                 }
 
-                var bound = await ShopBindingManagementService.GetBoundShopKeysAsync(contexts[0]).ConfigureAwait(false);
+                var bound = await ShopBindingManagementService.GetBoundShopIdsAsync(contexts[0]).ConfigureAwait(false);
                 var profilesByKey = new ShopProfileStore(new ShopScopedPathProvider()).GetAll()
-                    .Where(x => x != null).ToDictionary(x => x.ShopKey, x => x, StringComparer.Ordinal);
+                    .Where(x => x != null).ToDictionary(x => x.ShopId, x => x, StringComparer.Ordinal);
                 await Dispatcher.InvokeAsync(() =>
                 {
                     foreach (var tag in _boundShopMenuTags.ToList())
