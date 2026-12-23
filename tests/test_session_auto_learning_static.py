@@ -486,7 +486,7 @@ def test_settings_and_diagnostic_actions_never_resolve_shop_by_display_name():
         "KnowledgeLearningService.AllowNextManualSend"
     )
     knowledge_window = read("src/Bot/Knowledge/KnowledgeCenterWindow.cs")
-    assert "ShowForSeller(this, Seller, _shop.ShopKey)" in settings_call
+    assert "ShowForSeller(this, Seller, _shop.ShopId)" in settings_call
     assert "Window owner, string seller, string shopKey =" in knowledge_window
 
 
