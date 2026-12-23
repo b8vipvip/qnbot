@@ -355,8 +355,8 @@ namespace Bot.Options
                         || string.Equals(shop.ShopId, seller, StringComparison.Ordinal);
                     if (!sellerMatches && !shop.HasStableSellerId && attachedSeller.Length > 0)
                         sellerMatches = string.Equals(
-                            ShopIdGenerator.NormalizeFallbackNickname(attachedSeller),
-                            ShopIdGenerator.NormalizeFallbackNickname(seller),
+                            ShopKeyGenerator.NormalizeFallbackNickname(attachedSeller),
+                            ShopKeyGenerator.NormalizeFallbackNickname(seller),
                             StringComparison.Ordinal);
                     if (!sellerMatches) shop = null;
                 }
