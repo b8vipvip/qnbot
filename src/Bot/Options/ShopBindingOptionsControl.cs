@@ -109,7 +109,7 @@ namespace Bot.Options
                 RefreshTokenStatus(false);
                 _status.Text = "本店配置已保存。当前 ShopId 的知识库云同步、规则、消息状态和业务数据均独立隔离。";
                 _status.Foreground = Brushes.SeaGreen;
-                Log.Info("本店配置已保存: shopKey=" + _shop.ShopId
+                Log.Info("本店配置已保存: shopId=" + _shop.ShopId
                     + ", stable=" + _shop.HasStableSellerId
                     + ", knowledgeCloud=" + (_knowledgeCloudSync.IsChecked == true));
             }
@@ -482,7 +482,7 @@ namespace Bot.Options
             }
             if (!_connection.HasToken)
             {
-                _status.Text = "首次授权需要管理员从可信渠道登记本店身份并签发 ShopAccessKey。客户端不会向服务端提交可伪造的身份认领请求。请将下方ShopId 通过可信渠道提供给管理员。";
+                _status.Text = "首次授权需要管理员从可信渠道登记本店身份并签发 ShopAccessKey。客户端不会向服务端提交可伪造的身份认领请求。请将下方 ShopId 通过可信渠道提供给管理员。";
                 _status.Foreground = Brushes.DarkOrange;
                 MessageBox.Show(
                     _status.Text + "\n\nShopId：" + _shop.ShopId,
