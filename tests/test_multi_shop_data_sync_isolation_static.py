@@ -104,7 +104,7 @@ def test_wecom_notifications_and_reply_claims_are_shop_bound():
     notification = read("src/Bot/ChromeNs/HandoffNotificationService.cs")
     assert "SnapshotOnlineShops" in source
     assert "ShopControlPlaneConnectionStore" in source
-    assert 'request.Headers.TryAddWithoutValidation("X-Shop-Key", shop.ShopKey)' in source
+    assert 'request.Headers.TryAddWithoutValidation("X-Shop-Key", shop.ShopId)' in source
     assert "FindQn(shop, seller)" in source
     assert "QN.CurQN" not in source
     assert "shopKey + \"#\"" in notification
