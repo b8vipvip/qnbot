@@ -165,7 +165,7 @@ def test_tray_shop_manager_lists_logged_in_shops_and_verifies_shopkey_before_dpa
     tray = read("src/Bot/AssistWindow/NotifyIcon/MenuCreator/HelpMenuCreator.cs")
     assert "QN.QNSet" in tray
     assert "ShopContextLocator.ResolveRuntimeBySeller(qn)" in tray
-    assert "ShopTokenBindingService.ClaimAsync(row.Shop, key.Trim(), false)" in tray
+    assert "ShopTokenBindingService.ClaimAsync(row.Shop, shopAccessKey.Trim(), false)" in tray
     assert "SaveToken(key.Trim())" in tray
     assert "ShopBindingManagementService.UnbindAsync(row.Shop)" in tray
     assert "Clipboard.SetText(row.Shop.ShopId)" in tray
@@ -231,7 +231,7 @@ def test_shop_manager_surfaces_distinct_shopkey_authorization_failures_per_shop(
     assert "row.AuthorizationDetail" in tray
     assert "服务端授权状态" in tray
     assert "该店铺专属的新授权密钥" in tray
-    assert "服务端店铺授权中使用此身份 ID 登记" in tray
+    assert "服务端店铺授权中使用此 ShopId 登记" in tray
 
 
 def test_shop_authorization_status_does_not_fallback_to_other_shop_credentials():
@@ -334,6 +334,6 @@ def test_tray_authorization_status_uses_canonical_shop_ids():
     menu = read("src/Bot/AssistWindow/NotifyIcon/MenuCreator/HelpMenuCreator.cs")
     assert "GetBoundShopIdsAsync" in tray
     assert "x.ShopId, x => x" in tray
-    assert "profile.ShopId" in tray
+    assert "contexts.Any(x => string.Equals(x.ShopId, shop.ShopId" in tray
     assert "status.ShopId" in menu
     assert "row.Shop.ShopId" in menu
