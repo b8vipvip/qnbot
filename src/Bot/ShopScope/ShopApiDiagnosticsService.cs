@@ -302,7 +302,7 @@ namespace Bot.ShopScope
             QN qn = null;
             try
             {
-                qn = ShopContextLocator.FindConnectedQnByShopKey(shop.ShopId);
+                qn = ShopContextLocator.FindConnectedQnByShopId(shop.ShopId);
             }
             catch (Exception ex)
             {
