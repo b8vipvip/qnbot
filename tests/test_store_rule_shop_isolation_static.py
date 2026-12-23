@@ -58,7 +58,7 @@ def test_store_rule_cloud_sync_is_per_shop_and_has_apply_backup():
     assert "跳过旧响应" in client
     assert "KnowledgeV2CloudSyncService.IsEnabledForShop(shop)" in client
     assert "ShopControlPlaneConnectionStore(shop, Paths)" in client
-    assert '"X-Shop-Id", shop.ShopId' in client
+    assert '"X-Shop-Key", shop.ShopKey' in client
     assert '"/api/runtime/v1/bot-web/store-rule-sync"' in client
     assert "Paths.GetBackupRoot(shop)" in client
     assert "StorePromptProfileService.ApplyCloudPayload" in client
