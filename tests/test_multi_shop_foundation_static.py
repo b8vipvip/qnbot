@@ -154,8 +154,8 @@ def test_shop_settings_document_dual_writes_canonical_shop_id_and_legacy_alias()
 
 
 def test_shop_profile_registry_rejects_conflicting_legacy_shop_key_alias():
-    profile = text(ROOT / "src" / "Bot" / "ShopScope" / "ShopProfile.cs")
-    store = text(ROOT / "src" / "Bot" / "ShopScope" / "ShopProfileStore.cs")
+    profile = read("src/Bot/ShopScope/ShopProfile.cs")
+    store = read("src/Bot/ShopScope/ShopProfileStore.cs")
     assert 'JsonProperty("shop_id")' in profile
     assert 'JsonProperty("shop_key")' in profile
     assert "LegacyShopKey" in profile
