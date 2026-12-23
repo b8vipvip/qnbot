@@ -60,7 +60,7 @@ def test_windows_bridge_reuses_shop_repository_and_existing_cloud_credentials():
     assert "IsEnabledForShop(shop)" in s
     assert "KnowledgeCloudSyncService.IsEnabledForShop" not in s
     assert '"/api/runtime/v1/bot-web/knowledge-v2-sync"' in s
-    assert 'request.Headers.TryAddWithoutValidation("X-Shop-Key",shop.ShopId)' in s
+    assert 'request.Headers.TryAddWithoutValidation("X-Shop-Key",shop.ShopKey)' in s
     assert "KnowledgeEngineV2Repository.LoadAll" in s
     assert "KnowledgeEngineV2Repository.TryReplaceAllIfUnchanged" in s
     assert "ApiKey" not in s and "Cookie" not in s and "Password" not in s
@@ -87,7 +87,7 @@ def test_windows_v2_cloud_revision_and_fingerprint_survive_process_restart():
     normalized = " ".join(s.split())
     assert 'private const string RevisionKey = "KnowledgeV2CloudRevision"' in s
     assert 'private const string FingerprintKey = "KnowledgeV2CloudFingerprint"' in s
-    assert "States.GetOrAdd(shop.ShopId, _ => LoadState(shop))" in normalized
+    assert "States.GetOrAdd(shop.ShopKey, _ => LoadState(shop))" in normalized
     assert "new ShopScopedSettingsStore(shop, Paths)" in normalized
     assert "store.TryGetString(RevisionKey, out revisionText)" in normalized
     assert "store.MergeValues(new Dictionary<string,string>(StringComparer.Ordinal)" in normalized
