@@ -477,10 +477,10 @@ def test_settings_and_diagnostic_actions_never_resolve_shop_by_display_name():
     assert "FindConnectedQnByShopId(shop.ShopId)" in constructor
     assert "liveSellerNick" in constructor
     assert "savedSellerNick" in constructor
-    assert "string.Equals(savedSellerNick, shop.ShopKey, StringComparison.Ordinal)" in constructor
+    assert "string.Equals(savedSellerNick, shop.ShopId, StringComparison.Ordinal)" in constructor
     assert "shop.DisplayName, seller" not in show
     assert "string.Equals(activeSeller, seller, StringComparison.Ordinal)" in show
-    assert "FindConnectedQnByShopKey(shop.ShopId)" in send
+    assert "FindConnectedQnByShopId(shop.ShopId)" in send
     assert "ShopIdentityResolver.Resolve(qn.Seller).ShopId" in send
     assert send.index("using (ShopSettingsScope.Enter(shop))") < send.index(
         "KnowledgeLearningService.AllowNextManualSend"
