@@ -223,7 +223,7 @@ namespace Bot.ShopScope
             if (registry.SchemaVersion != CurrentSchemaVersion)
                 throw new InvalidDataException("Unsupported shop registry schema version.");
 
-            var shopKeys = new HashSet<string>(StringComparer.Ordinal);
+            var shopIds = new HashSet<string>(StringComparer.Ordinal);
             var identities = new HashSet<string>(StringComparer.Ordinal);
             foreach (var profile in registry.Shops)
             {
@@ -242,7 +242,7 @@ namespace Bot.ShopScope
                 {
                     throw new InvalidDataException("Shop registry contains an incomplete profile.");
                 }
-                if (!shopKeys.Add(profile.ShopId))
+                if (!shopIds.Add(profile.ShopId))
                     throw new InvalidDataException("Shop registry contains a duplicate ShopId.");
                 if (!identities.Add(profile.Platform + "\n" + profile.SellerId))
                     throw new InvalidDataException("Shop registry contains a duplicate seller identity.");
