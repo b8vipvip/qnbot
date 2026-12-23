@@ -2,6 +2,7 @@
 using Bot.Automation;
 using Bot.Automation.ChatDeskNs;
 using Bot.Automation.ChatDeskNs.Automators;
+using Bot.ChromeNs;
 using Bot.Common;
 using BotLib;
 using BotLib.BaseClass;
