@@ -102,7 +102,7 @@ namespace Bot.ChromeNs
 
         public static bool HasVerifiedLocalImage(string shopKey, string seller, string entityId, string imageSha256)
         {
-            var shop = ResolveScope(shopId, seller);
+            var shop = ResolveScope(shopKey, seller);
             seller = (shop.SellerNick ?? string.Empty).Trim();
             if (!IsSafeEntityId(entityId) || string.IsNullOrWhiteSpace(imageSha256)) return false;
             EnsureSchema();
@@ -555,7 +555,7 @@ namespace Bot.ChromeNs
         /// </summary>
         public static JObject BuildCloudSyncRequest(string shopId, string seller)
         {
-            var shop = ResolveScope(shopKey, seller);
+            var shop = ResolveScope(shopId, seller);
             seller = (shop.SellerNick ?? string.Empty).Trim();
             EnsureSchema();
             ReconcilePendingDeletedImageKnowledge(shop);
@@ -693,11 +693,16 @@ namespace Bot.ChromeNs
         /// </summary>
         public static void ApplyCloudSyncResponse(string shopId, string seller, JObject response)
         {
-            var shop = ResolveScope(shopKey, seller);
+            var shop = ResolveScope(shopId, seller);
             seller = (shop.SellerNick ?? string.Empty).Trim();
             if (response == null) throw new ArgumentNullException(nameof(response));
-            if (!string.Equals((string)response["shop_key"], shop.ShopKey, StringComparison.Ordinal))
-                throw new InvalidOperationException("云端图片知识响应的ShopKey不匹配。");
+            var responseShopId = ((string)response["shop_id"] ?? (string)response["shop_key"] ?? string.Empty).Trim();
+            var legacyResponseShopId = ((string)response["shop_key"] ?? string.Empty).Trim();
+            if (responseShopId.Length == 0
+                || !string.Equals(responseShopId, shop.ShopId, StringComparison.Ordinal)
+                || (legacyResponseShopId.Length > 0
+                    && !string.Equals(responseShopId, legacyResponseShopId, StringComparison.Ordinal)))
+                throw new InvalidOperationException("云端图片知识响应的ShopId不匹配。");
             EnsureSchema();
 
             if (response.Value<bool?>("reset_cursor") == true)
