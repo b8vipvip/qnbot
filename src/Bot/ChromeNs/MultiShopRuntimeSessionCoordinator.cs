@@ -470,7 +470,7 @@ namespace Bot.ChromeNs
                     && _activeShopKey.Length > 0
                     && shopKey.Length > 0
                     && string.Equals(_activeSeller, seller, StringComparison.Ordinal)
-                    && string.Equals(_activeShopKey, shopKey, StringComparison.Ordinal)
+                    && string.Equals(_activeShopKey, shopId, StringComparison.Ordinal)
                     && _activeSessionId.Length > 0
                     && sessionId.Length > 0
                     && string.Equals(_activeSessionId, sessionId, StringComparison.Ordinal)
@@ -494,7 +494,7 @@ namespace Bot.ChromeNs
                     && _activeShopKey.Length > 0
                     && shopKey.Length > 0
                     && string.Equals(_activeSeller, seller, StringComparison.Ordinal)
-                    && string.Equals(_activeShopKey, shopKey, StringComparison.Ordinal)
+                    && string.Equals(_activeShopKey, shopId, StringComparison.Ordinal)
                     && _activeSessionId.Length > 0
                     && sessionId.Length > 0
                     && string.Equals(_activeSessionId, sessionId, StringComparison.Ordinal);
@@ -603,7 +603,7 @@ namespace Bot.ChromeNs
                 if (!string.Equals(_activeSeller, seller, StringComparison.Ordinal))
                 { reason = "活动seller不一致: active=" + _activeSeller + ", target=" + seller; return false; }
                 if (_activeShopKey.Length == 0 || shopKey.Length == 0
-                    || !string.Equals(_activeShopKey, shopKey, StringComparison.Ordinal))
+                    || !string.Equals(_activeShopKey, shopId, StringComparison.Ordinal))
                 { reason = "ShopKey缺失或不一致"; return false; }
                 if (_activeTargetId.Length > 0
                     && (targetId.Length == 0 || !string.Equals(_activeTargetId, targetId, StringComparison.Ordinal)))
@@ -620,24 +620,24 @@ namespace Bot.ChromeNs
         internal static void ReassertCurrent(string reason)
         {
             string seller;
-            string shopKey;
+            string shopId;
             string sessionId;
             lock (Sync)
             {
                 seller = _activeSeller;
-                shopKey = _activeShopKey;
+                shopId = _activeShopKey;
                 sessionId = _activeSessionId;
             }
             // Seller nickname is not an identity key. If an old or incomplete
-            // activation has no ShopKey, fail closed instead of selecting an
+            // activation has no ShopId, fail closed instead of selecting an
             // arbitrary QN wrapper with the same visible nickname.
-            if (seller.Length == 0 || shopKey.Length == 0) return;
-            var qn = ShopContextLocator.FindConnectedQnByShopKey(shopKey, sessionId);
+            if (seller.Length == 0 || shopId.Length == 0) return;
+            var qn = ShopContextLocator.FindConnectedQnByShopId(shopId, sessionId);
             var current = QN.CurQN;
             if (ReferenceEquals(qn, current)) return;
             lock (Sync)
             {
-                if (!string.Equals(_activeShopKey, shopKey, StringComparison.Ordinal)
+                if (!string.Equals(_activeShopKey, shopId, StringComparison.Ordinal)
                     || !string.Equals(_activeSessionId, sessionId, StringComparison.Ordinal)
                     || !ReferenceEquals(QN.CurQN, current))
                     return;
@@ -646,13 +646,13 @@ namespace Bot.ChromeNs
                 {
                     QN.CurQN = null;
                     Log.Info("活动ShopKey尚无匹配CDP会话，已清除过期全局QN引用: activeShopKey="
-                        + shopKey + ", reason=" + (reason ?? string.Empty));
+                        + shopId + ", reason=" + (reason ?? string.Empty));
                 }
                 else
                 {
                     QN.CurQN = qn;
                     Log.Info("已按ShopKey/CDP会话纠正全局当前店铺，阻止后台WebView抢占: seller="
-                        + seller + ", shopKey=" + shopKey + ", reason=" + (reason ?? string.Empty));
+                        + seller + ", shopKey=" + shopId + ", reason=" + (reason ?? string.Empty));
                 }
             }
             // Reasserting the global QN pointer is not new foreground evidence. Only the
@@ -677,7 +677,7 @@ namespace Bot.ChromeNs
                 // Evaluate background events and update ownership under the same lock.
                 // Only fresh focus evidence may replace an already elected session.
                 if (!focusProof && _activeShopKey.Length > 0
-                    && (!string.Equals(_activeShopKey, shopKey, StringComparison.Ordinal)
+                    && (!string.Equals(_activeShopKey, shopId, StringComparison.Ordinal)
                         || !string.Equals(_activeSeller, seller, StringComparison.Ordinal)
                         || !string.Equals(_activeSessionId, sessionId, StringComparison.Ordinal)))
                     return false;
@@ -685,7 +685,7 @@ namespace Bot.ChromeNs
                 previousSeller = _activeSeller;
                 previousShopKey = _activeShopKey;
                 changed = !string.Equals(_activeSeller, seller, StringComparison.Ordinal)
-                    || !string.Equals(_activeShopKey, shopKey, StringComparison.Ordinal)
+                    || !string.Equals(_activeShopKey, shopId, StringComparison.Ordinal)
                     || (_activeSessionId.Length > 0 && sessionId.Length > 0
                         && !string.Equals(_activeSessionId, sessionId, StringComparison.Ordinal));
                 _activeSeller = seller;
@@ -701,7 +701,7 @@ namespace Bot.ChromeNs
             if (changed)
             {
                 Log.Info("活动店铺会话已切换: previousSeller=" + previousSeller + ", previousShopKey=" + previousShopKey
-                    + ", seller=" + seller + ", shopKey=" + shopKey + ", targetId=" + _activeTargetId
+                    + ", seller=" + seller + ", shopId=" + shopId + ", targetId=" + _activeTargetId
                     + ", session=" + sessionId + ", focusProof=" + focusProof + ", evidence=" + (evidence ?? string.Empty));
             }
             // Persist the read-only acceptance snapshot immediately after verified foreground
