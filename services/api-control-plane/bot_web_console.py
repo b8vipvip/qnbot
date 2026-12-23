@@ -296,7 +296,7 @@ def _web_client(request: Request) -> Dict[str, Any]:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="当前店铺与 Web 登录授权不一致")
     session_version = int(request.session.get("bot_web_auth_version") or 0)
     if session_version != int(client.get("auth_version") or 1):
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="本店 ShopKey 已更新，请使用新 ShopKey 重新登录")
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="本店 ShopAccessKey 已更新，请使用新 ShopAccessKey 重新登录")
     return client
 
 
@@ -1064,5 +1064,5 @@ def admin_bot_web_rotate_token(
 ) -> Dict[str, Any]:
     raise HTTPException(
         status_code=410,
-        detail="不再轮换客户端令牌。请在【店铺授权】中为对应店铺重新签发 ShopKey。",
+        detail="不再轮换客户端令牌。请在【店铺授权】中为对应店铺重新签发 ShopAccessKey。",
     )
