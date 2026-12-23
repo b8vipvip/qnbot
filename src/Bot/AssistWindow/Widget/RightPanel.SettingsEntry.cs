@@ -33,7 +33,7 @@ namespace Bot.AssistWindow.Widget
                         var context = ShopContextLocator.ResolveRuntimeByShopId(shopId);
                         seller = (context.SellerNick ?? string.Empty).Trim();
                         if (DeskSellerBindingRegistry.BindResolvedSeller(
-                            desk, seller, "settings-window-shopkey-identity", shopId) == null)
+                            desk, seller, "settings-window-shopid-identity", shopId) == null)
                         {
                             seller = string.Empty;
                             shopId = string.Empty;
