@@ -337,3 +337,12 @@ def test_tray_authorization_status_uses_canonical_shop_ids():
     assert "contexts.Any(x => string.Equals(x.ShopId, shop.ShopId" in tray
     assert "x.ShopId" in menu
     assert "row.Shop.ShopId" in menu
+
+
+def test_shop_token_document_rejects_conflicting_shop_id_and_legacy_shop_key():
+    source = read("src/Bot/ShopScope/ShopTokenStore.cs")
+    assert 'JsonProperty("shop_id")' in source
+    assert 'JsonProperty("shop_key")' in source
+    assert "LegacyShopKey" in source
+    assert "NormalizeDocumentShopId(document)" in source
+    assert "return false;" in source
