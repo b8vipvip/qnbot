@@ -472,7 +472,7 @@ def admin_create_shop(data: ShopAuthorizationInput, _: str = Depends(_admin)) ->
             (identity,),
         ).fetchone()
         if existing and bool(existing["enabled"]):
-            raise HTTPException(status_code=409, detail="该店铺已经拥有 ShopKey 授权，请使用重新生成操作")
+            raise HTTPException(status_code=409, detail="该店铺已经拥有 ShopAccessKey 授权，请使用重新生成操作")
         runtime_id = int(candidate["runtime_client_id"])
         if existing and int(existing["runtime_client_id"]) != runtime_id:
             raise HTTPException(status_code=409, detail="撤销记录与当前店铺运行主体不一致，禁止自动重绑")
