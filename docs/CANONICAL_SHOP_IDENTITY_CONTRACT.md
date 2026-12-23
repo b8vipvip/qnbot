@@ -72,4 +72,6 @@ The authorization registry already enforces uniqueness for `shop_identity_key` a
 
 ## Remaining versioned request-body migration
 
-Some established runtime payloads still serialize `shop_key` as a ShopId compatibility field even though their HTTP identity header is parsed through `request_shop_id()`. In particular, conversation/image knowledge payloads currently compare the canonical header ShopId with the legacy body `shop_key`. This field is **not** ShopAccessKey. A follow-up protocol version should add `shop_id`, reject conflicting dual values, continue accepting old `shop_key` payloads, and dual-write until the oldest supported client is retired. No existing database `shop_key` column should be renamed as part of that protocol migration.
+The image chunk-upload session creation endpoint now accepts canonical `shop_id`, continues accepting legacy `shop_key`, rejects conflicting dual values, and the current Windows client dual-writes both fields. Its persisted upload-session table deliberately retains its historical `shop_key` column as ShopId.
+
+Other established runtime payloads still serialize `shop_key` as a ShopId compatibility field even though their HTTP identity header is parsed through `request_shop_id()`. In particular, the regular conversation/image-knowledge sync request body still needs a versioned `shop_id` addition, conflict validation, legacy acceptance and client dual-write. These fields are **not** ShopAccessKey. No existing database `shop_key` column should be renamed as part of that protocol migration.
