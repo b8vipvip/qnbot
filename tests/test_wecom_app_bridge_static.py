@@ -32,7 +32,7 @@ def test_handoff_reply_is_sent_to_exact_shop_seller_and_buyer_then_learned():
     assert "KnowledgeLearningService.QueueLearn" not in source
     assert '"人工回复-企业微信应用"' in source
     assert "ReplyDeduplicationService.RememberDelivered" in source
-    assert "ShopIdentityResolver.Resolve(qn.Seller).ShopKey" in source
+    assert "ShopIdentityResolver.Resolve(qn.Seller).ShopId" in source
     assert "QN.CurQN" not in source
 
 
@@ -41,7 +41,7 @@ def test_notification_channel_creates_shop_bound_server_ticket():
     assert "企业微信应用消息=" in source
     assert "WeComAppBridgeClient.SendNotificationAsync" in source
     assert "BuildMessage" in source
-    assert "ShopKey" in source
+    assert "ShopId" in source
     assert "ShopSettingsScope.Enter(shop)" in source
 
 
