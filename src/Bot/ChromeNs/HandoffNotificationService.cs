@@ -111,8 +111,8 @@ namespace Bot.ChromeNs
 
             var cfg = BotFeatureStore.GetAutoReplyRules();
             if (cfg == null || !cfg.EnableHandoffNotification) return;
-            var shopKey = shop == null ? "legacy" : shop.ShopId;
-            var key = shopKey + "#" + Normalize(seller) + "#" + Normalize(buyer) + "#" + Normalize(question);
+            var shopId = shop == null ? "legacy" : shop.ShopId;
+            var key = shopId + "#" + Normalize(seller) + "#" + Normalize(buyer) + "#" + Normalize(question);
             var now = DateTime.Now;
             DateTime reservationExpires;
             if (!TryReserveRecent(key, now, cfg.NotificationCooldownMinutes, out reservationExpires)) return;
@@ -157,18 +157,18 @@ namespace Bot.ChromeNs
         }
 
         internal static bool QueueReceptionWorkflowHandoff(
-            string seller, string buyer, string question, string shopKey, string flowId)
+            string seller, string buyer, string question, string shopId, string flowId)
         {
             seller = (seller ?? string.Empty).Trim();
             buyer = (buyer ?? string.Empty).Trim();
             question = question ?? string.Empty;
-            shopKey = (shopKey ?? string.Empty).Trim();
-            if (seller.Length == 0 || buyer.Length == 0 || shopKey.Length == 0) return false;
+            shopId = (shopId ?? string.Empty).Trim();
+            if (seller.Length == 0 || buyer.Length == 0 || shopId.Length == 0) return false;
 
             ShopContext shop;
-            try { shop = ShopContextLocator.ResolveRuntimeByShopId(shopKey); }
+            try { shop = ShopContextLocator.ResolveRuntimeByShopId(shopId); }
             catch { return false; }
-            if (shop == null || !string.Equals(shop.ShopId, shopKey, StringComparison.Ordinal)
+            if (shop == null || !string.Equals(shop.ShopId, shopId, StringComparison.Ordinal)
                 || !string.Equals(shop.SellerNick, seller, StringComparison.OrdinalIgnoreCase))
                 return false;
 
@@ -188,7 +188,7 @@ namespace Bot.ChromeNs
                     || cfg.NotifyDingTalk || cfg.NotifyEmail || WeComAppBridgeClient.IsConfigured()))
                 return false;
 
-            var key = shopKey + "#" + Normalize(seller) + "#" + Normalize(buyer)
+            var key = shopId + "#" + Normalize(seller) + "#" + Normalize(buyer)
                 + "#workflow#" + Normalize(flowId);
             var now = DateTime.Now;
             DateTime reservationExpires;
@@ -217,11 +217,11 @@ namespace Bot.ChromeNs
                         BuildMessage(seller, buyer, question, decision),
                         seller, buyer, question, decision, false);
                     notificationSucceeded = HasSuccessfulChannel(result);
-                    Log.Info("Reception Agent转人工通知结果：shop=" + shopKey + ", flow=" + flowId + ", " + result);
+                    Log.Info("Reception Agent转人工通知结果：shop=" + shopId + ", flow=" + flowId + ", " + result);
                 }
                 catch (Exception ex)
                 {
-                    Log.Info("Reception Agent转人工通知异常：shop=" + shopKey + ", flow=" + flowId + ", " + ex.Message);
+                    Log.Info("Reception Agent转人工通知异常：shop=" + shopId + ", flow=" + flowId + ", " + ex.Message);
                 }
                 finally
                 {
