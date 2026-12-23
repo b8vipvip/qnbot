@@ -778,3 +778,51 @@ def test_image_routes_use_canonical_shop_header(module_name):
     with pytest.raises(HTTPException) as caught:
         parse(request({"x-shop-id": "shop-a", "x-shop-key": "shop-b"}))
     assert caught.value.status_code == 400
+
+
+def test_runtime_client_enforces_shop_access_key_and_shop_id_pair_without_cross_shop_fallback(tmp_path):
+    cp = setup(tmp_path)
+    secret_a = provision(cp)
+    identity_a = "qn_deterministic12"
+    issued_b = auth.admin_create_shop(auth.ShopAuthorizationInput(
+        shop_identity_key="qn_secondshopid12",
+        name="Seller B",
+        seller="Seller B",
+    ), "admin")
+    secret_b = issued_b["shop_access_key"]
+    identity_b = "qn_secondshopid12"
+
+    def request(secret, identity):
+        return type("Request", (), {
+            "headers": {
+                "authorization": "Bearer " + secret,
+                "x-shop-id": identity,
+            },
+            "url": type("Url", (), {"path": "/api/runtime/v1/knowledge/sync"})(),
+        })()
+
+    client_a = core._runtime_client(request(secret_a, identity_a))
+    client_b = core._runtime_client(request(secret_b, identity_b))
+    assert client_a["shop_id"] == identity_a
+    assert client_b["shop_id"] == identity_b
+    assert client_a["id"] != client_b["id"]
+
+    # A valid credential for one shop cannot be paired with another shop's
+    # canonical identity header. No legacy-token or nickname fallback may help.
+    for secret, wrong_identity in ((secret_a, identity_b), (secret_b, identity_a)):
+        with pytest.raises(HTTPException) as mismatch:
+            core._runtime_client(request(secret, wrong_identity))
+        assert mismatch.value.status_code == 403
+        assert mismatch.value.detail == "ShopKey 与当前店铺身份不匹配"
+
+    # Revoking one shop must not revoke or grant access to the other shop.
+    with cp.db() as conn:
+        conn.execute(
+            "UPDATE bot_shop_authorizations SET enabled=0 WHERE shop_identity_key=?",
+            (identity_a,),
+        )
+    with pytest.raises(HTTPException) as revoked:
+        core._runtime_client(request(secret_a, identity_a))
+    assert revoked.value.status_code == 403
+    still_valid_b = core._runtime_client(request(secret_b, identity_b))
+    assert still_valid_b["shop_id"] == identity_b
