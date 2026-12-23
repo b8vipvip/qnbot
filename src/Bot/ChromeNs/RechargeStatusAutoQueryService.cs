@@ -419,6 +419,7 @@ namespace Bot.ChromeNs
             {
                 request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
                 request.Headers.TryAddWithoutValidation("X-Shop-Id", shop.ShopId);
+                request.Headers.TryAddWithoutValidation("X-Shop-Key", shop.ShopKey);
                 request.Headers.TryAddWithoutValidation("Accept", "application/json");
                 request.Headers.TryAddWithoutValidation("User-Agent", "qianniu-bot-recharge-query/1.0");
                 request.Content = new StringContent(
@@ -501,6 +502,7 @@ namespace Bot.ChromeNs
                             {
                                 request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
                                 request.Headers.TryAddWithoutValidation("X-Shop-Id", shop.ShopId);
+                                request.Headers.TryAddWithoutValidation("X-Shop-Key", shop.ShopKey);
                                 request.Headers.TryAddWithoutValidation("Accept", "application/json");
                                 using (var response = await Http.SendAsync(request))
                                 {
