@@ -173,7 +173,7 @@ def test_attached_bot_auto_reply_toggle_reads_and_writes_exact_shop_scope():
     assert "ShopScopedUiBridge.Get(window)" in resolver
     assert "ActiveShopSessionRegistry.GetActiveShopId()" in resolver
     assert "ResolveRuntimeByShopId(activeShopId)" in resolver
-    assert "DeskSellerBindingRegistry.GetShopKey(desk)" in resolver
+    assert "DeskSellerBindingRegistry.GetShopId(desk)" in resolver
     assert "IsMappedToDeskForReadOnlyUi(desk, activeShop)" in resolver
     assert "activeShopId.Length > 0" in resolver
     assert "IsBoundToDeskForReadOnlyUi(desk, seller, boundShopKey)" in resolver
