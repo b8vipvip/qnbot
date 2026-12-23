@@ -60,7 +60,7 @@ namespace Bot.ChromeNs
 
     /// <summary>
     /// Turns AI workflow proposals into active catalog entries only when every claim
-    /// can be bound to exact ShopKey-scoped buyer, human-reply, visual and order evidence.
+    /// can be bound to exact ShopId-scoped buyer, human-reply, visual and order evidence.
     /// AI has no administrator approval dependency, but it cannot invent source evidence.
     /// </summary>
     internal static class ReceptionWorkflowAgentService
@@ -117,21 +117,21 @@ namespace Bot.ChromeNs
         internal static ReceptionWorkflowEvidenceContext BuildEvidenceContext(
             string seller,
             string buyer,
-            string shopKey,
+            string shopId,
             IList<ConversationContextTurn> turns,
             IList<BotConversationHistoryEntity> cards)
         {
             var context = new ReceptionWorkflowEvidenceContext();
             seller = Clean(seller, 160);
             buyer = Clean(buyer, 160);
-            shopKey = Clean(shopKey, 200);
-            if (seller.Length == 0 || buyer.Length == 0 || shopKey.Length == 0) return context;
+            shopId = Clean(shopId, 200);
+            if (seller.Length == 0 || buyer.Length == 0 || shopId.Length == 0) return context;
 
             ShopContext shop;
-            try { shop = ShopContextLocator.ResolveRuntimeByShopKey(shopKey); }
+            try { shop = ShopContextLocator.ResolveRuntimeByShopId(shopId); }
             catch { return context; }
             if (shop == null || !shop.HasStableSellerId
-                || !string.Equals(shop.ShopKey, shopKey, StringComparison.Ordinal)
+                || !string.Equals(shop.ShopId, shopId, StringComparison.Ordinal)
                 || !string.Equals(shop.SellerNick, seller, StringComparison.OrdinalIgnoreCase)) return context;
 
             string configuredSuffix;
@@ -165,7 +165,7 @@ namespace Bot.ChromeNs
                 {
                     Alias = alias,
                     Kind = kind,
-                    Digest = Digest(shopKey + "|" + seller + "|" + buyer + "|" + nativeMessageId),
+                    Digest = Digest(shopId + "|" + seller + "|" + buyer + "|" + nativeMessageId),
                     MessageKey = nativeMessageId,
                     ReplyText = kind == "manual_correction" ? summary : string.Empty,
                     Summary = summary,
@@ -181,7 +181,7 @@ namespace Bot.ChromeNs
             try
             {
                 visualEvidence = RecentVisualContextService.GetRecentWorkflowEvidence(
-                    shopKey, seller, buyer, 12);
+                    shopId, seller, buyer, 12);
             }
             catch (Exception ex)
             {
@@ -200,7 +200,7 @@ namespace Bot.ChromeNs
                 {
                     Alias = alias,
                     Kind = "vision_observation",
-                    Digest = Digest(shopKey + "|" + seller + "|" + buyer + "|" + visual.MessageKey),
+                    Digest = Digest(shopId + "|" + seller + "|" + buyer + "|" + visual.MessageKey),
                     MessageKey = visual.MessageKey,
                     Summary = summary,
                     ObservedAtUtcTicks = visual.ObservedAtTicks <= 0 ? 0
@@ -211,12 +211,12 @@ namespace Bot.ChromeNs
             }
 
             List<OrderSnapshot> orders;
-            try { orders = OrderGuidanceDeliveryGuard.GetRecentOrderSnapshots(seller, buyer, 12, shopKey); }
+            try { orders = OrderGuidanceDeliveryGuard.GetRecentOrderSnapshots(seller, buyer, 12, shopId); }
             catch { orders = new List<OrderSnapshot>(); }
             var orderIndex = 0;
             foreach (var order in (orders ?? new List<OrderSnapshot>())
                 .Where(x => x != null
-                    && string.Equals(x.ShopKey, shopKey, StringComparison.Ordinal)
+                    && string.Equals(x.ShopKey, shopId, StringComparison.Ordinal)
                     && string.Equals(x.Seller, seller, StringComparison.OrdinalIgnoreCase)
                     && string.Equals(x.Buyer, buyer, StringComparison.OrdinalIgnoreCase)
                     && !string.IsNullOrWhiteSpace(x.OrderId)
@@ -240,7 +240,7 @@ namespace Bot.ChromeNs
                 {
                     Alias = alias,
                     Kind = "order_snapshot",
-                    Digest = Digest(shopKey + "|" + order.OrderId + "|" + order.RawCardHash),
+                    Digest = Digest(shopId + "|" + order.OrderId + "|" + order.RawCardHash),
                     ProductId = Clean(order.ItemId, 128),
                     SkuId = Clean(order.SkuId, 128),
                     Summary = summary,
@@ -258,7 +258,7 @@ namespace Bot.ChromeNs
             {
                 AccountVisualEvidence accountEvidence;
                 if (RecentVisualContextService.TryGetRecentAccountEvidence(
-                    shopKey, seller, buyer, out accountEvidence)
+                    shopId, seller, buyer, out accountEvidence)
                     && accountEvidence != null
                     && !string.IsNullOrWhiteSpace(accountEvidence.MessageKey))
                 {
@@ -274,7 +274,7 @@ namespace Bot.ChromeNs
                     {
                         Alias = alias,
                         Kind = "account_evidence",
-                        Digest = Digest(shopKey + "|" + seller + "|" + buyer + "|"
+                        Digest = Digest(shopId + "|" + seller + "|" + buyer + "|"
                             + accountEvidence.MessageKey + "|account_evidence"),
                         MessageKey = accountEvidence.MessageKey,
                         Summary = summary,
@@ -368,7 +368,7 @@ namespace Bot.ChromeNs
             ReceptionWorkflowEvidenceContext evidence,
             bool handoffConfigured,
             string buyer,
-            string shopKey,
+            string shopId,
             out JObject flow,
             out string reason)
         {
@@ -455,7 +455,7 @@ namespace Bot.ChromeNs
                 return false;
             }
 
-            // Product scope is derived from exact ShopKey-scoped order snapshots
+            // Product scope is derived from exact ShopId-scoped order snapshots
             // already selected as evidence. A user-maintained product whitelist is
             // neither required nor authoritative for Knowledge V2 Agent workflows.
             var productIds = requiresOrderEvidence
@@ -644,7 +644,7 @@ namespace Bot.ChromeNs
                 .ToLowerInvariant();
             if (normalizedName.Length == 0)
                 normalizedName = string.Join(",", trigger);
-            var idMaterial = shopKey + "|" + string.Join(",", productIds.OrderBy(x => x, StringComparer.Ordinal))
+            var idMaterial = shopId + "|" + string.Join(",", productIds.OrderBy(x => x, StringComparer.Ordinal))
                 + "|" + normalizedName;
             var flowId = "wf-" + Digest(idMaterial).Substring(0, 24);
             var sourceEvidence = new JArray(selected.Take(12).Select(x => new JObject
@@ -674,16 +674,16 @@ namespace Bot.ChromeNs
         internal static ReceptionWorkflowPublishResult PublishProposals(
             string seller,
             string buyer,
-            string shopKey,
+            string shopId,
             JArray proposals,
             ReceptionWorkflowEvidenceContext evidence)
         {
             var result = new ReceptionWorkflowPublishResult();
             seller = Clean(seller, 160);
             buyer = Clean(buyer, 160);
-            shopKey = Clean(shopKey, 200);
+            shopId = Clean(shopId, 200);
             if (proposals == null || proposals.Count == 0) return result;
-            if (seller.Length == 0 || buyer.Length == 0 || shopKey.Length == 0
+            if (seller.Length == 0 || buyer.Length == 0 || shopId.Length == 0
                 || evidence == null || evidence.References.Count == 0)
             {
                 result.SkippedCount = proposals.Count;
@@ -695,7 +695,7 @@ namespace Bot.ChromeNs
             }
 
             ShopContext shop;
-            try { shop = ShopContextLocator.ResolveRuntimeByShopKey(shopKey); }
+            try { shop = ShopContextLocator.ResolveRuntimeByShopId(shopId); }
             catch
             {
                 result.SkippedCount = proposals.Count;
@@ -703,7 +703,7 @@ namespace Bot.ChromeNs
                 return result;
             }
             if (shop == null || !shop.HasStableSellerId
-                || !string.Equals(shop.ShopKey, shopKey, StringComparison.Ordinal)
+                || !string.Equals(shop.ShopId, shopId, StringComparison.Ordinal)
                 || !string.Equals(shop.SellerNick, seller, StringComparison.OrdinalIgnoreCase))
             {
                 result.SkippedCount = proposals.Count;
@@ -744,7 +744,7 @@ namespace Bot.ChromeNs
                     try
                     {
                         validProposal = TryBuildFlow(
-                            proposal, evidence, handoffConfigured, buyer, shopKey, out flow, out reason);
+                            proposal, evidence, handoffConfigured, buyer, shopId, out flow, out reason);
                     }
                     catch (Exception ex)
                     {
@@ -776,7 +776,7 @@ namespace Bot.ChromeNs
                 {
                     try
                     {
-                        var catalog = JObject.Parse(ReceptionWorkflowCatalogService.GetActiveJson(seller, shopKey));
+                        var catalog = JObject.Parse(ReceptionWorkflowCatalogService.GetActiveJson(seller, shopId));
                         var flows = catalog["flows"] as JArray ?? new JArray();
                         foreach (var flow in built)
                         {
@@ -810,8 +810,8 @@ namespace Bot.ChromeNs
                             else flows.Add(flow);
                         }
                         catalog["flows"] = flows;
-                        ReceptionWorkflowCatalogService.Publish(seller, catalog.ToString(), shopKey);
-                        ReceptionWorkflowRuntimeService.InvalidateShop(shopKey);
+                        ReceptionWorkflowCatalogService.Publish(seller, catalog.ToString(), shopId);
+                        ReceptionWorkflowRuntimeService.InvalidateShop(shopId);
                         result.PublishedCount = built.Count;
                         foreach (var item in result.Items.Where(x => !string.IsNullOrWhiteSpace(x.FlowId)))
                         {
