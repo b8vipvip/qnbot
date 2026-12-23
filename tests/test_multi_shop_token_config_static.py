@@ -88,7 +88,7 @@ def test_runtime_auth_uses_shopkey_bearer_and_checks_legacy_shop_identity():
     assert 'client["shop_id"] != shop_identity' in auth
     assert "authenticate_client_token(credential)" in auth
     assert "sync_legacy_binding" in auth
-    assert "缺少店铺授权 ShopKey" in auth
+    assert "缺少店铺授权凭据（ShopAccessKey）" in auth
 
 
 def test_streaming_and_wecom_runtime_paths_share_the_shopkey_auth_boundary():
@@ -168,7 +168,7 @@ def test_tray_shop_manager_lists_logged_in_shops_and_verifies_shopkey_before_dpa
     assert "ShopTokenBindingService.ClaimAsync(row.Shop, key.Trim(), false)" in tray
     assert "SaveToken(key.Trim())" in tray
     assert "ShopBindingManagementService.UnbindAsync(row.Shop)" in tray
-    assert "Clipboard.SetText(row.Shop.ShopKey)" in tray
+    assert "Clipboard.SetText(row.Shop.ShopId)" in tray
     assert "不会停用服务端授权，也不会删除店铺数据" in tray
 
 
@@ -191,7 +191,7 @@ def test_web_console_login_uses_shopkey_and_session_is_scoped_to_one_shop():
     script = read("services/api-control-plane/static/bot-web-v2.js")
     page = read("services/api-control-plane/static/bot-web.html")
     assert "qianniuBotWebShopCredential" in script
-    assert "使用服务端分配给当前店铺的 ShopKey 登录" in page
+    assert "使用服务端分配给当前店铺的 ShopAccessKey 登录" in page
     assert "qns_..." in page
 
 
@@ -200,7 +200,7 @@ def test_global_ai_endpoint_export_never_contains_shopkey_credentials():
     config = read("src/Bot/Options/CtlRobotOptions.ControlPlane.cs")
     assert '["clientToken"]' not in portability
     assert 'obj["clientToken"]' not in portability
-    assert "ShopKey 不包含在导出文件中" in portability
+    assert "ShopAccessKey 不包含在导出文件中" in portability
     assert "ShopSettingsScope.Current" in config
     assert "endpoint.ApiKey = string.Empty;" in config
     assert "SaveControlPlaneValue(ControlPlaneTokenKey" not in config
