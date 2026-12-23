@@ -1,0 +1,21 @@
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def test_settings_identity_failure_has_machine_readable_reason_and_safe_guidance():
+    source = (ROOT / "src" / "Bot" / "AssistWindow" / "Widget" / "RightPanel.SettingsEntry.cs").read_text(encoding="utf-8-sig")
+    assert 'status=settings_identity_unresolved' in source
+    assert '"shop_id_unresolved"' in source
+    assert '"seller_display_unresolved"' in source
+    assert 'titleClass=' in source
+    assert 'shopRef=none' in source
+    assert '稳定的 TargetId/Display 信息' in source
+    assert '不能仅凭昵称猜测' in source
+
+
+def test_settings_identity_failure_does_not_weaken_send_authority():
+    source = (ROOT / "src" / "Bot" / "AssistWindow" / "Widget" / "RightPanel.SettingsEntry.cs").read_text(encoding="utf-8-sig")
+    assert 'WndOption.MyShow(shopContext, Wnd)' in source
+    assert 'ActiveShopSessionRegistry' not in source
+    assert 'ValidateNativeSend' not in source
