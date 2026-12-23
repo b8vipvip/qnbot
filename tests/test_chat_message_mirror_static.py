@@ -88,7 +88,7 @@ def test_mirror_renderer_is_wired_into_windows_build():
 def test_message_mirror_identity_and_reads_include_shop_key():
     robot = read("src/Bot/AssistWindow/Widget/Robot/CtlRobot.xaml.cs")
     mirror = read("src/Bot/AssistWindow/Widget/Robot/CtlRobot.MessageMirror.cs")
-    assert "BuildConversationKey(shopKey, seller, buyer)" in robot
+    assert "BuildConversationKey(shopId, seller, buyer)" in robot
     assert "_messageMirrorShopId" in mirror
     assert "ShopIdentityResolver.Resolve(qn.Seller).ShopId" in mirror
     assert "LoadMessageMirrorTurns(QN qn, string seller, string buyer)" in mirror
@@ -219,7 +219,7 @@ def test_read_only_bot_panel_identity_checks_do_not_require_qianniu_foreground()
         "private void RefreshConversations()", 1
     )[0]
     assert "IsCurrentSessionForReadOnlyUi(current)" in reshow
-    assert "IsBoundToDeskForReadOnlyUi(_desk, seller, shopKey)" in reshow
+    assert "IsBoundToDeskForReadOnlyUi(_desk, seller, shopId)" in reshow
     assert "IsActive(current)" not in reshow
 
     coordinator = read("src/Bot/ChromeNs/MultiShopRuntimeSessionCoordinator.cs")
