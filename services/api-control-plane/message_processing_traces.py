@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-import bot_shop_authorization as shop_authorization
-
 import csv
 import io
 import json
@@ -205,7 +203,7 @@ def _beijing_time(value: str) -> str:
 def runtime_trace_batch(data: TraceBatchInput, request: Request) -> Dict[str, Any]:
     client = core._runtime_client(request)
     client_id = int(client["id"])
-    shop_key = _safe(shop_authorization.request_shop_id(request), 160)
+    shop_key = _safe(request.headers.get("x-shop-key") or "", 160)
     if not shop_key:
         raise HTTPException(status_code=400, detail="缺少 X-Shop-Key")
     if shop_key != str(client.get("shop_key") or ""):
