@@ -112,7 +112,7 @@ def test_shop_context_exposes_one_canonical_shop_id_and_legacy_name_is_same_valu
     source = read("src/Bot/ShopScope/ShopContext.cs")
     assert "public string ShopId { get; private set; }" in source
     assert "public string ShopKey { get { return ShopId; } }" in source
-    assert "ShopId = Require(shopKey, nameof(shopKey));" in source
+    assert "ShopId = Require(shopId, nameof(shopId));" in source
     assert "the exact same value" in source
     assert "must never be treated as an authentication secret" in source
 
