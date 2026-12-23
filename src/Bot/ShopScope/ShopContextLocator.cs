@@ -50,7 +50,7 @@ namespace Bot.ShopScope
                 if (IsQianniuShopId(sellerNick)
                     && !string.Equals(current.ShopId, sellerNick, StringComparison.Ordinal))
                     throw new InvalidOperationException(
-                        "请求的ShopKey与当前店铺作用域不一致，已阻止跨店访问。");
+                        "请求的ShopId与当前店铺作用域不一致，已阻止跨店访问。");
 
                 if (sellerNick.Length > 0 && !IsQianniuShopId(sellerNick))
                 {
@@ -130,12 +130,12 @@ namespace Bot.ShopScope
             {
                 if (!profile.HasStableSellerId)
                 {
-                    var normalizedNick = ShopIdGenerator.NormalizeFallbackNickname(
+                    var normalizedNick = ShopKeyGenerator.NormalizeFallbackNickname(
                         GetProfileSellerNick(profile));
                     if (normalizedNick.Length > 0 && profiles.Any(x => x != null
                         && !string.Equals(x.ShopId, shopId, StringComparison.Ordinal)
                         && string.Equals(
-                            ShopIdGenerator.NormalizeFallbackNickname(GetProfileSellerNick(x)),
+                            ShopKeyGenerator.NormalizeFallbackNickname(GetProfileSellerNick(x)),
                             normalizedNick,
                             StringComparison.Ordinal)))
                         throw new AmbiguousShopIdentityException(
