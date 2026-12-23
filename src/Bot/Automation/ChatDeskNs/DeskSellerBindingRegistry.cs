@@ -158,48 +158,49 @@ namespace Bot.Automation.ChatDeskNs
         /// </summary>
         internal static string ResolveMappedShopIdForReadOnlyUi(Desk desk)
         {
-            return ResolveMappedShopKeyForReadOnlyUi(desk);
-        }
-
-        internal static string ResolveMappedShopKeyForReadOnlyUi(Desk desk)
-        {
             if (desk == null || !desk.IsAlive || desk.Hwnd == null) return string.Empty;
 
-            var activeShopKey = NormalizeSeller(ActiveShopSessionRegistry.GetActiveShopKey());
-            if (activeShopKey.Length > 0)
+            var activeShopId = NormalizeSeller(ActiveShopSessionRegistry.GetActiveShopId());
+            if (activeShopId.Length > 0)
             {
                 int activeHwnd;
-                if (ShopToHwnd.TryGetValue(activeShopKey, out activeHwnd)
+                if (ShopToHwnd.TryGetValue(activeShopId, out activeHwnd)
                     && activeHwnd == desk.Hwnd.Handle
-                    && IsAuthenticatedShopForReadOnlyDesk(activeShopKey))
-                    return activeShopKey;
+                    && IsAuthenticatedShopForReadOnlyDesk(activeShopId))
+                    return activeShopId;
             }
 
-            string cachedShopKey;
-            if (ActiveShopByHwnd.TryGetValue(desk.Hwnd.Handle, out cachedShopKey))
+            string cachedShopId;
+            if (ActiveShopByHwnd.TryGetValue(desk.Hwnd.Handle, out cachedShopId))
             {
-                cachedShopKey = NormalizeSeller(cachedShopKey);
+                cachedShopId = NormalizeSeller(cachedShopId);
                 int mappedHwnd;
-                if (cachedShopKey.Length > 0
-                    && ShopToHwnd.TryGetValue(cachedShopKey, out mappedHwnd)
+                if (cachedShopId.Length > 0
+                    && ShopToHwnd.TryGetValue(cachedShopId, out mappedHwnd)
                     && mappedHwnd == desk.Hwnd.Handle
-                    && IsAuthenticatedShopForReadOnlyDesk(cachedShopKey))
-                    return cachedShopKey;
+                    && IsAuthenticatedShopForReadOnlyDesk(cachedShopId))
+                    return cachedShopId;
             }
 
             return string.Empty;
         }
 
-        private static bool IsAuthenticatedShopForReadOnlyDesk(string shopKey)
+        internal static string ResolveMappedShopKeyForReadOnlyUi(Desk desk)
+        {
+            // Compatibility alias; the resolved value is the non-secret ShopId.
+            return ResolveMappedShopIdForReadOnlyUi(desk);
+        }
+
+        private static bool IsAuthenticatedShopForReadOnlyDesk(string shopId)
         {
             try
             {
-                var context = ShopContextLocator.ResolveRuntimeByShopKey(shopKey);
+                var context = ShopContextLocator.ResolveRuntimeByShopId(shopId);
                 return context != null
-                    && !string.IsNullOrWhiteSpace(context.ShopKey)
-                    && string.Equals(NormalizeSeller(context.ShopKey), shopKey, StringComparison.Ordinal)
+                    && !string.IsNullOrWhiteSpace(context.ShopId)
+                    && string.Equals(NormalizeSeller(context.ShopId), shopId, StringComparison.Ordinal)
                     && !string.IsNullOrWhiteSpace(context.SellerNick)
-                    && IsAuthenticatedShop(context.SellerNick, shopKey);
+                    && IsAuthenticatedShop(context.SellerNick, shopId);
             }
             catch
             {
@@ -212,9 +213,9 @@ namespace Bot.Automation.ChatDeskNs
             if (desk == null || !desk.IsAlive || desk.Hwnd == null || shop == null
                 || string.IsNullOrWhiteSpace(shop.ShopKey)
                 || string.IsNullOrWhiteSpace(shop.SellerNick)) return false;
-            if (!IsAuthenticatedShop(shop.SellerNick, shop.ShopKey)) return false;
+            if (!IsAuthenticatedShop(shop.SellerNick, shop.ShopId)) return false;
             int mappedHwnd;
-            return ShopToHwnd.TryGetValue(shop.ShopKey, out mappedHwnd)
+            return ShopToHwnd.TryGetValue(shop.ShopId, out mappedHwnd)
                 && mappedHwnd == desk.Hwnd.Handle;
         }
 
