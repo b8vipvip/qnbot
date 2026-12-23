@@ -17,7 +17,7 @@ def test_active_shop_uses_focused_webview_and_stable_identity():
     assert "ActiveShopWebViewProbe" in source
     assert "document.hasFocus" in source
     assert "visibilityState" in source
-    assert "ShopIdentityResolver.Resolve(qn.Seller).ShopKey" in source
+    assert "ShopIdentityResolver.Resolve(qn.Seller).ShopId" in source
     assert "qn.Seller.TargetId" in source
     assert "CDP会话不一致" in source
     assert "TotalMilliseconds < 2500" in source
@@ -91,7 +91,7 @@ def test_shop_context_locator_exposes_canonical_shop_id_resolvers_with_legacy_al
     assert "ShopId = Require(shopId, nameof(shopId))" in context
     assert "ResolveRuntimeByShopId(string shopId)" in locator
     assert "FindConnectedQnByShopId(string shopId" in locator
-    assert "return ResolveRuntimeByShopId(shopId)" in locator
+    assert "return ResolveRuntimeByShopId(shopKey)" in locator
     assert "return FindConnectedQnByShopId(shopId, sessionId)" in locator
     assert "GetActiveShopId()" in sessions
     assert "return GetActiveShopId()" in sessions
