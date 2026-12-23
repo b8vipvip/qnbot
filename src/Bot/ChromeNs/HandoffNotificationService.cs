@@ -111,7 +111,7 @@ namespace Bot.ChromeNs
 
             var cfg = BotFeatureStore.GetAutoReplyRules();
             if (cfg == null || !cfg.EnableHandoffNotification) return;
-            var shopKey = shop == null ? "legacy" : shop.ShopKey;
+            var shopKey = shop == null ? "legacy" : shop.ShopId;
             var key = shopKey + "#" + Normalize(seller) + "#" + Normalize(buyer) + "#" + Normalize(question);
             var now = DateTime.Now;
             DateTime reservationExpires;
@@ -166,9 +166,9 @@ namespace Bot.ChromeNs
             if (seller.Length == 0 || buyer.Length == 0 || shopKey.Length == 0) return false;
 
             ShopContext shop;
-            try { shop = ShopContextLocator.ResolveRuntimeByShopKey(shopKey); }
+            try { shop = ShopContextLocator.ResolveRuntimeByShopId(shopKey); }
             catch { return false; }
-            if (shop == null || !string.Equals(shop.ShopKey, shopKey, StringComparison.Ordinal)
+            if (shop == null || !string.Equals(shop.ShopId, shopKey, StringComparison.Ordinal)
                 || !string.Equals(shop.SellerNick, seller, StringComparison.OrdinalIgnoreCase))
                 return false;
 
@@ -254,8 +254,8 @@ namespace Bot.ChromeNs
         {
             var shop = ShopSettingsScope.Current;
             return (decision.AllowAutoReply ? "【千牛Bot自动答复风险提醒】" : "【千牛Bot显式接待流程提醒】")
-                + "\n店铺：" + (shop == null ? "未知" : Safe(shop.DisplayName ?? shop.ShopKey, 100))
-                + "\nShopKey：" + (shop == null ? "legacy" : shop.ShopKey)
+                + "\n店铺：" + (shop == null ? "未知" : Safe(shop.DisplayName ?? shop.ShopId, 100))
+                + "\nShopId：" + (shop == null ? "legacy" : shop.ShopId)
                 + "\n时间：" + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss")
                 + "\n客服：" + Safe(seller, 80)
                 + "\n买家：" + Safe(buyer, 80)
