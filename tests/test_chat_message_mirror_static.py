@@ -90,7 +90,7 @@ def test_message_mirror_identity_and_reads_include_shop_key():
     mirror = read("src/Bot/AssistWindow/Widget/Robot/CtlRobot.MessageMirror.cs")
     assert "BuildConversationKey(shopKey, seller, buyer)" in robot
     assert "_messageMirrorShopId" in mirror
-    assert "ShopIdentityResolver.Resolve(qn.Seller).ShopKey" in mirror
+    assert "ShopIdentityResolver.Resolve(qn.Seller).ShopId" in mirror
     assert "LoadMessageMirrorTurns(QN qn, string seller, string buyer)" in mirror
     assert "ShopContextLocator.ResolveRuntimeBySeller(qn)" in mirror
     assert "using (ShopSettingsScope.Enter(shop))" in mirror
