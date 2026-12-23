@@ -14,7 +14,7 @@ def test_qianniu_one_hwnd_can_host_multiple_authenticated_sellers():
     assert "同一Desk不能绑定两个seller" not in source
     assert "desk.Dispose();" not in source
     assert "new QnChatWnd(seller, hwnd, pid)" not in source
-    assert "共享千牛窗口活动ShopKey已切换" in source
+    assert "共享千牛窗口活动ShopId已切换" in source
 
 
 def test_native_rpa_is_gated_by_active_seller_not_only_shared_hwnd():
