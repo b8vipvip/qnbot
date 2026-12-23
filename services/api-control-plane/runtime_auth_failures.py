@@ -31,7 +31,7 @@ class RuntimeAuthFailureTracker:
         if not token:
             return "missing", 0, "none"
         digest = self._cp.hash_token(token)
-        shop_identity = (request.headers.get("x-shop-key") or "").strip()
+        shop_identity = bot_shop_authorization.request_shop_id(request)
         with self._cp.db() as conn:
             tables = conn.execute(
                 "SELECT 1 FROM sqlite_master WHERE type='table' AND name='bot_shop_authorizations'"
@@ -81,7 +81,7 @@ class RuntimeAuthFailureTracker:
 
     def record(self, request: Request) -> None:
         reason, client_id, credential_id = self._source(request)
-        shop_key = self._header(request.headers.get("x-shop-key", ""), 80)
+        shop_key = self._header(bot_shop_authorization.request_shop_id(request), 80)
         agent = self._header(request.headers.get("user-agent", ""), 96) or "other"
         key = (
             reason, client_id, credential_id, shop_key, agent,
