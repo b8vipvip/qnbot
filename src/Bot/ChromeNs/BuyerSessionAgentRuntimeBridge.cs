@@ -78,10 +78,10 @@ namespace Bot.ChromeNs
             long generation,
             DateTime acceptedAtUtc)
         {
-            shopKey = Normalize(shopId);
+            shopId = Normalize(shopId);
             seller = Normalize(seller);
             buyer = Normalize(buyer);
-            if (shopKey.Length == 0 || seller.Length == 0 || buyer.Length == 0 || generation <= 0) return;
+            if (shopId.Length == 0 || seller.Length == 0 || buyer.Length == 0 || generation <= 0) return;
             if (string.Equals(seller, buyer, StringComparison.Ordinal)) return;
             if (acceptedAtUtc == default(DateTime)) acceptedAtUtc = DateTime.UtcNow;
             if (acceptedAtUtc.Kind != DateTimeKind.Utc) acceptedAtUtc = acceptedAtUtc.ToUniversalTime();
@@ -263,8 +263,8 @@ namespace Bot.ChromeNs
                                 Log.Info("BuyerSessionAgent忽略非买家后台通知: reason=" + nonBuyerReason);
                                 return;
                             }
-                            var shopKey = ResolveShopId(qn);
-                            if (shopKey.Length == 0)
+                            var shopId = ResolveShopId(qn);
+                            if (shopId.Length == 0)
                             {
                                 Log.ErrorWithMaxCount("BuyerSessionAgent后台通知缺少唯一ShopId，已跳过以避免跨店状态污染。", 20);
                                 return;
