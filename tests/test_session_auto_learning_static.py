@@ -92,8 +92,8 @@ def test_five_minute_session_and_shop_safe_learning():
     assert "Schedule(existing, TimeSpan.FromMinutes(InactivityMinutes));" in s
     assert "TimeSpan.FromMinutes(InactivityMinutes) - (DateTime.Now - session.LastActivityAt)" in s
     assert "TimeSpan.FromSeconds(SellerQuietSeconds) - (DateTime.Now - session.LastActivityAt)" not in s
-    assert "ShopContextLocator.ResolveRuntimeByShopId(session.ShopId)" in s
-    assert "Key(shop.ShopId, seller, buyer)" in s
+    assert "ShopContextLocator.ResolveRuntimeByShopKey(session.ShopKey)" in s
+    assert "Key(shop.ShopKey, seller, buyer)" in s
     assert "using (ShopSettingsScope.Enter(shop))" in s
     assert "CountHumanSellerTurns(turns, cards) == 0" in s
 
@@ -102,14 +102,14 @@ def test_ai_history_exposes_existing_session_learning_reports():
     ui = read("src/Bot/Knowledge/KnowledgeCenterV2AiToolsUi.cs")
     shell = read("src/Bot/Knowledge/KnowledgeCenterV2Ui.cs")
     assert "ConversationSessionLearningService.GetReportsForShop(" in ui
-    assert "_shopId, _seller, 1000" in ui
-    assert "ShopContextLocator.ResolveRuntimeByShopId(_shopId)" in ui
+    assert "_shopKey, _seller, 1000" in ui
+    assert "ShopContextLocator.ResolveRuntimeByShopKey(_shopKey)" in ui
     assert "using (ShopSettingsScope.Enter(shop))" in ui
-    assert "new KnowledgeV2AiOptimizationHistoryPage(_owner, _seller, _shopId)" in shell
+    assert "new KnowledgeV2AiOptimizationHistoryPage(_owner, _seller, _shopKey)" in shell
     assert "OpenOptimizationHistory" in shell
     assert 'new KnowledgeV2HubTab("优化记录"' not in shell
     service = read("src/Bot/ChromeNs/ConversationSessionLearningService.cs")
-    assert '"where ShopId = ? and Seller = ? order by UpdatedAtTicks desc limit "' in service
+    assert '"where ShopKey = ? and Seller = ? order by UpdatedAtTicks desc limit "' in service
     assert '"会话自动学习"' in ui
     assert "x.AppliedCount" in ui and "x.SkippedCount" in ui
 
@@ -117,7 +117,7 @@ def test_ai_history_exposes_existing_session_learning_reports():
 def test_learning_timeline_uses_same_shop_scoped_key_as_context_store():
     ctx=read("src/Bot/ChromeNs/ConversationContextStore.cs")
     bridge=read("src/Bot/ChromeNs/ConversationSessionLearningRuntimeBridge.cs")
-    assert 'return ScopeKey(seller, shopId) + "#" + (seller ?? string.Empty).Trim()' in ctx
+    assert 'return ScopeKey(seller, shopKey) + "#" + (seller ?? string.Empty).Trim()' in ctx
     assert 'States.TryGetValue(Key(seller, buyer), out state)' in ctx
     assert 'ConversationContextStore.GetExistingLearningState(seller, buyer)' in bridge
     assert '(seller ?? string.Empty).Trim() + "#" + (buyer ?? string.Empty).Trim()' not in bridge
@@ -129,7 +129,7 @@ def test_learning_history_refresh_is_typed_and_shop_scoped():
     assert 'internal static async Task<ConversationHistoryRefreshResult> RefreshLearningHistoryCompleteAsync(' in ctx
     assert 'RefreshRemoteHistoryCompleteAsync(' in bridge
     assert 'method.Invoke(null, new[] { state, seller, buyer, ccode })' not in bridge
-    assert 'ShopContextLocator.ResolveRuntimeByShopId(shopId)' in ctx
+    assert 'ShopContextLocator.ResolveRuntimeByShopKey(shopKey)' in ctx
     assert 'LearningHistoryPageSize = 100' in ctx
     assert 'LearningHistoryMaxPages = 200' in ctx
 
@@ -141,7 +141,7 @@ def test_idle_learning_resolves_shop_before_structured_ai_call():
         source.index("private static async Task<JObject> AnalyzeAsync")
     ]
 
-    assert "ShopContextLocator.ResolveRuntimeByShopId(session.ShopId)" in finalize
+    assert "ShopContextLocator.ResolveRuntimeByShopKey(session.ShopKey)" in finalize
     assert "var shop = ShopContextLocator.ResolveBySellerNick(session.Seller);" not in finalize
     assert "using (ShopSettingsScope.Enter(shop))" in finalize
     assert "analysis = await AnalyzeAsync(" in finalize
@@ -256,18 +256,18 @@ def test_learning_runtime_is_scoped_by_exact_qn_identity_and_shop_key():
 
     assert "ShopContextLocator.ResolveRuntimeBySeller(qn)" in bridge
     assert "using (ShopSettingsScope.Enter(shop))" in bridge
-    assert 'var scopedMessageKey = shop.ShopId + "|" + messageKey' in bridge
-    assert "Key(shop.ShopId, seller, buyer)" in service
-    assert "Key(session.ShopId, session.Seller, session.Buyer)" in service
-    assert "ShopContextLocator.ResolveRuntimeByShopId(session.ShopId)" in service
+    assert 'var scopedMessageKey = shop.ShopKey + "|" + messageKey' in bridge
+    assert "Key(shop.ShopKey, seller, buyer)" in service
+    assert "Key(session.ShopKey, session.Seller, session.Buyer)" in service
+    assert "ShopContextLocator.ResolveRuntimeByShopKey(session.ShopKey)" in service
     assert "ProfileKey(string seller)" in service
-    assert "return shop.ShopId + \"#\" + seller;" in service
-    assert "ResolveRuntimeByShopId(string shopId)" in locator
-    assert "ShopId = session.ShopId" in service
-    assert "ShopId text" in history
+    assert "return shop.ShopKey + \"#\" + seller;" in service
+    assert "ResolveRuntimeByShopKey(string shopKey)" in locator
+    assert "ShopKey = session.ShopKey" in service
+    assert "ShopKey text" in history
     assert "BotConversationHistoryStore.TryLoadRangeComplete(" in service
-    assert "session.ShopId, session.Seller, session.Buyer, from, endAt" in service
-    assert "LoadRecentBySeller(shopId, seller, 5000)" in read(
+    assert "session.ShopKey, session.Seller, session.Buyer, from, endAt" in service
+    assert "LoadRecentBySeller(shopKey, seller, 5000)" in read(
         "src/Bot/Knowledge/ChatHistoryScanService.cs"
     )
 
@@ -306,24 +306,24 @@ def test_legacy_shop_scoped_history_backfill_is_fail_closed():
     locator = read("src/Bot/ShopScope/ShopContextLocator.cs")
     history = read("src/Bot/ChromeNs/BotConversationHistoryStore.cs")
     assert "Profiles.GetAll()" in locator
-    assert "BackfillLegacyShopRows(string shopId, string seller)" in history
+    assert "BackfillLegacyShopRows(string shopKey, string seller)" in history
     assert "ShopContextLocator.ResolveRuntimeBySellerNick(seller)" in history
     assert "catch (AmbiguousShopIdentityException)" in history
-    assert "update BotConversationHistoryEntity set ShopId = ?" in history
-    assert "update BotReplySourceStampEntity set ShopId = ?" in history
-    assert "update BotReplyEchoLinkEntity set ShopId = ?" in history
+    assert "update BotConversationHistoryEntity set ShopKey = ?" in history
+    assert "update BotReplySourceStampEntity set ShopKey = ?" in history
+    assert "update BotReplyEchoLinkEntity set ShopKey = ?" in history
 
 
 def test_manual_bot_source_corrections_are_shop_scoped():
     history = read("src/Bot/ChromeNs/BotConversationHistoryStore.cs")
-    assert "public string ShopId { get; set; }" in history[
+    assert "public string ShopKey { get; set; }" in history[
         history.index("internal sealed class BotReplyManualSourceEntity"):
         history.index("internal sealed class BotReplyEchoLinkEntity")
     ]
-    assert "UpdateAnswerSource(\n            string shopId, string seller, string entityId, string source)" in history
-    assert "x.EntityId == entityId && x.ShopId == shopId" in history
-    assert "GetManualSource(string shopId, string seller, string entityId)" in history
-    assert "GetOriginalSourceBeforeCorrection(\n            string shopId, string seller, string entityId)" in history
+    assert "UpdateAnswerSource(\n            string shopKey, string seller, string entityId, string source)" in history
+    assert "x.EntityId == entityId && x.ShopKey == shopKey" in history
+    assert "GetManualSource(string shopKey, string seller, string entityId)" in history
+    assert "GetOriginalSourceBeforeCorrection(\n            string shopKey, string seller, string entityId)" in history
 
 
 def test_pending_session_resume_does_not_leave_ambiguous_or_duplicate_rows_pending():
@@ -341,8 +341,8 @@ def test_pending_session_resume_does_not_leave_ambiguous_or_duplicate_rows_pendi
 def test_bot_answer_mirror_refresh_stays_on_owning_qn_shop():
     robot = read("src/Bot/AssistWindow/Widget/Robot/CtlRobot.xaml.cs")
     assert "var activeQn = _preQN ?? QN.CurQN;" in robot
-    assert "if (string.Equals(activeShopId, shopId, StringComparison.Ordinal))" in robot
-    assert "catch { activeShopId = string.Empty; }" in robot
+    assert "if (string.Equals(activeShopKey, shopKey, StringComparison.Ordinal))" in robot
+    assert "catch { activeShopKey = string.Empty; }" in robot
 
 
 def test_nickname_fallback_identity_cannot_merge_multiple_unstable_qn_instances():
@@ -351,7 +351,7 @@ def test_nickname_fallback_identity_cannot_merge_multiple_unstable_qn_instances(
     profile = read("src/Bot/ShopScope/ShopProfile.cs")
     assert "EnsureUnstableIdentityIsUnique(qn, context);" in locator
     assert "qnMatches.Count > 1 && qnMatches.Any(x => !x.Context.HasStableSellerId)" in locator
-    assert "FindConnectedQnByShopId" in locator
+    assert "FindConnectedQnByShopKey" in locator
     assert "if (matches.Count > 1 && matches.Any(x => !x.Context.HasStableSellerId))" in locator
     assert "SellerNick" in context
     assert 'JsonProperty("seller_nick")' in profile
@@ -367,15 +367,15 @@ def test_bot_resend_edit_and_knowledge_navigation_preserve_exact_shopkey():
     card = read("src/Bot/AssistWindow/Widget/Robot/CtlConversation.xaml.cs")
     manager = read("src/Bot/Knowledge/KnowledgeV2BotReplyManagementPage.cs")
     ui = read("src/Bot/Knowledge/KnowledgeCenterV2Ui.cs")
-    assert "FindConnectedQnByShopId(e.ShopId)" in robot
-    assert "ResolveRuntimeByShopId(e.ShopId)" in robot
+    assert "FindConnectedQnByShopKey(e.ShopKey)" in robot
+    assert "ResolveRuntimeByShopKey(e.ShopKey)" in robot
     assert "using (ShopSettingsScope.Enter(shop))" in robot
-    assert "public string ShopId { get; private set; }" in card
-    assert "_answer, _shopId" in card
-    assert "LoadRecentBySeller(_shopId, _seller, 2000)" in manager
-    assert "UpdateAnswerSource(\n                _shopId, _seller, _selectedSource.EntityId, source)" in manager
-    assert "RequestedShopId" in ui
-    assert "new KnowledgeV2BotReplyManagementPage(_owner, _seller, _shopId)" in ui
+    assert "public string ShopKey { get; private set; }" in card
+    assert "_answer, _shopKey" in card
+    assert "LoadRecentBySeller(_shopKey, _seller, 2000)" in manager
+    assert "UpdateAnswerSource(\n                _shopKey, _seller, _selectedSource.EntityId, source)" in manager
+    assert "RequestedShopKey" in ui
+    assert "new KnowledgeV2BotReplyManagementPage(_owner, _seller, _shopKey)" in ui
 
 
 def test_bot_echo_attribution_uses_native_marker_and_time_not_text_alone():
@@ -436,10 +436,10 @@ def test_active_shop_reassert_uses_exact_shopkey_and_cdp_session():
         coordinator.index("internal static void ObserveChatDialogActive")
     ]
     connected = locator[
-        locator.index("public static QN FindConnectedQnByShopId"):
+        locator.index("public static QN FindConnectedQnByShopKey"):
         locator.index("public static ShopContext ResolveCurrentForUi")
     ]
-    assert "ShopContextLocator.FindConnectedQnByShopId(shopId, sessionId)" in reassert
+    assert "ShopContextLocator.FindConnectedQnByShopKey(shopKey, sessionId)" in reassert
     assert "QN.FindExistingBySellerNick(seller)" not in reassert
     assert "if (qn == null)" in reassert
     assert "QN.CurQN = null;" in reassert
@@ -474,20 +474,20 @@ def test_settings_and_diagnostic_actions_never_resolve_shop_by_display_name():
         diagnostic.index("private static async Task<ShopApiDiagnosticReport> SendDiagnosticAnswerAsync"):
         diagnostic.index("private static ShopApiDiagnosticReport Failure")
     ]
-    assert "FindConnectedQnByShopId(shop.ShopId)" in constructor
+    assert "FindConnectedQnByShopKey(shop.ShopKey)" in constructor
     assert "liveSellerNick" in constructor
     assert "savedSellerNick" in constructor
-    assert "string.Equals(savedSellerNick, shop.ShopId, StringComparison.Ordinal)" in constructor
+    assert "string.Equals(savedSellerNick, shop.ShopKey, StringComparison.Ordinal)" in constructor
     assert "shop.DisplayName, seller" not in show
     assert "string.Equals(activeSeller, seller, StringComparison.Ordinal)" in show
-    assert "FindConnectedQnByShopId(shop.ShopId)" in send
+    assert "FindConnectedQnByShopKey(shop.ShopId)" in send
     assert "ShopIdentityResolver.Resolve(qn.Seller).ShopId" in send
     assert send.index("using (ShopSettingsScope.Enter(shop))") < send.index(
         "KnowledgeLearningService.AllowNextManualSend"
     )
     knowledge_window = read("src/Bot/Knowledge/KnowledgeCenterWindow.cs")
-    assert "ShowForSeller(this, Seller, _shop.ShopId)" in settings_call
-    assert "Window owner, string seller, string shopId =" in knowledge_window
+    assert "ShowForSeller(this, Seller, _shop.ShopKey)" in settings_call
+    assert "Window owner, string seller, string shopKey =" in knowledge_window
 
 
 def test_bot_mirror_and_history_restore_follow_active_shopkey_not_stale_qn():
@@ -506,11 +506,11 @@ def test_bot_mirror_and_history_restore_follow_active_shopkey_not_stale_qn():
         robot.index("public void ReShowAfterQNChange"):
         robot.index("private void RefreshConversations")
     ]
-    assert "ActiveShopSessionRegistry.GetActiveShopId()" in resolver
-    assert "ShopIdentityResolver.Resolve(qn.Seller).ShopId" in resolver
+    assert "ActiveShopSessionRegistry.GetActiveShopKey()" in resolver
+    assert "ShopIdentityResolver.Resolve(qn.Seller).ShopKey" in resolver
     assert "ActiveShopSessionRegistry.GetActiveSessionId()" in resolver
-    assert "ShopContextLocator.FindConnectedQnByShopId(" in resolver
-    assert "activeShopId, activeSessionId" in resolver
+    assert "ShopContextLocator.FindConnectedQnByShopKey(" in resolver
+    assert "activeShopKey, activeSessionId" in resolver
     assert "ActiveShopSessionRegistry.IsCurrentSessionForReadOnlyUi(qn)" in resolver
     assert "ActiveShopSessionRegistry.IsCurrentSessionForReadOnlyUi(current)" in resolver
     assert "var current = QN.CurQN;" not in resolver
@@ -530,8 +530,8 @@ def test_desk_lookup_never_falls_back_across_explicit_shop_scope():
         inst.index("var current = QN.CurQN")
     ]
     assert "scopedShop.SellerNick" in scoped
-    assert "FindConnectedQnByShopId(scopedShop.ShopId)" in scoped
-    assert "DeskSellerBindingRegistry.FindSellerDesk(sellerNick, scopedShop.ShopId)" in scoped
+    assert "FindConnectedQnByShopKey(scopedShop.ShopKey)" in scoped
+    assert "DeskSellerBindingRegistry.FindSellerDesk(sellerNick, scopedShop.ShopKey)" in scoped
     assert "scopedShop.DisplayName" not in scoped
     assert "return null;" in scoped
 
@@ -552,13 +552,13 @@ def test_manual_reply_ai_optimization_records_are_shop_scoped_end_to_end():
     history_ui = window[
         window.index("internal sealed class AiOptimizationHistoryControl"):
     ]
-    assert "public string ShopId { get; set; }" in entity
-    assert "GetRecords(\n            string shopId, string seller, int maxCount)" in service
-    assert '"where ShopId = ? and Seller = ?' in service
-    assert "alter table AiOptimizationRecordEntity add column ShopId text" in service
-    assert "BuildManualTurnKey(\n            string shopId, string seller, string buyer, string question)" in service
-    assert "BuildManualTurnKey(shopId, seller, buyer, question)" in service
-    assert "ShopId = shopId" in service
+    assert "public string ShopKey { get; set; }" in entity
+    assert "GetRecords(\n            string shopKey, string seller, int maxCount)" in service
+    assert '"where ShopKey = ? and Seller = ?' in service
+    assert "alter table AiOptimizationRecordEntity add column ShopKey text" in service
+    assert "BuildManualTurnKey(\n            string shopKey, string seller, string buyer, string question)" in service
+    assert "BuildManualTurnKey(shopKey, seller, buyer, question)" in service
+    assert "ShopKey = shopKey" in service
     assert "ResolveRuntimeBySeller(qn)" in bridge
     assert "DirectOrderIdentityResolver.IdentityEquals(qnSeller, seller)" in bridge
     assert "DirectOrderIdentityResolver.IsMessageFromShop(message, shop)" in bridge
@@ -568,12 +568,12 @@ def test_manual_reply_ai_optimization_records_are_shop_scoped_end_to_end():
     assert "BuyerIdentityAliasService.ObserveMessage(seller, message)" in bridge
     assert "BuyerIdentityAliasService.ResolveInternalNick(seller, to)" in bridge
     assert "OrderCardParser.TryGetMessageTime(message, out manualAt)" in bridge
-    assert "seller, buyer, variants[0], manualAt, shop.ShopId" in bridge
+    assert "seller, buyer, variants[0], manualAt, shop.ShopKey" in bridge
     assert "using (ShopSettingsScope.Enter(shop))" in bridge
-    assert "MatchesRecentBotAnswer(shop.ShopId, seller, buyer, variants, message, receivedAt)" in bridge
-    assert "StartForManualReply(\n                            seller, buyer, variants[0], manualAt, shop.ShopId)" in bridge
-    assert "GetRecords(shopId, seller, 500)" in history_ui
-    assert "string.Equals(x.ShopId, shopId, StringComparison.Ordinal)" in history_ui
+    assert "MatchesRecentBotAnswer(shop.ShopKey, seller, buyer, variants, message, receivedAt)" in bridge
+    assert "StartForManualReply(\n                            seller, buyer, variants[0], manualAt, shop.ShopKey)" in bridge
+    assert "GetRecords(shopKey, seller, 500)" in history_ui
+    assert "string.Equals(x.ShopKey, shopKey, StringComparison.Ordinal)" in history_ui
 
 def test_learning_cleanup_preserves_pending_reports_and_startup_can_retry_schema():
     service = read("src/Bot/ChromeNs/ConversationSessionLearningService.cs")
@@ -624,10 +624,10 @@ def test_knowledge_v2_session_history_filters_by_shop_before_sql_limit():
         service.index("public static List<ConversationSessionLearningReportView> GetReportsForShop("):
         service.index("private static string BuildInputCoverageSummary")
     ]
-    assert '"where ShopId = ? and Seller = ? order by UpdatedAtTicks desc limit "' in scoped
-    assert "shopId, seller" in scoped
+    assert '"where ShopKey = ? and Seller = ? order by UpdatedAtTicks desc limit "' in scoped
+    assert "shopKey, seller" in scoped
     assert "ConversationSessionLearningService.GetReportsForShop(" in ui
-    assert "_shopId, _seller, 1000" in ui
+    assert "_shopKey, _seller, 1000" in ui
 
 def test_learning_qn_message_listener_registration_uses_weak_instance_identity():
     bridge = read("src/Bot/ChromeNs/ConversationSessionLearningRuntimeBridge.cs")
@@ -652,8 +652,8 @@ def test_windows_reusable_and_standalone_builds_use_distinct_concurrency_groups(
 def test_manual_source_correction_updates_audit_and_visible_history_atomically():
     history = read("src/Bot/ChromeNs/BotConversationHistoryStore.cs")
     correction = history[
-        history.index("public static bool UpdateAnswerSource(\n            string shopId"):
-        history.index("public static string GetManualSource(", history.index("public static bool UpdateAnswerSource(\n            string shopId"))
+        history.index("public static bool UpdateAnswerSource(\n            string shopKey"):
+        history.index("public static string GetManualSource(", history.index("public static bool UpdateAnswerSource(\n            string shopKey"))
     ]
     assert "DbHelper.Db.SaveRecordsInTransaction(new List<object> { original, row });" in correction
     assert "DbHelper.Db.SaveOneRecord(original);" not in correction
@@ -677,26 +677,26 @@ def test_native_send_requires_exact_shop_identity_and_background_events_cannot_s
     activate = coordinator[start:coordinator.index("private static bool OwnsAuthoritativeSession", start)]
     authority = coordinator[
         coordinator.index("private static bool OwnsAuthoritativeSession", start):
-        coordinator.index("private static string ShopId(QN qn)", start)
+        coordinator.index("private static string ShopKey(QN qn)", start)
     ]
-    assert "_activeShopId.Length > 0" in active
-    assert "shopId.Length > 0" in active
-    assert "string.Equals(_activeShopId, shopId, StringComparison.Ordinal)" in active
+    assert "_activeShopKey.Length > 0" in active
+    assert "shopKey.Length > 0" in active
+    assert "string.Equals(_activeShopKey, shopKey, StringComparison.Ordinal)" in active
     assert "Activate(qn," in chat_event
     assert "false, evidence" in chat_event
-    activation_guard = activate[activate.index("lock (Sync)"):activate.index("_activeShopId = shopId;")]
-    assert "!focusProof && _activeShopId.Length > 0" in activation_guard
-    assert "!string.Equals(_activeShopId, shopId, StringComparison.Ordinal)" in activation_guard
+    activation_guard = activate[activate.index("lock (Sync)"):activate.index("_activeShopKey = shopKey;")]
+    assert "!focusProof && _activeShopKey.Length > 0" in activation_guard
+    assert "!string.Equals(_activeShopKey, shopKey, StringComparison.Ordinal)" in activation_guard
     assert "!string.Equals(_activeSessionId, sessionId, StringComparison.Ordinal)" in activation_guard
     assert "DateTime.UtcNow - _lastFocusProofUtc" not in chat_event
-    assert "_activeShopId.Length == 0 || shopId.Length == 0" in native
-    assert 'reason = "ShopId缺失或不一致"' in native
+    assert "_activeShopKey.Length == 0 || shopKey.Length == 0" in native
+    assert 'reason = "ShopKey缺失或不一致"' in native
     assert "sessionId.Length > 0" not in native
-    assert "if (shopId.Length == 0) return false;" in activate
+    assert "if (shopKey.Length == 0) return false;" in activate
     for path in (active, native, activate):
-        assert "OwnsAuthoritativeSession(qn, shopId, sessionId)" in path
+        assert "OwnsAuthoritativeSession(qn, shopKey, sessionId)" in path
     assert "!cdp.IsInvalidated && !cdp.IsShopIdentityRetired" in authority
-    assert "server.IsAuthoritativeShopSession(shopId, sessionId)" in authority
+    assert "server.IsAuthoritativeShopSession(shopKey, sessionId)" in authority
 
 def test_legacy_shop_backfill_is_once_per_verified_shop_not_on_every_history_read():
     history = read("src/Bot/ChromeNs/BotConversationHistoryStore.cs")
@@ -709,7 +709,7 @@ def test_legacy_shop_backfill_is_once_per_verified_shop_not_on_every_history_rea
     assert "ShopContextLocator.ResolveRuntimeBySellerNick(seller)" in backfill
     assert "CompletedLegacyShopBackfills.TryAdd(backfillKey, true);" in backfill
     assert backfill.index("CompletedLegacyShopBackfills.TryAdd(backfillKey, true);") > backfill.index(
-        "update BotReplyManualSourceEntity set ShopId = ?"
+        "update BotReplyManualSourceEntity set ShopKey = ?"
     )
 
 def test_learning_history_uses_connected_cdp_wrapper_for_exact_shopkey():
@@ -718,8 +718,8 @@ def test_learning_history_uses_connected_cdp_wrapper_for_exact_shopkey():
         context.index("private static QN FindQn("):
         context.index("private static string RecordMessage")
     ]
-    assert "ShopContextLocator.FindConnectedQnByShopId(shop.ShopId)" in find_qn
-    assert "string.Equals(resolved.ShopId, shop.ShopId, StringComparison.Ordinal)" in find_qn
+    assert "ShopContextLocator.FindConnectedQnByShopKey(shop.ShopKey)" in find_qn
+    assert "string.Equals(resolved.ShopKey, shop.ShopKey, StringComparison.Ordinal)" in find_qn
     assert "foreach (var qn in qns)" not in find_qn
 
 
@@ -742,16 +742,16 @@ def test_pending_learning_resume_covers_full_retention_and_audits_expired_rows()
 def test_conversation_shop_resolution_prefers_exact_scope_and_active_shop_over_stale_pre_qn():
     robot = read("src/Bot/AssistWindow/Widget/Robot/CtlRobot.xaml.cs")
     resolver = robot[
-        robot.index("private string ResolveShopIdForConversation"):
+        robot.index("private string ResolveShopKeyForConversation"):
         robot.index("private static string BuildConversationKey")
     ]
     assert "ShopSettingsScope.Current" in resolver
     assert "scopedShop.SellerNick" in resolver
-    assert "ActiveShopSessionRegistry.GetActiveShopId()" in resolver
+    assert "ActiveShopSessionRegistry.GetActiveShopKey()" in resolver
     assert "ActiveShopSessionRegistry.IsActive(activeQn)" in resolver
-    assert "FindConnectedQnByShopId(activeShopId)" in resolver
+    assert "FindConnectedQnByShopKey(activeShopKey)" in resolver
     assert "ShopContextLocator.ResolveRuntimeBySeller(activeQn)" in resolver
-    assert resolver.index("if (activeShopId.Length > 0)") < resolver.index(
+    assert resolver.index("if (activeShopKey.Length > 0)") < resolver.index(
         "ResolveRuntimeBySellerNick(seller)"
     )
 
@@ -790,8 +790,8 @@ def test_read_only_message_mirror_does_not_require_focus_proof_but_native_action
         "private QN ResolveMessageMirrorQn()", 1
     )[1].split("private List<ConversationContextTurn> LoadMessageMirrorTurns", 1)[0]
 
-    assert "OwnsAuthoritativeSession(qn, shopId, sessionId)" in read_only
-    assert "_activeShopId" in read_only
+    assert "OwnsAuthoritativeSession(qn, shopKey, sessionId)" in read_only
+    assert "_activeShopKey" in read_only
     assert "_activeSessionId" in read_only
     assert "HasFreshFocusProofLocked" not in read_only
     assert "HasFreshFocusProofLocked()" in active
@@ -809,7 +809,7 @@ def test_learning_report_ui_is_bound_to_one_verified_shop():
     ]
     assert "ShopContextLocator.ResolveCurrentForUi()" in refresh
     assert "GetReportsForShop(" in refresh
-    assert "shop.ShopId, seller, 200" in refresh
+    assert "shop.ShopKey, seller, 200" in refresh
     assert "ConversationSessionLearningService.GetReports(200)" not in refresh
     assert "_items.Clear();" in refresh
     assert "已隐藏学习记录" in refresh
@@ -821,10 +821,10 @@ def test_commerce_learning_bridge_resolves_report_by_shopkey_not_nickname():
         bridge.index("private static bool ProcessReport("):
         bridge.index("private static bool ApplyScenarioScope(")
     ]
-    assert "ResolveRuntimeByShopId(report.ShopId)" in process
+    assert "ResolveRuntimeByShopKey(report.ShopKey)" in process
     assert "shop.SellerNick" in process
     assert "ResolveBySellerNick(report.Seller)" not in process
-    assert "Seller与ShopId不匹配" in process
+    assert "Seller与ShopKey不匹配" in process
 
 
 
@@ -835,13 +835,13 @@ def test_learning_ingress_dedup_claim_waits_for_verified_shop_seller_and_buyer()
         bridge.index("private static void InjectLearnedStyle(")
     ]
 
-    assert observe.index("if (shop == null || string.IsNullOrWhiteSpace(shop.ShopId)) return;") < observe.index(
+    assert observe.index("if (shop == null || string.IsNullOrWhiteSpace(shop.ShopKey)) return;") < observe.index(
         "var seller = (shop.SellerNick ?? string.Empty).Trim();"
     )
     assert "if (seller.Length == 0" in observe
     assert "var shop = ShopSettingsScope.Current;" in observe
     assert "shop = ShopContextLocator.ResolveRuntimeBySeller(qn);" in observe
-    assert observe.index("if (shop == null || string.IsNullOrWhiteSpace(shop.ShopId)) return;") < observe.index(
+    assert observe.index("if (shop == null || string.IsNullOrWhiteSpace(shop.ShopKey)) return;") < observe.index(
         "var seller = (shop.SellerNick ?? string.Empty).Trim();"
     )
     assert "if (seller.Length == 0" in observe
@@ -920,10 +920,10 @@ def test_reply_style_profile_requires_exact_stable_shop_scope():
 
     assert "var current = ShopSettingsScope.Current;" in profile
     assert "ShopContextLocator.ResolveRuntimeBySellerNick(seller)" in profile
-    assert "string.IsNullOrWhiteSpace(shop.ShopId)" in profile
+    assert "string.IsNullOrWhiteSpace(shop.ShopKey)" in profile
     assert "!shop.HasStableSellerId" in profile
     assert "shop.SellerNick, seller, StringComparison.Ordinal" in profile
-    assert "current.ShopId, shop.ShopId, StringComparison.Ordinal" in profile
+    assert "current.ShopKey, shop.ShopKey, StringComparison.Ordinal" in profile
     assert "return string.Empty;" in profile
 
 
@@ -946,7 +946,7 @@ def test_read_only_acceptance_diagnostics_runtime_snapshot_is_privacy_minimized_
     assert "standby-capable sessions=" in script
     assert "ShopRef" in script and "OwnerSessionRef" in script
     assert "Standbys = standbys" in snapshot
-    assert "RawShopIdsIncluded = $false" in script
+    assert "RawShopKeysIncluded = $false" in script
     assert "RawWebSocketSessionIdsIncluded = $false" in script
     assert "RuntimeAcceptanceDiagnosticRef" in snapshot
     assert "HMACSHA256" in server
@@ -957,7 +957,7 @@ def test_read_only_acceptance_diagnostics_runtime_snapshot_is_privacy_minimized_
     assert "ProcessStartTimeUtcTicks = processStartTimeUtcTicks" in snapshot
     assert "RecoverableStandbySessions = _duplicateShopSessions.Count(x => _recoverableStandbySessions.ContainsKey(x.Key))" in snapshot
     assert "StandbyCapabilitySessions = _recoverableStandbySessions.Count" in snapshot
-    for forbidden in ("Seller =", "Buyer =", "ShopId ="):
+    for forbidden in ("Seller =", "Buyer =", "ShopKey ="):
         assert forbidden not in snapshot
     assert "SessionRef =" in snapshot
 
@@ -982,7 +982,7 @@ def test_legacy_knowledge_center_history_filters_session_reports_before_limit():
         ui.index("private void OnRecordsChanged()")
     ]
 
-    assert "ConversationSessionLearningService.GetReportsForShop(shopId, seller, 500)" in refresh
+    assert "ConversationSessionLearningService.GetReportsForShop(shopKey, seller, 500)" in refresh
     assert "ConversationSessionLearningService.GetReports(500)" not in refresh
 
 
@@ -1096,10 +1096,10 @@ def test_manual_reply_optimization_distinguishes_empty_bot_history_from_storage_
     assert "out List<BotConversationHistoryEntity> records" in load
     assert "return true;" in load
     assert "return false;" in load
-    assert "where (ShopId is null or ShopId = '') and Seller = ? and Buyer = ?" in load
-    assert "SendDeliveryWatchdog.ConfirmObservedSellerEcho(seller, buyer, variant, shopId, message, receivedAt)" in bridge
+    assert "where (ShopKey is null or ShopKey = '') and Seller = ? and Buyer = ?" in load
+    assert "SendDeliveryWatchdog.ConfirmObservedSellerEcho(seller, buyer, variant, shopKey, message, receivedAt)" in bridge
     assert "BotOutboundMessageFormatter.EnsureAiMarker(StripAi(variant))" in bridge
-    assert "BotConversationHistoryStore.TryLoadRecent(shopId, seller, buyer, 30, out recent)" in bridge
+    assert "BotConversationHistoryStore.TryLoadRecent(shopKey, seller, buyer, 30, out recent)" in bridge
     assert "Normalize(StripAi(x.Answer))" in bridge
     assert "return true; // Unknown history is not proof that this was a human-authored reply." in bridge
     assert "catch { return true; }" in bridge
@@ -1167,12 +1167,12 @@ def test_active_shop_acceptance_snapshot_is_atomic_hmac_aliased_and_focus_proven
     ]
     assert "ActiveShopSessionRegistry.GetReadOnlyAcceptanceState(" in snapshot
     assert snapshot.index("ActiveShopSessionRegistry.GetReadOnlyAcceptanceState(") < snapshot.index("lock (_sellerSessionSync)")
-    assert 'ActiveShopRef = RuntimeAcceptanceDiagnosticRef("shop", activeShopId)' in snapshot
+    assert 'ActiveShopRef = RuntimeAcceptanceDiagnosticRef("shop", activeShopKey)' in snapshot
     assert 'ActiveSessionRef = RuntimeAcceptanceDiagnosticRef("session", activeSessionId)' in snapshot
     assert "ActiveFocusProofFresh = activeFocusProofFresh" in snapshot
     assert "ActiveFocusProofAgeSeconds = activeFocusProofAgeSeconds" in snapshot
-    assert "ActiveShopId =" not in snapshot.split("snapshot = new", 1)[1]
-    assert "ShopId = activeShopId" not in snapshot.split("snapshot = new", 1)[1]
+    assert "ActiveShopKey =" not in snapshot.split("snapshot = new", 1)[1]
+    assert "ShopKey = activeShopKey" not in snapshot.split("snapshot = new", 1)[1]
 
     activation = coordinator.split("private static bool Activate(", 1)[1].split(
         "private static bool OwnsAuthoritativeSession", 1
