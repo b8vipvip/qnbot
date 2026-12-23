@@ -68,3 +68,8 @@ The authorization registry already enforces uniqueness for `shop_identity_key` a
 - Token rotation/revocation never changes Shop ID.
 - The same Shop ID is used by Bot enablement, AI proxy, knowledge, rules, messages, orders, backups, and Web console.
 - No API response exposes runtime_client_id as a second shop identity.
+
+
+## Remaining versioned request-body migration
+
+Some established runtime payloads still serialize `shop_key` as a ShopId compatibility field even though their HTTP identity header is parsed through `request_shop_id()`. In particular, conversation/image knowledge payloads currently compare the canonical header ShopId with the legacy body `shop_key`. This field is **not** ShopAccessKey. A follow-up protocol version should add `shop_id`, reject conflicting dual values, continue accepting old `shop_key` payloads, and dual-write until the oldest supported client is retired. No existing database `shop_key` column should be renamed as part of that protocol migration.
