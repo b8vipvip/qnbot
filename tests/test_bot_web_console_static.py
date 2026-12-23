@@ -149,7 +149,7 @@ def test_bot_web_mirror_exports_all_buyers_and_matches_desktop_100_turn_window()
     assert "GetMirrorTurns(seller, buyer, 100)" in sync
     assert "EnumerateMirrorConversationSnapshots(" in sync
     assert "EnumerateMirrorConversationSnapshots(" in sync
-    assert "state.Shop.ShopAccessKey, fullMirrorScan ? 0 : 100" in sync
+    assert "state.Shop.ShopId, fullMirrorScan ? 0 : 100" in sync
     assert "Math.Min(256, maxConversations)" not in context
 
 
@@ -169,7 +169,7 @@ def test_bot_web_sync_queue_uses_backpressure_instead_of_silently_evicting_unsen
 
     capture = sync[sync.index("private static string CaptureTurn"):sync.index("private static bool EnqueueMessage")]
     assert "if (EnqueueMessage(" in capture
-    assert "RecordCapturedMessageSignature(state, state.Shop.ShopAccessKey, messageKey, signature);" in capture
+    assert "RecordCapturedMessageSignature(state, state.Shop.ShopId, messageKey, signature);" in capture
 
 
 def test_bot_web_sync_queue_enforces_per_shop_payload_byte_budget_and_exact_accounting():
