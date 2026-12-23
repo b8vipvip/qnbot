@@ -118,8 +118,8 @@ def runtime_bot_enabled_sync(
     request: Request,
     client: Dict[str, Any] = Depends(bot_web_console._runtime_client),
 ) -> Dict[str, Any]:
-    shop_key = bot_shop_authorization.request_shop_id(request)
-    if not shop_key:
+    shop_id = bot_shop_authorization.request_shop_id(request)
+    if not shop_id:
         raise HTTPException(status_code=400, detail="缺少 ShopId（X-Shop-Id）")
 
     client_id = int(client["id"])
@@ -131,8 +131,8 @@ def runtime_bot_enabled_sync(
             (client_id,),
         ).fetchone()
         bound_shop_key = (existing["shop_key"] if existing else "") or ""
-        if bound_shop_key and bound_shop_key != shop_key:
-            raise HTTPException(status_code=409, detail="该客户端令牌已绑定其他 ShopKey")
+        if bound_shop_key and bound_shop_key != shop_id:
+            raise HTTPException(status_code=409, detail="该运行数据主体已绑定其他 ShopId")
 
         # Upgrade compatibility: the first new-client sync adopts the current
         # Windows value. A Web value saved before first sync is preserved.
@@ -155,7 +155,7 @@ def runtime_bot_enabled_sync(
                 client_id,
                 1 if current_enabled else 0,
                 1 if current_enabled else 0,
-                shop_key,
+                shop_id,
                 now,
                 now,
             ),
@@ -168,7 +168,7 @@ def runtime_bot_enabled_sync(
     desired_enabled = current_enabled if not row or row["desired_enabled"] is None else bool(row["desired_enabled"])
     return {
         "ok": True,
-        "shop_key": shop_key,
-        "desired_enabled": desired_enabled,
+        "shop_id": shop_id,
+        "shop_key": shop_id,  # legacy response alias
         "server_time": now,
     }
