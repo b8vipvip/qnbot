@@ -177,7 +177,7 @@ namespace Bot.Knowledge
                                 request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", requestToken);
                                 request.Headers.TryAddWithoutValidation("Accept", "application/json");
                                 request.Headers.TryAddWithoutValidation("User-Agent", "qianniu-bot-store-rule-cloud/1.0");
-                                request.Headers.TryAddWithoutValidation("X-Shop-Key", shop.ShopKey);
+                                request.Headers.TryAddWithoutValidation("X-Shop-Id", shop.ShopId);
                                 request.Content = new StringContent(payload.ToString(Formatting.None), Encoding.UTF8, "application/json");
                                 return await http.SendAsync(request).ConfigureAwait(false);
                             }
