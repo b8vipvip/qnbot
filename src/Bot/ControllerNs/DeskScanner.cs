@@ -7,6 +7,7 @@ using BotLib;
 using BotLib.BaseClass;
 using BotLib.Extensions;
 using BotLib.Misc;
+using Bot.ShopScope;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -55,16 +56,42 @@ namespace Bot.ControllerNs
                         }
                     }
 
-                    // If this HWND itself exposes a unique authenticated seller, upgrade the
-                    // generic Desk through the one-to-one registry. When seller evidence is
-                    // still ambiguous the shell remains attached but business routing stays closed.
-                    if (desk != null && !QnAccountFinder.IsGenericReceptionTitle(chatWnd.Name))
+                    // ShopKey is the canonical identity evidence. A generic native caption
+                    // (for example "千牛接待台") must not suppress a binding when the finder
+                    // already resolved this exact HWND to one authenticated ShopKey via its
+                    // TargetId/window evidence. Resolve the canonical seller from that ShopKey;
+                    // never pass the generic caption as a seller nickname.
+                    if (desk != null && !string.IsNullOrWhiteSpace(chatWnd.ShopKey))
                     {
-                        var bound = chatWnd.ShopKey.Length > 0
-                            ? DeskSellerBindingRegistry.BindResolvedSeller(
-                                desk, chatWnd.Name, "native-window-shopkey-identity", chatWnd.ShopKey)
-                            : DeskSellerBindingRegistry.BindResolvedSeller(
-                                desk, chatWnd.Name, "native-window-identity");
+                        try
+                        {
+                            var shop = ShopContextLocator.ResolveRuntimeByShopKey(chatWnd.ShopKey);
+                            var canonicalSeller = shop == null ? string.Empty : (shop.SellerNick ?? string.Empty).Trim();
+                            if (canonicalSeller.Length > 0
+                                && !QnAccountFinder.IsGenericReceptionTitle(canonicalSeller))
+                            {
+                                var bound = DeskSellerBindingRegistry.BindResolvedSeller(
+                                    desk, canonicalSeller, "native-window-shopkey-identity", chatWnd.ShopKey);
+                                if (bound != null) desk = bound;
+                                else
+                                    Log.ErrorWithMaxCount("千牛窗口已有唯一ShopKey证据，但Desk绑定未完成: status=native_window_shopkey_bind_rejected"
+                                        + ", shopRef=" + MyWebSocketServer.DiagnosticRef("shop", chatWnd.ShopKey)
+                                        + ", pid=" + chatWnd.Pid + ", hwnd=" + chatWnd.Hwnd, 20);
+                            }
+                        }
+                        catch (Exception ex)
+                        {
+                            Log.ErrorWithMaxCount("千牛窗口ShopKey证据无法恢复规范店铺身份: status=native_window_shopkey_resolution_failed"
+                                + ", shopRef=" + MyWebSocketServer.DiagnosticRef("shop", chatWnd.ShopKey)
+                                + ", errorType=" + ex.GetType().Name, 20);
+                        }
+                    }
+                    else if (desk != null && !QnAccountFinder.IsGenericReceptionTitle(chatWnd.Name))
+                    {
+                        // Legacy title-only binding remains available only when the title
+                        // itself identifies a non-generic seller; ambiguous captions stay closed.
+                        var bound = DeskSellerBindingRegistry.BindResolvedSeller(
+                            desk, chatWnd.Name, "native-window-identity");
                         if (bound != null) desk = bound;
                     }
 
