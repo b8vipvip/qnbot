@@ -18,7 +18,7 @@ namespace Bot.ShopScope
         private static readonly string LegacySchema = "qianniu" + "-ai-bot.shop-settings";
         private const int SchemaVersion = 1;
         private const string Algorithm = "DPAPI-CurrentUser";
-        private static readonly ShopIdLockRegistry Locks = new ShopIdLockRegistry();
+        private static readonly ShopKeyLockRegistry Locks = new ShopKeyLockRegistry();
 
         private readonly ShopContext _shop;
         private readonly IShopScopedPathProvider _paths;
@@ -373,7 +373,7 @@ namespace Bot.ShopScope
     /// exits. This preserves same-shop serialization without retaining one monitor
     /// forever for every shop that has ever been opened.
     /// </summary>
-    internal sealed class ShopIdLockRegistry
+    internal sealed class ShopKeyLockRegistry
     {
         private sealed class Entry
         {
@@ -383,11 +383,11 @@ namespace Bot.ShopScope
 
         private sealed class Lease : IDisposable
         {
-            private readonly ShopIdLockRegistry _owner;
+            private readonly ShopKeyLockRegistry _owner;
             private readonly string _shopId;
             private Entry _entry;
 
-            public Lease(ShopIdLockRegistry owner, string shopId, Entry entry)
+            public Lease(ShopKeyLockRegistry owner, string shopId, Entry entry)
             {
                 _owner = owner;
                 _shopId = shopId;
