@@ -8,6 +8,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 import bot_web_console as core
+import bot_shop_authorization
 
 
 router = APIRouter()
@@ -31,27 +32,32 @@ def install(control_plane: Any) -> None:
     async def enforce_runtime_shop_binding(request: Request, call_next):
         path = request.url.path
         if path.startswith("/api/runtime/v1/") and path not in (CLAIM_PATH, LIST_PATH) and not path.startswith(UNBIND_PREFIX):
-            shop_key = (request.headers.get("x-shop-key") or "").strip()
+            try:
+                # Resolve the canonical ShopId first, while retaining the strict legacy
+                # X-Shop-Key fallback and rejecting conflicting dual-header values.
+                # This keeps the legacy binding guard active for canonical-only clients.
+                shop_id = bot_shop_authorization.request_shop_id(request)
+            except HTTPException as exc:
+                return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail})
             token = core._bearer(request)
-            if shop_key and token:
+            if shop_id and token:
                 client = core._client_by_token(token, capture_cipher=True, request_path=path)
                 if client:
                     try:
-                        # Runtime requests may refresh an existing legacy binding, but
+                        # Runtime requests may validate an existing legacy binding, but
                         # must never create a new one. Explicit claim remains the only
                         # path that can add a legacy binding during migration.
-                        import bot_shop_authorization as shop_authorization
-                        if getattr(shop_authorization, "_cp", None) is not None:
+                        if getattr(bot_shop_authorization, "_cp", None) is not None:
                             # The ShopId/ShopAccessKey registry is active. This branch is
                             # deliberately read-only: validate the pre-existing legacy binding
-                            # without refreshing seller data,
-                            # creating aliases, or mutating knowledge-tenant membership.
-                            shop_authorization.sync_legacy_binding(int(client["id"]), shop_key)
+                            # without refreshing seller data, creating aliases, or mutating
+                            # knowledge-tenant membership.
+                            bot_shop_authorization.sync_legacy_binding(int(client["id"]), shop_id)
                         else:
                             # Before the registry exists, retain the historical binding
                             # refresh behavior for installations still on the legacy model.
-                            resolve_runtime_client_id(int(client["id"]), shop_key)
-                            ensure_binding(int(client["id"]), shop_key, False, "")
+                            resolve_runtime_client_id(int(client["id"]), shop_id)
+                            ensure_binding(int(client["id"]), shop_id, False, "")
                     except HTTPException as exc:
                         return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail})
         return await call_next(request)
