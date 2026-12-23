@@ -954,7 +954,7 @@ def runtime_bot_web_sync(
             bound_shop_key = _shop_identity_for_runtime_client(conn, client_id)
             if bound_shop_key and bound_shop_key == data.shop_key:
                 # Keep the legacy per-token row for rolling-upgrade compatibility,
-                # but register the physical device in the ShopKey tenant directory.
+                # but register the physical device in the ShopId tenant directory.
                 conn.execute("""INSERT INTO bot_knowledge_v2_devices(client_id,shop_key,device_id,last_seen_at)
                     VALUES(?,?,?,?) ON CONFLICT(client_id,shop_key,device_id) DO UPDATE SET last_seen_at=excluded.last_seen_at""",
                     (client_id,data.shop_key,device_id,_now()))
@@ -1042,7 +1042,7 @@ def admin_bot_web_create_client(
 ) -> Dict[str, Any]:
     raise HTTPException(
         status_code=410,
-        detail="独立客户端令牌已取消。请使用【店铺授权】为每个店铺签发 ShopKey。",
+        detail="独立客户端令牌已取消。请使用【店铺授权】为每个店铺签发 ShopAccessKey。",
     )
 
 
@@ -1053,7 +1053,7 @@ def admin_bot_web_reveal_token(
 ) -> Dict[str, Any]:
     raise HTTPException(
         status_code=410,
-        detail="不再提供客户端令牌。请在【店铺授权】中为对应店铺签发 ShopKey。",
+        detail="不再提供客户端令牌。请在【店铺授权】中为对应店铺签发 ShopAccessKey。",
     )
 
 
