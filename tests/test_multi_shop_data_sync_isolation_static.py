@@ -28,7 +28,7 @@ def test_feature_cloud_and_runtime_settings_are_shop_encrypted():
     assert "ProtectedData.Protect" in settings
     assert "ProtectedData.Unprotect" in settings
     # Repository rename must not change DPAPI entropy or existing encrypted settings become unreadable.
-    assert '"qianniu" + "-ai-bot|shop-settings|" + _shop.ShopKey' in settings
+    assert '"qianniu" + "-ai-bot|shop-settings|" + _shop.ShopId' in settings
     assert 'Schema = "qnbot.shop-settings"' in settings
     assert "ExportValues" in settings
     assert "ReplaceValues" in settings
@@ -58,9 +58,9 @@ def test_business_and_handoff_policies_use_shop_rule_paths_and_path_keyed_caches
 def test_knowledge_cloud_sync_has_per_shop_state_token_revision_and_backup():
     source = read("src/Bot/Knowledge/KnowledgeV2CloudSyncService.cs")
     assert "ConcurrentDictionary<string, State>" in source
-    assert "States.GetOrAdd(shop.ShopKey" in source
+    assert "States.GetOrAdd(shop.ShopId" in source
     assert "ShopControlPlaneConnectionStore" in source
-    assert 'request.Headers.TryAddWithoutValidation("X-Shop-Key",shop.ShopKey)' in source
+    assert 'request.Headers.TryAddWithoutValidation("X-Shop-Id",shop.ShopId)' in source
     assert "KnowledgeV2CloudRevision" in source
     assert "KnowledgeV2CloudFingerprint" in source
     assert "ShopSettingsScope.Enter(shop)" in source
@@ -73,7 +73,7 @@ def test_web_console_state_commands_and_qn_lookup_are_shop_bound():
     source = read("src/Bot/ChromeNs/BotWebConsoleSyncService.cs")
     assert "ConcurrentDictionary<string, ShopWebState>" in source
     assert "ShopControlPlaneConnectionStore" in source
-    assert 'request.Headers.TryAddWithoutValidation("X-Shop-Key", state.Shop.ShopKey)' in source
+    assert 'request.Headers.TryAddWithoutValidation("X-Shop-Id", state.Shop.ShopId)' in source
     assert "FindQns(state.Shop)" in source
     assert "ShopIdentityResolver.Resolve(qn.Seller)" in source
     assert "current.ShopKey" in source
@@ -85,7 +85,7 @@ def test_cloud_backup_is_shop_portable_and_rejects_cross_shop_restore():
     source = read("src/Bot/Knowledge/ClientDataCloudBackupService.cs")
     assert 'Magic = "QABK2"' in source
     assert '"qnbot.shop-data-backup"' in source
-    assert '["shopKey"] = shop.ShopKey' in source
+    assert '["shopKey"] = shop.ShopId' in source
     assert "ShopScopedSettingsStore(shop, Paths).ExportValues" in source
     assert "ReplaceValues(current)" in source
     assert "云备份 ShopKey 与当前店铺不匹配" in source
@@ -104,7 +104,7 @@ def test_wecom_notifications_and_reply_claims_are_shop_bound():
     notification = read("src/Bot/ChromeNs/HandoffNotificationService.cs")
     assert "SnapshotOnlineShops" in source
     assert "ShopControlPlaneConnectionStore" in source
-    assert 'request.Headers.TryAddWithoutValidation("X-Shop-Key", shop.ShopKey)' in source
+    assert 'request.Headers.TryAddWithoutValidation("X-Shop-Id", shop.ShopId)' in source
     assert "FindQn(shop, seller)" in source
     assert "QN.CurQN" not in source
     assert "shopKey + \"#\"" in notification
@@ -150,7 +150,7 @@ def test_legacy_migration_is_single_shop_auto_or_explicit_multi_shop():
     assert "ControlPlane" in migration
     assert "legacy-data-migration.json" in migration
     assert "ShopControlPlaneConnectionStore" in server
-    assert "X-Shop-Key" in server
+    assert "X-Shop-Id" in server
     assert "ShopLegacyDataMigrationService.cs" in props
 
 
@@ -250,7 +250,7 @@ def test_conversation_timeline_rejects_ambient_shop_scope_mismatch():
     assert "catch (AmbiguousShopIdentityException ex)" in refresh
     assert "currentScope != null" in refresh
     assert "shop == null" in refresh
-    assert "currentScope.ShopKey, shop.ShopKey" in refresh
+    assert "currentScope.ShopKey, shop.ShopId" in refresh
     assert "会话时间线拒绝与当前ShopKey作用域不匹配的消息" in refresh
     assert "if (shop != null && currentScope == null)" in refresh
 
