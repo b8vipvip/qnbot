@@ -363,14 +363,14 @@ namespace Bot.Options
                 if (shop == null)
                 {
                     var activeSeller = ActiveShopSessionRegistry.GetActiveSellerNick();
-                    var activeShopKey = ActiveShopSessionRegistry.GetActiveShopKey();
-                    if (!string.IsNullOrWhiteSpace(activeShopKey)
+                    var activeShopId = ActiveShopSessionRegistry.GetActiveShopId();
+                    if (!string.IsNullOrWhiteSpace(activeShopId)
                         && (string.Equals(activeSeller, seller, StringComparison.Ordinal)
-                            || string.Equals(activeShopKey, seller, StringComparison.Ordinal)))
+                            || string.Equals(activeShopId, seller, StringComparison.Ordinal)))
                     {
                         Log.Info("打开设置时使用活动店铺的精确ShopKey: requestedSeller="
                             + seller + ", activeSeller=" + activeSeller);
-                        shop = ShopContextLocator.ResolveRuntimeByShopId(activeShopKey);
+                        shop = ShopContextLocator.ResolveRuntimeByShopId(activeShopId);
                     }
                     else
                     {
