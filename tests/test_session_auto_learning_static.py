@@ -341,7 +341,7 @@ def test_pending_session_resume_does_not_leave_ambiguous_or_duplicate_rows_pendi
 def test_bot_answer_mirror_refresh_stays_on_owning_qn_shop():
     robot = read("src/Bot/AssistWindow/Widget/Robot/CtlRobot.xaml.cs")
     assert "var activeQn = _preQN ?? QN.CurQN;" in robot
-    assert "if (!string.Equals(activeShopId, shop.ShopId, StringComparison.Ordinal))" in robot
+    assert "if (string.Equals(activeShopId, shopId, StringComparison.Ordinal))" in robot
     assert "catch { activeShopId = string.Empty; }" in robot
 
 
@@ -558,7 +558,7 @@ def test_manual_reply_ai_optimization_records_are_shop_scoped_end_to_end():
     assert "alter table AiOptimizationRecordEntity add column ShopKey text" in service
     assert "BuildManualTurnKey(\n            string shopId, string seller, string buyer, string question)" in service
     assert "BuildManualTurnKey(shopId, seller, buyer, question)" in service
-    assert "ShopKey = shopKey" in service
+    assert "ShopKey = shopId" in service
     assert "ResolveRuntimeBySeller(qn)" in bridge
     assert "DirectOrderIdentityResolver.IdentityEquals(qnSeller, seller)" in bridge
     assert "DirectOrderIdentityResolver.IsMessageFromShop(message, shop)" in bridge
