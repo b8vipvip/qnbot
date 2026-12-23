@@ -50,7 +50,7 @@
     </section>
     <section id="page-providers" class="page"><section class="panel"><div class="panel-head"><div><h2>供应商与模型池</h2><p>上游 ApiKey 加密保存在服务端；Bot 不会收到上游密钥。</p></div><button class="primary" onclick="openProviderDialog()">新增供应商</button></div><div id="providersTable"></div></section></section>
     <section id="page-tests" class="page"><section class="panel"><div class="panel-head"><div><h2>测试记录</h2><p>普通测试只调用设定模型；深度测试可发现模型并验证多种协议和视觉能力。</p></div></div><div id="testsTable"></div></section><section id="testDetail" class="panel hidden"></section></section>
-    <section id="page-clients" class="page"><section class="panel"><div class="panel-head"><div><h2>店铺授权</h2><p>一个 ShopId 对应一个店铺授权关系；ShopAccessKey 是服务端签发的秘密凭证，可在多台设备使用。明文只在生成或重新签发时显示一次；删除授权码不会删除店铺业务数据。</p></div><div class="actions"><button class="primary" onclick="createNewShop()">新增店铺</button><button class="secondary" onclick="loadClients()">刷新列表</button></div></div><div id="clientsTable"></div></section></section>
+    <section id="page-clients" class="page"><section class="panel"><div class="panel-head"><div><h2>店铺授权</h2><p>一个 ShopId 对应一个店铺授权关系；ShopAccessKey 是服务端签发的秘密凭证，可在多台设备使用。明文只在生成或重新签发时显示一次；撤销授权不会删除店铺业务数据。</p></div><div class="actions"><button class="primary" onclick="createNewShop()">新增店铺</button><button class="secondary" onclick="loadClients()">刷新列表</button></div></div><div id="clientsTable"></div></section></section>
     <section id="page-message-traces" class="page">
       <section class="panel">
         <div class="panel-head"><div><h2>消息处理日志</h2><p>按店铺跟踪“收到买家消息 → 开始获取答案 → AI/知识结果 → 发送确认/失败”，用于快速判断卡在哪一层。</p></div><button class="secondary" onclick="loadMessageTraces()">刷新</button></div>
