@@ -50,7 +50,7 @@ namespace Bot.ShopScope
                 ScopedDataPathRouter.Configure(TryResolveDataRoot);
                 ScopedLogRouter.Configure(WriteShopLog);
                 _foregroundTimer = new Timer(_ => RefreshForegroundSubscriptions(), null, 250, 500);
-                Log.Info("多客服店铺作用域桥已启用：任意同客服WebView承载的真实会话切换都可纠正活动店铺；店铺日志按 ShopKey 独立镜像并主动创建。");
+                Log.Info("多客服店铺作用域桥已启用：任意同客服WebView承载的真实会话切换都可纠正活动店铺；店铺日志按 ShopId 独立镜像并主动创建。");
             }
             return new object();
         }
@@ -182,7 +182,7 @@ namespace Bot.ShopScope
             var shop = ShopSettingsScope.Current ?? ResolveShopFromSafeLog(text);
             if (shop == null) return;
             var writer = GetOrCreateWriter(shop);
-            writer.Write("[shop=" + shop.ShopKey + "] " + (text ?? string.Empty), tag ?? "Info");
+            writer.Write("[shop=" + shop.ShopId + "] " + (text ?? string.Empty), tag ?? "Info");
         }
 
         private static LogWriter GetOrCreateWriter(ShopContext shop)
@@ -208,7 +208,7 @@ namespace Bot.ShopScope
                     {
                         try
                         {
-                            writer.Write("[shop=" + shop.ShopKey + "] 店铺独立运行日志已就绪；只接收本 ShopKey 可归属的业务日志。", "Info");
+                            writer.Write("[shop=" + shop.ShopId + "] 店铺独立运行日志已就绪；只接收本 ShopId 可归属的业务日志。", "Info");
                         }
                         catch
                         {
