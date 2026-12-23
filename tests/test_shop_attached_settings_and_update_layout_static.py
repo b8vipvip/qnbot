@@ -139,7 +139,7 @@ def test_shop_product_catalog_uses_the_bound_scope_and_stable_shopkey_outside_ui
     assert "ResolveCurrentOrBySellerNick(seller)" in resolver
     assert "ResolveRuntimeByShopId(sellerNick)" in locator
     assert "IsQianniuShopId(sellerNick)" in locator
-    assert "shopStrategy = new ShopStrategyOptionsControl(_shop.ShopKey);" in window
+    assert "shopStrategy = new ShopStrategyOptionsControl(_shop.ShopId);" in window
 
 
 def test_offline_product_reply_rules_are_optional_during_settings_initialization():
