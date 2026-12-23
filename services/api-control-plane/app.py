@@ -304,8 +304,8 @@ def bearer_token(request: Request) -> str:
 
 
 def require_client(request: Request) -> Dict[str, Any]:
-    # X-Shop-Key is the stable internal shop-scope ID; Bearer is the server-issued
-    # high-entropy ShopKey. Legacy client tokens are accepted only during migration.
+    # X-Shop-Key is the legacy header carrying canonical ShopId; Bearer is the
+    # high-entropy ShopAccessKey credential. Legacy client tokens are accepted only during migration.
     try:
         import bot_shop_authorization as shop_authorization
         shop_identity = shop_authorization.request_shop_id(request)
@@ -322,13 +322,13 @@ def require_client(request: Request) -> Dict[str, Any]:
                     raise HTTPException(status_code=403, detail="ShopId 与当前店铺身份不匹配")
                 return client
             except HTTPException as auth_error:
-                if auth_error.detail != "店铺授权 ShopKey 不存在或未授权":
+                if auth_error.detail != "店铺授权 ShopAccessKey 不存在或未授权":
                     raise
 
         # Temporary bridge for old installations; this does not create new client tokens.
         legacy_client = authenticate_client_token(credential)
         if not legacy_client:
-            raise HTTPException(status_code=403, detail="店铺授权 ShopKey 不存在或未授权")
+            raise HTTPException(status_code=403, detail="店铺授权 ShopAccessKey 不存在或未授权")
         import bot_client_shop_binding as shop_binding
         if getattr(shop_authorization, "_cp", None) is not None:
             # The bridge is read-only: only an existing legacy binding may pass,
@@ -1826,7 +1826,7 @@ def admin_toggle_client(client_id: int, _: str = Depends(require_admin)) -> Dict
 def admin_delete_client(client_id: int, _: str = Depends(require_admin)) -> Dict[str, Any]:
     raise HTTPException(
         status_code=410,
-        detail="客户端令牌主体已转为历史数据身份，禁止删除以保护知识库、设备和店铺历史数据。请在【店铺授权】中停用对应 ShopKey。",
+        detail="客户端令牌主体已转为历史数据身份，禁止删除以保护知识库、设备和店铺历史数据。请在【店铺授权】中停用对应 ShopAccessKey。",
     )
 
 
