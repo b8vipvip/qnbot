@@ -1800,7 +1800,7 @@ def admin_update_client_shop_limit(
 def admin_create_client(data: ClientInput, _: str = Depends(require_admin)) -> Dict[str, Any]:
     raise HTTPException(
         status_code=410,
-        detail="独立客户端令牌已取消。请使用【店铺授权】为每个店铺签发 ShopKey。",
+        detail="独立客户端令牌已取消。请使用【店铺授权】为每个店铺签发 ShopAccessKey。",
     )
 
 
