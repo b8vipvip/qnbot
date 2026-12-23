@@ -360,3 +360,12 @@ def test_conversation_timeline_never_uses_a_shared_seller_only_fallback_when_sho
     assert "ResolveShop(seller)" in scope
     assert '"unresolved:" + Guid.NewGuid().ToString("N")' in scope
     assert '"legacy-" + StableHash((seller ?? string.Empty).Trim())' not in scope
+
+
+def test_scoped_settings_document_rejects_conflicting_shop_identity_aliases():
+    source = read("src/Bot/ShopScope/ShopScopedSettingsStore.cs")
+    assert 'JsonProperty("shop_id")' in source
+    assert 'JsonProperty("shop_key")' in source
+    assert "LegacyShopKey" in source
+    assert "NormalizeDocumentShopId(document)" in source
+    assert "return false;" in source
