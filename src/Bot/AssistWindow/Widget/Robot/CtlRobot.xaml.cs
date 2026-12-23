@@ -131,19 +131,19 @@ namespace Bot.AssistWindow.Widget.Robot
             BotRuntimeStats.RecordDisplayedAnswer(isAutoReply);
             RefreshStats();
 
-            var shopKey = ResolveShopKeyForConversation(seller, buyer);
+            var shopId = ResolveShopKeyForConversation(seller, buyer);
             var ctlConversation = CtlConversation.Create(
-                seller, buyer, question, answer, isAutoReply, answerSource, shopKey);
+                seller, buyer, question, answer, isAutoReply, answerSource, shopId);
             ctlConversation.ResendRequested += CtlConversation_ResendRequested;
             ctlConversation.EditRequested += CtlConversation_EditRequested;
-            if (string.IsNullOrWhiteSpace(shopKey))
+            if (string.IsNullOrWhiteSpace(shopId))
             {
                 // A display nickname is not a shop identity. Do not mix cards when
                 // the active QN instance cannot prove which shop produced this reply.
                 Log.Info("Bot问答卡片未归档：无法唯一确认ShopKey，seller=" + seller);
                 return ctlConversation;
             }
-            var key = BuildConversationKey(shopKey, seller, buyer);
+            var key = BuildConversationKey(shopId, seller, buyer);
             var conversations = buyerConversations.xTryGetValue(key);
             if (conversations == null || conversations.Count < 1)
             {
@@ -164,8 +164,8 @@ namespace Bot.AssistWindow.Widget.Robot
             {
                 try
                 {
-                    var activeShopKey = ShopIdentityResolver.Resolve(activeQn.Seller).ShopKey;
-                    if (string.Equals(activeShopKey, shopKey, StringComparison.Ordinal))
+                    var activeShopId = ShopIdentityResolver.Resolve(activeQn.Seller).ShopId;
+                    if (string.Equals(activeShopId, shopId, StringComparison.Ordinal))
                         RefreshMessageMirror(false);
                 }
                 catch
@@ -193,15 +193,15 @@ namespace Bot.AssistWindow.Widget.Robot
 
             if (buyerConversations.Count <= MaxCachedBuyerPanels) return;
             var activeQn = _preQN ?? QN.CurQN;
-            var activeShopKey = string.Empty;
+            var activeShopId = string.Empty;
             if (activeQn != null && activeQn.Seller != null)
             {
-                try { activeShopKey = ShopIdentityResolver.Resolve(activeQn.Seller).ShopKey; }
-                catch { activeShopKey = string.Empty; }
+                try { activeShopId = ShopIdentityResolver.Resolve(activeQn.Seller).ShopId; }
+                catch { activeShopId = string.Empty; }
             }
             var activeKey = activeQn != null && activeQn.Seller != null && activeQn.Buyer != null
-                && !string.IsNullOrWhiteSpace(activeShopKey)
-                ? BuildConversationKey(activeShopKey, activeQn.Seller.Nick, activeQn.Buyer.Nick)
+                && !string.IsNullOrWhiteSpace(activeShopId)
+                ? BuildConversationKey(activeShopId, activeQn.Seller.Nick, activeQn.Buyer.Nick)
                 : string.Empty;
             // LRU applies only to transient WPF answer controls, never the persisted
             // question/answer records or the currently viewed buyer. Background
@@ -503,15 +503,15 @@ namespace Bot.AssistWindow.Widget.Robot
         {
             var current = QN.CurQN;
             if (current == null || current.Seller == null || current.Buyer == null) return;
-            var activeShopKey = ActiveShopSessionRegistry.GetActiveShopKey();
-            if (activeShopKey.Length > 0
+            var activeShopId = ActiveShopSessionRegistry.GetActiveShopId();
+            if (activeShopId.Length > 0
                 && !ActiveShopSessionRegistry.IsCurrentSessionForReadOnlyUi(current))
                 return;
             var seller = (current.Seller.Nick ?? string.Empty).Trim();
-            string shopKey;
-            try { shopKey = ShopContextLocator.ResolveRuntimeBySeller(current).ShopKey; }
+            string shopId;
+            try { shopId = ShopContextLocator.ResolveRuntimeBySeller(current).ShopId; }
             catch { return; }
-            if (_desk != null && !DeskSellerBindingRegistry.IsBoundToDeskForReadOnlyUi(_desk, seller, shopKey))
+            if (_desk != null && !DeskSellerBindingRegistry.IsBoundToDeskForReadOnlyUi(_desk, seller, shopId))
                 return;
 
             _preQN = current;
