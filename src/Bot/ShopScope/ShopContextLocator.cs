@@ -98,7 +98,7 @@ namespace Bot.ShopScope
             return Profiles.GetOrCreate(context).ToContext();
         }
 
-        // Resolve a persisted session by its stable ShopKey after restart. Prefer a
+        // Resolve a persisted session by its stable ShopId after restart. Prefer a
         // currently connected QN instance, but the profile registry also lets us
         // restore the scope before that account reconnects.
         public static ShopContext ResolveRuntimeByShopId(string shopId)
