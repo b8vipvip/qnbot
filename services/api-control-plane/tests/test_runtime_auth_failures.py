@@ -83,6 +83,17 @@ def test_runtime_401_attribution_preserves_auth_and_hides_credentials(tmp_path):
             )
             assert response.status_code == 401
             assert response.json()["detail"] == "客户端令牌无效"
+        # New clients may send only the canonical ShopId header; legacy clients
+        # continue to use X-Shop-Key during the compatibility window.
+        response = client.get(
+            "/api/runtime/v1/probe",
+            headers={
+                "Authorization": "Bearer " + enabled_token,
+                "X-Shop-Id": "shop_a",
+                "User-Agent": "qianniu-test/1.0",
+            },
+        )
+        assert response.status_code == 401
         assert client.get("/api/runtime/v1/probe").status_code == 401
         response = client.get(
             "/api/admin/runtime-auth-failures",
@@ -90,22 +101,23 @@ def test_runtime_401_attribution_preserves_auth_and_hides_credentials(tmp_path):
         )
         assert response.status_code == 200
         report = response.json()
-        assert report["total"] == 4
+        assert report["total"] == 5
         counts = {row["reason"]: row["count"] for row in report["groups"]}
         assert counts == {
             "disabled": 1,
             "unknown": 1,
-            "valid_token_other_401": 1,
+            "valid_token_other_401": 2,
             "missing": 1,
         }
         assert next(r for r in report["groups"] if r["reason"] == "disabled")["client_id"] == 2
         assert next(r for r in report["groups"] if r["reason"] == "unknown")["client_id"] is None
         assert next(r for r in report["groups"] if r["reason"] == "unknown")["credential_id"].startswith("unknown-")
+        assert next(r for r in report["groups"] if r["reason"] == "valid_token_other_401")["claimed_shop_id"] == "shop_a"
         raw_report = response.text
         for secret in (enabled_token, disabled_token, unknown_token):
             assert secret not in raw_report
             assert cp.hash_token(secret) not in raw_report
-        assert tracker.snapshot()["total"] == 4
+        assert tracker.snapshot()["total"] == 5
 
 
 def test_group_cap_and_minute_expiry(tmp_path, monkeypatch):

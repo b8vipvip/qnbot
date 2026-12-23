@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 
 import bot_web_console
+import bot_shop_authorization
 
 
 router = APIRouter()
@@ -117,9 +118,9 @@ def runtime_bot_enabled_sync(
     request: Request,
     client: Dict[str, Any] = Depends(bot_web_console._runtime_client),
 ) -> Dict[str, Any]:
-    shop_key = (request.headers.get("x-shop-key") or "").strip()
+    shop_key = bot_shop_authorization.request_shop_id(request)
     if not shop_key:
-        raise HTTPException(status_code=400, detail="缺少 X-Shop-Key")
+        raise HTTPException(status_code=400, detail="缺少 ShopId（X-Shop-Id）")
 
     client_id = int(client["id"])
     current_enabled = bool(data.current_enabled)
