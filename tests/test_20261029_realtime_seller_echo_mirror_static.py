@@ -17,13 +17,13 @@ def test_seller_echo_enters_canonical_mirror_before_agent_event():
     ]
     assert "using (ShopSettingsScope.Enter(shop))" in classify
     assert "BotMessageSuffixService.IsBotAuthoredEcho(text)" in classify
-    assert "if (botEcho)\n                    SendDeliveryWatchdog.ConfirmObservedSellerEcho(seller, buyer, text, shopId, message, receivedAt);" in classify
+    assert "if (botEcho)\n                    SendDeliveryWatchdog.ConfirmObservedSellerEcho(seller, buyer, text, shopKey, message, receivedAt);" in classify
     mirror = bridge.index("ConversationContextStore.RecordObservedSellerMessage(")
     event = bridge.index("var result = Agent.RecordEvent(", mirror)
     assert mirror < event
-    assert "seller, buyer, message, text, shopId" in bridge
+    assert "seller, buyer, message, text, shopKey" in bridge
     assert "out canonicalMessageKey" in bridge
-    assert "ResolveRuntimeByShopId(shopId)" in store
+    assert "ResolveRuntimeByShopKey(shopKey)" in store
     assert "RefreshRemoteHistory" not in classify
 
 
@@ -36,11 +36,11 @@ def test_seller_echo_is_strictly_shop_scoped_and_id_deduplicated():
     assert "canonicalMessageKey = RecordMessage(state, seller, buyer, message, messageText, false);" in segment
     assert "DirectOrderIdentityResolver.IdentityEquals(from, seller)" in segment
     assert "string.Equals(to, buyer, StringComparison.Ordinal)" in segment
-    assert "var shop = ResolveShop(seller, shopId);" in segment
+    assert "var shop = ResolveShop(seller, shopKey);" in segment
     assert "if (shop == null) return false;" in segment
     assert "ShopSettingsScope.Enter(shop)" in segment
     assert "RecordObservedSellerMessage(" in segment
-    assert "seller, buyer, message, messageText, shopId, out ignoredCanonicalMessageKey" in segment
+    assert "seller, buyer, message, messageText, shopKey, out ignoredCanonicalMessageKey" in segment
     assert "RequestMirrorRemoteRefresh" not in segment
     record = store.split("private static string RecordMessage(", 1)[1].split(
         "private static void MarkLastSellerTurnWithdrawn(", 1
@@ -75,7 +75,7 @@ def test_unverified_seller_echo_cannot_mutate_buyer_alias_cache():
     )[1].split("public static bool IsPlatformSystemTip(", 1)[0]
 
     # Outbound seller echoes must never teach buyer aliases. Only verified inbound
-    # buyer messages are allowed to establish the ShopId-scoped alias mapping.
+    # buyer messages are allowed to establish the ShopKey-scoped alias mapping.
     assert "BuyerIdentityAliasService.ObserveMessage(seller, message)" not in seller_echo
     sender_check = seller_echo.index("DirectOrderIdentityResolver.IdentityEquals(from, seller)")
     login_check = seller_echo.index("DirectOrderIdentityResolver.IdentityEquals(loginNick, seller)")
