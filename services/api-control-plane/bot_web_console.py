@@ -248,14 +248,14 @@ def _runtime_client(request: Request) -> Dict[str, Any]:
         try:
             client = shop_authorization.resolve_shop_access_key(credential)
             if client["shop_id"] != shop_identity:
-                raise HTTPException(status_code=403, detail="ShopKey 与当前店铺身份不匹配")
+                raise HTTPException(status_code=403, detail="ShopId 与当前店铺身份不匹配")
             return client
         except HTTPException as auth_error:
-            if auth_error.detail != "店铺授权 ShopKey 不存在或未授权":
+            if auth_error.detail != "店铺授权 ShopAccessKey 不存在或未授权":
                 raise
     legacy = _client_by_token(credential, capture_cipher=True, request_path=request.url.path)
     if not legacy:
-        raise HTTPException(status_code=403, detail="店铺授权 ShopKey 不存在或未授权")
+        raise HTTPException(status_code=403, detail="店铺授权 ShopAccessKey 不存在或未授权")
     import bot_client_shop_binding as shop_binding
     if getattr(shop_authorization, "_cp", None) is not None:
         # Legacy compatibility is read-only and cannot reclaim migrated identities.
