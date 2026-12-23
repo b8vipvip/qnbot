@@ -21,6 +21,7 @@ namespace Bot.ShopScope
         public bool Conflict { get; set; }
         public bool Rebound { get; set; }
         public string BoundShopId { get; set; }
+        // Legacy response/property alias; this value is ShopId, never ShopAccessKey.
         public string BoundShopKey
         {
             get { return BoundShopId; }
