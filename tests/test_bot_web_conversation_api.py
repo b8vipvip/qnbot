@@ -55,14 +55,20 @@ class FakeControlPlane:
 
 @contextmanager
 def loaded_modules():
-    module_names = ("fastapi", "fastapi.responses", "pydantic", "bot_web_console")
+    module_names = (
+        "fastapi",
+        "fastapi.responses",
+        "pydantic",
+        "bot_web_console",
+        "bot_shop_authorization",
+    )
     previous = {name: sys.modules.get(name) for name in module_names}
 
     class DummyRouter:
         def get(self, *args, **kwargs):
             return lambda fn: fn
 
-        post = put = delete = get
+        post = put = patch = delete = get
 
     class DummyStatus:
         def __getattr__(self, name):

@@ -756,13 +756,18 @@ def web_image_knowledge_migrate_legacy(
     }
 
 
+def _request_shop_id(request):
+    from bot_shop_authorization import request_shop_id
+    return request_shop_id(request)
+
+
 def runtime_image_knowledge_sync(
     data: ImageKnowledgeSyncInput,
     request: Request,
     client: Dict[str, Any],
 ):
     client_id = int(client["id"])
-    header_shop_key = (request.headers.get("x-shop-key") or "").strip()
+    header_shop_key = _request_shop_id(request)
     if header_shop_key != data.shop_key:
         raise HTTPException(status_code=409, detail="X-Shop-Key 与图片知识同步载荷不一致")
     since_revision = _sync_revision(data.since_revision, "since_revision")

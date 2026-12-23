@@ -22,7 +22,8 @@ def test_chunk_transfer_routes_are_registered_and_schema_is_initialized():
 def test_chunk_upload_enforces_shop_scope_hashes_bounds_and_idempotency():
     module = read("services/api-control-plane/image_knowledge_chunk_transfer.py")
     assert 'Depends(core._runtime_client)' in module
-    assert 'request.headers.get("x-shop-key")' in module
+    assert "from bot_shop_authorization import request_shop_id" in module
+    assert "return request_shop_id(request)" in module
     assert "image_api._require_image_shop_scope" in module
     assert "hashlib.sha256(payload).hexdigest()" in module
     assert "x_chunk_sha256.lower()" in module
