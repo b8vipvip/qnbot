@@ -23,5 +23,6 @@ def test_shopkey_mapping_failure_is_diagnostic_and_does_not_guess_another_shop()
     scanner = (ROOT / "src" / "Bot" / "ControllerNs" / "DeskScanner.cs").read_text(encoding="utf-8-sig")
     assert "native_window_shopkey_bind_rejected" in scanner
     assert "native_window_shopkey_resolution_failed" in scanner
-    assert "DiagnosticRef(\"shop\", chatWnd.ShopKey)" in scanner
+    assert "native_window_canonical_seller_missing" in scanner
+    assert "MyWebSocketServer.DiagnosticRef" not in scanner
     assert "FirstOrDefault" not in scanner[scanner.index("if (desk != null && !string.IsNullOrWhiteSpace(chatWnd.ShopKey))"):scanner.index("if (desk != null && desk.AssistWindow != null)")]

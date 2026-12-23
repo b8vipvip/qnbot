@@ -76,14 +76,18 @@ namespace Bot.ControllerNs
                                 if (bound != null) desk = bound;
                                 else
                                     Log.ErrorWithMaxCount("千牛窗口已有唯一ShopKey证据，但Desk绑定未完成: status=native_window_shopkey_bind_rejected"
-                                        + ", shopRef=" + MyWebSocketServer.DiagnosticRef("shop", chatWnd.ShopKey)
                                         + ", pid=" + chatWnd.Pid + ", hwnd=" + chatWnd.Hwnd, 20);
+                            }
+                            else
+                            {
+                                Log.ErrorWithMaxCount("千牛窗口ShopKey无法恢复有效规范店铺身份: status=native_window_canonical_seller_missing"
+                                    + ", pid=" + chatWnd.Pid + ", hwnd=" + chatWnd.Hwnd, 20);
                             }
                         }
                         catch (Exception ex)
                         {
                             Log.ErrorWithMaxCount("千牛窗口ShopKey证据无法恢复规范店铺身份: status=native_window_shopkey_resolution_failed"
-                                + ", shopRef=" + MyWebSocketServer.DiagnosticRef("shop", chatWnd.ShopKey)
+                                + ", pid=" + chatWnd.Pid + ", hwnd=" + chatWnd.Hwnd
                                 + ", errorType=" + ex.GetType().Name, 20);
                         }
                     }

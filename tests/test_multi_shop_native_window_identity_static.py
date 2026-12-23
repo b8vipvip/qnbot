@@ -160,7 +160,7 @@ def test_native_window_identity_prefers_targetid_and_never_collapses_same_nickna
     target = finder.index("var targetMatches = qns")
     display = finder.index("var displayMatches = qns")
     nick = finder.index("var nickMatches = qns")
-    process = finder.index("var processMatches = qns")
+    process = finder.index("var processMatches = GetReceptionCandidateCount(pid) == 1")
     assert target < display < nick < process
     assert "ShopContextLocator.ResolveRuntimeBySeller(qn)" in finder
     assert ".GroupBy(qn => qn.Seller.Nick.Trim()" not in finder
