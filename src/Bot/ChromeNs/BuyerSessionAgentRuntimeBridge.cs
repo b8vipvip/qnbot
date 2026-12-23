@@ -46,11 +46,11 @@ namespace Bot.ChromeNs
             get { return AgentHolder.Value; }
         }
 
-        internal static long GetCurrentGeneration(string shopId, string seller, string buyer)
+        internal static long GetCurrentGeneration(string shopKey, string seller, string buyer)
         {
             try
             {
-                var snapshot = Agent.GetSnapshot(seller, buyer, shopId);
+                var snapshot = Agent.GetSnapshot(seller, buyer, shopKey);
                 return snapshot == null ? 0 : snapshot.Generation;
             }
             catch { return 0; }
@@ -72,26 +72,26 @@ namespace Bot.ChromeNs
         }
 
         internal static void RegisterAcceptedGeneration(
-            string shopId,
+            string shopKey,
             string seller,
             string buyer,
             long generation,
             DateTime acceptedAtUtc)
         {
-            shopId = Normalize(shopId);
+            shopKey = Normalize(shopKey);
             seller = Normalize(seller);
             buyer = Normalize(buyer);
-            if (shopId.Length == 0 || seller.Length == 0 || buyer.Length == 0 || generation <= 0) return;
+            if (shopKey.Length == 0 || seller.Length == 0 || buyer.Length == 0 || generation <= 0) return;
             if (string.Equals(seller, buyer, StringComparison.Ordinal)) return;
             if (acceptedAtUtc == default(DateTime)) acceptedAtUtc = DateTime.UtcNow;
             if (acceptedAtUtc.Kind != DateTimeKind.Utc) acceptedAtUtc = acceptedAtUtc.ToUniversalTime();
 
-            var watchKey = BuildGenerationWatchKey(shopId, seller, buyer, generation);
+            var watchKey = BuildGenerationWatchKey(shopKey, seller, buyer, generation);
             WatchedGenerations.AddOrUpdate(
                 watchKey,
                 _ => new WatchedGeneration
                 {
-                    ShopKey = shopId,
+                    ShopKey = shopKey,
                     Seller = seller,
                     Buyer = buyer,
                     Generation = generation,
@@ -108,7 +108,7 @@ namespace Bot.ChromeNs
                         : existing.AcceptedAtUtc;
                     return new WatchedGeneration
                     {
-                        ShopKey = shopId,
+                        ShopKey = shopKey,
                         Seller = seller,
                         Buyer = buyer,
                         Generation = generation,
@@ -221,17 +221,17 @@ namespace Bot.ChromeNs
             return ((ICollection<KeyValuePair<string, TValue>>)dictionary).Remove(snapshot);
         }
 
-        private static string BuildGenerationWatchKey(string shopId, string seller, string buyer, long generation)
+        private static string BuildGenerationWatchKey(string shopKey, string seller, string buyer, long generation)
         {
-            return Normalize(shopId) + "#" + Normalize(seller) + "#" + Normalize(buyer) + "#" + generation;
+            return Normalize(shopKey) + "#" + Normalize(seller) + "#" + Normalize(buyer) + "#" + generation;
         }
 
-        private static string ResolveShopId(QN qn)
+        private static string ResolveShopKey(QN qn)
         {
             if (qn == null || qn.Seller == null) return string.Empty;
             // The event source is an exact QN object; never substitute ambient scope or
             // seller nickname here, because two stores may legitimately share that nickname.
-            try { return Normalize(ShopContextLocator.ResolveRuntimeBySeller(qn).ShopId); }
+            try { return Normalize(ShopContextLocator.ResolveRuntimeBySeller(qn).ShopKey); }
             catch { return string.Empty; }
         }
 
@@ -263,10 +263,10 @@ namespace Bot.ChromeNs
                                 Log.Info("BuyerSessionAgent忽略非买家后台通知: reason=" + nonBuyerReason);
                                 return;
                             }
-                            var shopId = ResolveShopId(qn);
-                            if (shopId.Length == 0)
+                            var shopKey = ResolveShopKey(qn);
+                            if (shopKey.Length == 0)
                             {
-                                Log.ErrorWithMaxCount("BuyerSessionAgent后台通知缺少唯一ShopId，已跳过以避免跨店状态污染。", 20);
+                                Log.ErrorWithMaxCount("BuyerSessionAgent后台通知缺少唯一ShopKey，已跳过以避免跨店状态污染。", 20);
                                 return;
                             }
                             var now = DateTime.Now;
@@ -280,7 +280,7 @@ namespace Bot.ChromeNs
                                 now,
                                 "background:new_message_signal",
                                 false,
-                                shopId);
+                                shopKey);
                         };
                         Attached.Add(qn, new object());
                     }
@@ -335,17 +335,17 @@ namespace Bot.ChromeNs
             }
             var buyer = sellerMessage ? to : from;
             if (buyer.Length == 0 || DirectOrderIdentityResolver.IdentityEquals(buyer, seller)) return;
-            var shopId = ResolveShopId(qn);
-            if (shopId.Length == 0)
+            var shopKey = ResolveShopKey(qn);
+            if (shopKey.Length == 0)
             {
-                Log.ErrorWithMaxCount("BuyerSessionAgent原始消息缺少唯一ShopId，已跳过以避免跨店generation污染。", 20);
+                Log.ErrorWithMaxCount("BuyerSessionAgent原始消息缺少唯一ShopKey，已跳过以避免跨店generation污染。", 20);
                 return;
             }
             ShopContext shop;
-            try { shop = ShopContextLocator.ResolveRuntimeByShopId(shopId); }
+            try { shop = ShopContextLocator.ResolveRuntimeByShopKey(shopKey); }
             catch (Exception ex)
             {
-                Log.ErrorWithMaxCount("BuyerSessionAgent无法恢复消息来源ShopId，已跳过原始消息: " + ex.Message, 20);
+                Log.ErrorWithMaxCount("BuyerSessionAgent无法恢复消息来源ShopKey，已跳过原始消息: " + ex.Message, 20);
                 return;
             }
             if (shop == null || !DirectOrderIdentityResolver.IdentityEquals(seller, shop.SellerNick))
@@ -371,26 +371,26 @@ namespace Bot.ChromeNs
                 if (ConversationContextStore.IsWithdrawalNotice(message, text))
                 {
                     Agent.RecordEvent(seller, buyer, BuyerSessionEventKind.SellerWithdrawal, key, sort,
-                        sourceTime, now, source + ":seller_withdrawal", false, shopId);
+                        sourceTime, now, source + ":seller_withdrawal", false, shopKey);
                     return;
                 }
 
                 // A pending physical-send reservation is not proof that a seller message was
                 // authored by the Bot: a human can reply while the Bot draft/send is pending.
-                // Classify authorship from the exact ShopId-configured suffix / Qianniu marker
+                // Classify authorship from the exact ShopKey-configured suffix / Qianniu marker
                 // first; only a marked Bot echo may confirm the delivery watchdog.
                 bool botEcho;
                 using (ShopSettingsScope.Enter(shop))
                     botEcho = BotMessageSuffixService.IsBotAuthoredEcho(text);
                 if (botEcho)
-                    SendDeliveryWatchdog.ConfirmObservedSellerEcho(seller, buyer, text, shopId, message, receivedAt);
+                    SendDeliveryWatchdog.ConfirmObservedSellerEcho(seller, buyer, text, shopKey, message, receivedAt);
                 // A successful transport echo must be represented in the UI timeline
                 // immediately, including first-contact and fixed order segments.
                 // Historical refresh is a fallback, not the only writer. Keep the
                 // original message id so duplicate events/history cannot double-add.
                 string canonicalMessageKey;
                 ConversationContextStore.RecordObservedSellerMessage(
-                    seller, buyer, message, text, shopId, out canonicalMessageKey);
+                    seller, buyer, message, text, shopKey, out canonicalMessageKey);
                 var eventMessageKey = string.IsNullOrWhiteSpace(canonicalMessageKey)
                     ? key
                     : canonicalMessageKey;
@@ -404,7 +404,7 @@ namespace Bot.ChromeNs
                     now,
                     source + (botEcho ? ":bot_echo" : ":human_reply"),
                     false,
-                    shopId,
+                    shopKey,
                     display);
 
                 if (!botEcho && result.Accepted && !result.Duplicate && !result.StaleAgainstLatestBuyer)
@@ -413,8 +413,8 @@ namespace Bot.ChromeNs
                     // safety monitor sees the same raw payload and must not emit a second
                     // progress/trace observation for this seller message.
                     BotActivityCoordinator.MarkHumanInteraction(
-                        seller, "检测到本店客服人工回复", shopId);
-                    ResponseProgressTracker.MarkManualIntervention(seller, buyer, text, shopId);
+                        seller, "检测到本店客服人工回复", shopKey);
+                    ResponseProgressTracker.MarkManualIntervention(seller, buyer, text, shopKey);
                     Log.Info("BuyerSessionAgent记录人工客服回复作为学习证据，未取消Bot generation: seller="
                         + seller + ", buyer=" + buyer + ", stale=false, sort=" + sort);
                 }
@@ -435,14 +435,14 @@ namespace Bot.ChromeNs
             if (OrderCardParser.TryParse(message, text, seller, buyer, "BuyerSessionAgent:" + source, out order))
             {
                 Agent.RecordEvent(seller, buyer, MapOrderKind(order.EventType), key, sort,
-                    order.EventTime, now, source + ":order:" + order.EventType, false, shopId, display);
+                    order.EventTime, now, source + ":order:" + order.EventType, false, shopKey, display);
                 return;
             }
 
             var kind = ClassifyBuyerEvent(message, text, display);
             Agent.RecordEvent(
                 seller, buyer, kind, key, sort, sourceTime, now,
-                source + ":raw_buyer_event", false, shopId, display);
+                source + ":raw_buyer_event", false, shopKey, display);
         }
 
         private static bool IsCurrentSellerIdentity(QN qn, QNChatMessage message, bool sellerMessage)
