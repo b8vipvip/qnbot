@@ -108,3 +108,29 @@
 - 禁止按昵称自动合并店铺或自动迁移数据。
 - 禁止直接全仓库文本替换 `shop_key`。
 - 禁止在未完成数据盘点、校验和回滚方案前删除旧数据库列。
+
+
+## 2026-12-23 增量审计：管理后台和服务端凭据变量
+
+本次复核确认此前“字段映射表”正确区分了两种相反语义的旧字段，但管理后台展示仍有命名偏差：
+- 管理后台授权列表把 `shop_identity_key` 显示为“内部身份 ID”，现已改为“店铺身份 ID（ShopId）”。
+- 消息追踪和 AI 请求筛选框的 `shop_key` 查询参数实际接收 ShopId，界面已改标为 ShopId；查询参数保留以兼容历史 API。
+- 授权列表、签发/轮换弹窗原先称服务端秘密为 ShopKey；现改为 ShopAccessKey，并优先读取新响应字段 `shop_access_key`，仅在缺失时回退旧响应别名 `shop_key`。
+- “删除授权码”实际调用软撤销/凭证墓碑逻辑，不删除店铺授权行和数据；界面改为“撤销授权”，避免误导操作语义。
+- Python 授权模块中高熵凭据的本地变量和摘要 helper 已统一为 `shop_access_key` / `_shop_access_key_hash`。数据库历史列 `shop_key_hash` 保留，不做危险 schema 改名。
+- Web Console 登录路径的输入凭据变量改为 `shop_access_key`；旧 Web 登录请求字段保持兼容。
+
+### 本轮未做的迁移
+
+- 未删除或重命名数据库 `shop_key`、`shop_key_hash`、`shop_identity_key` 等历史列。
+- 未改变 `X-Shop-Key`、查询参数 `shop_key`、旧 JSON `shop_key` 和响应 `shop_key` 的兼容含义。
+- 未改变 RuntimePrincipalId / `runtime_client_id` 的数据库关联与管理 API 路径。
+- 未重签、轮换、撤销任何生产授权，也未迁移或合并任何店铺数据。
+
+### 后续审计队列
+
+1. 逐条检查 Python runtime route、Web Console、AI/消息/知识库 API 中的局部变量与 Pydantic 字段：区分 ShopId 参数、ShopAccessKey 凭据、RuntimePrincipalId 外键。
+2. 盘点 C# 业务方法和日志中仍使用 `ShopKey/shopKey` 的身份变量，分批改为 ShopId；保留旧 public 属性和 wire/JSON 名称兼容。
+3. 检查所有 API 响应、诊断和日志是否泄漏 RuntimePrincipalId 或 ShopAccessKey 明文。
+4. 对数据库各表逐项标注 tenant key、runtime principal FK、ShopAccessKey hash，确认不存在跨店分区混用。
+5. 完成全量 Python、Windows Static Gate、Windows x64 构建和真实双店铺验收后，再更新 Issue 完成状态。
