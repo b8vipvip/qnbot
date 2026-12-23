@@ -91,7 +91,7 @@ def test_per_shop_lock_registries_release_entries_after_the_last_operation_lease
     assert "Interlocked.Decrement(ref entry.RefCount)" in settings
     assert "ICollection<KeyValuePair<string, Entry>>" in settings
     assert "using (Locks.Enter(_shop.ShopId))" in registry
-    assert "OperationLocks.Enter(shop.ShopKey)" in revision
+    assert "OperationLocks.Enter(shop.ShopId)" in revision
     assert "OperationLocks.GetOrAdd" not in revision
 
 
