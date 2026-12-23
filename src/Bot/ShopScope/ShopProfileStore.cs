@@ -148,7 +148,7 @@ namespace Bot.ShopScope
                     var recovered = ReadAndValidateRegistry(backupPath);
                     PromoteVerifiedRegistryBackup(backupPath);
                     Log.ErrorWithMaxCount(
-                        "店铺注册表主文件不可读取，已从经过 ShopKey/身份校验的原子备份恢复: "
+                        "店铺注册表主文件不可读取，已从经过 ShopId/身份校验的原子备份恢复: "
                         + SafeError(primaryFailure == null ? string.Empty : primaryFailure.Message),
                         5);
                     return recovered;
