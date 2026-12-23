@@ -272,7 +272,7 @@ namespace Bot.ChromeNs
             QNChatMessage message,
             string messageText,
             DateTime safetyStartedAt,
-            string shopId = null,
+            string shopKey = null,
             CDPClient browserClient = null)
         {
             string nonBuyerReason;
@@ -284,7 +284,7 @@ namespace Bot.ChromeNs
 
             // Refresh the same seller+buyer timeline before deciding how to answer. This loads
             // recent manual-agent questions as well as buyer replies such as phone/model/account IDs.
-            ConversationContextStore.RefreshAndRecord(message, messageText, shopId);
+            ConversationContextStore.RefreshAndRecord(message, messageText, shopKey);
 
             // EvRecieveNewMessage subscribers run before the ordinary buyer-message loop. The
             // recharge service claims only explicit progress questions with a same-conversation
@@ -294,7 +294,7 @@ namespace Bot.ChromeNs
                 message,
                 messageText,
                 out rechargeQueryNote,
-                shopId))
+                shopKey))
             {
                 return Skip("[充值进度查询]", rechargeQueryNote);
             }
@@ -310,7 +310,7 @@ namespace Bot.ChromeNs
                 // A buyer withdrawal must invalidate only the outgoing reply, not the already
                 // started download/vision analysis. Mark the latest image so the withdrawal-aware
                 // visual pipeline can suppress stale sending while preserving the local cache.
-                VisionImageCacheService.MarkLatestBuyerImageWithdrawn(message, messageText, shopId);
+                VisionImageCacheService.MarkLatestBuyerImageWithdrawn(message, messageText, shopKey);
                 return Skip("[撤回提示]", "已跳过：检测到消息撤回提示；图片若已收到将继续后台分析，但不会直接回复已撤回内容。");
             }
 
@@ -323,7 +323,7 @@ namespace Bot.ChromeNs
             // only so the existing UI/send pipeline is reused; MyOpenAI returns before any HTTP call.
             if (ConversationContextStore.IsProductLink(message, messageText))
             {
-                ConversationContextStore.RegisterProductLinkReply(message, messageText, shopId);
+                ConversationContextStore.RegisterProductLinkReply(message, messageText, shopKey);
                 return new IncomingMessageDecision
                 {
                     ShouldCallAi = true,
@@ -338,7 +338,7 @@ namespace Bot.ChromeNs
                 // Start downloading immediately, before the burst quiet delay. The complete image
                 // is written under the persistent user-data directory and remains available even
                 // if the buyer withdraws the remote message a moment later.
-                VisionImageCacheService.Prime(message, messageText, shopId, browserClient);
+                VisionImageCacheService.Prime(message, messageText, shopKey, browserClient);
             }
             if (!string.IsNullOrWhiteSpace(unsupportedType))
             {
