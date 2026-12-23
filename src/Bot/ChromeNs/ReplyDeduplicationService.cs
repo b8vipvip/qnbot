@@ -60,9 +60,9 @@ namespace Bot.ChromeNs
                 {
                     return BuildBlockedResult("无法确认当前店铺身份，已阻止跨店答案校验。");
                 }
-                if (resolvedShop == null || string.IsNullOrWhiteSpace(resolvedShop.ShopKey)
+                if (resolvedShop == null || string.IsNullOrWhiteSpace(resolvedShop.ShopId)
                     || (currentShop != null
-                        && !string.Equals(currentShop.ShopKey, resolvedShop.ShopKey, StringComparison.Ordinal)))
+                        && !string.Equals(currentShop.ShopId, resolvedShop.ShopId, StringComparison.Ordinal)))
                     return BuildBlockedResult("当前店铺身份与回复来源不一致，已阻止发送。");
                 if (currentShop == null)
                 {
@@ -246,19 +246,19 @@ namespace Bot.ChromeNs
         }
 
         internal static ReplyDeduplicationResult ValidateConfiguredOutageFallback(
-            string seller, string buyer, string question, string answer, string shopKey,
+            string seller, string buyer, string question, string answer, string shopId,
             CancellationToken token, string approvedEvidence)
         {
             token.ThrowIfCancellationRequested();
-            var shop = ShopContextLocator.ResolveRuntimeByShopKey(shopKey);
+            var shop = ShopContextLocator.ResolveRuntimeByShopId(shopId);
             if (shop == null || !shop.HasStableSellerId
-                || !string.Equals(shop.ShopKey, shopKey, StringComparison.Ordinal)
+                || !string.Equals(shop.ShopId, shopId, StringComparison.Ordinal)
                 || !string.Equals(shop.SellerNick, seller, StringComparison.Ordinal))
                 return BuildBlockedResult("无法确认兜底所属店铺");
             using (ShopSettingsScope.Enter(shop, false))
             {
                 string safeText, reason;
-                if (!StreamingBuyerAnswerService.IsConfiguredOutageFallbackCurrent(seller, buyer, question, shopKey, answer)
+                if (!StreamingBuyerAnswerService.IsConfiguredOutageFallbackCurrent(seller, buyer, question, shopId, answer)
                     || !BuyerReplyOutputGuard.TryNormalizeForBuyer(answer, out safeText, out reason))
                     return BuildBlockedResult("兜底话术已变更或输出安全校验失败");
                 var validation = PreSendAnswerValidator.Validate(
@@ -283,23 +283,23 @@ namespace Bot.ChromeNs
             string buyer,
             string question,
             string candidateAnswer,
-            string shopKey,
+            string shopId,
             CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
             ShopContext shop;
             try
             {
-                shop = ShopContextLocator.ResolveRuntimeByShopKey(shopKey);
+                shop = ShopContextLocator.ResolveRuntimeByShopId(shopId);
             }
             catch
             {
-                return BuildBlockedResult("无法按精确ShopKey验证接待流程回复，已阻止发送。");
+                return BuildBlockedResult("无法按精确ShopId验证接待流程回复，已阻止发送。");
             }
             if (shop == null || !shop.HasStableSellerId
-                || !string.Equals(shop.ShopKey, (shopKey ?? string.Empty).Trim(), StringComparison.Ordinal)
+                || !string.Equals(shop.ShopId, (shopId ?? string.Empty).Trim(), StringComparison.Ordinal)
                 || !string.Equals(shop.SellerNick, (seller ?? string.Empty).Trim(), StringComparison.OrdinalIgnoreCase))
-                return BuildBlockedResult("接待流程回复的Seller/ShopKey身份不匹配，已阻止发送。");
+                return BuildBlockedResult("接待流程回复的Seller/ShopId身份不匹配，已阻止发送。");
 
             using (ShopSettingsScope.Enter(shop))
             {
@@ -315,13 +315,13 @@ namespace Bot.ChromeNs
         }
 
         internal static void RememberDelivered(
-            string seller, string buyer, string answer, string shopKey)
+            string seller, string buyer, string answer, string shopId)
         {
             ShopContext shop;
-            try { shop = ShopContextLocator.ResolveRuntimeByShopKey(shopKey); }
+            try { shop = ShopContextLocator.ResolveRuntimeByShopId(shopId); }
             catch { return; }
             if (shop == null || !shop.HasStableSellerId
-                || !string.Equals(shop.ShopKey, (shopKey ?? string.Empty).Trim(), StringComparison.Ordinal)
+                || !string.Equals(shop.ShopId, (shopId ?? string.Empty).Trim(), StringComparison.Ordinal)
                 || !string.Equals(shop.SellerNick, (seller ?? string.Empty).Trim(), StringComparison.OrdinalIgnoreCase))
                 return;
             using (ShopSettingsScope.Enter(shop)) RememberDelivered(seller, buyer, answer);
@@ -569,9 +569,9 @@ namespace Bot.ChromeNs
 
         private static string Key(string seller, string buyer)
         {
-            var shopKey = ScopeKey(seller);
-            if (shopKey.Length == 0) return string.Empty;
-            return shopKey + "|" + (seller ?? string.Empty).Trim().ToLowerInvariant()
+            var shopId = ScopeKey(seller);
+            if (shopId.Length == 0) return string.Empty;
+            return shopId + "|" + (seller ?? string.Empty).Trim().ToLowerInvariant()
                 + "|" + (buyer ?? string.Empty).Trim().ToLowerInvariant();
         }
 
@@ -586,13 +586,13 @@ namespace Bot.ChromeNs
                 {
                     var resolved = ShopContextLocator.ResolveCurrentOrBySellerNick(seller);
                     return resolved != null
-                        && string.Equals(current.ShopKey, resolved.ShopKey, StringComparison.Ordinal)
-                        ? current.ShopKey
+                        && string.Equals(current.ShopId, resolved.ShopId, StringComparison.Ordinal)
+                        ? current.ShopId
                         : string.Empty;
                 }
                 catch { return string.Empty; }
             }
-            try { return ShopContextLocator.ResolveRuntimeBySellerNick(seller).ShopKey; }
+            try { return ShopContextLocator.ResolveRuntimeBySellerNick(seller).ShopId; }
             catch { return string.Empty; }
         }
 
