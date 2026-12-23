@@ -211,7 +211,7 @@ namespace Bot.Knowledge
                 EvictStateForShop(shop.ShopKey);
                 return;
             }
-            var state=States.GetOrAdd(shop.ShopKey,_=>LoadState(shop));
+            var state=States.GetOrAdd(shop.ShopId,_=>LoadState(shop));
             lock (state.SyncRoot)
                 if (state.RetryAfterUtc > DateTime.UtcNow) return;
             TrimStateCache(shop.ShopKey);
@@ -267,7 +267,7 @@ namespace Bot.Knowledge
             if (!shop.HasStableSellerId)
                 throw new InvalidOperationException("当前店铺缺少稳定卖家身份，已阻止 Knowledge V2 云同步；请先确认千牛 TargetId。");
             SetEnabledForShop(shop, true, false);
-            var state = States.GetOrAdd(shop.ShopKey, _ => LoadState(shop));
+            var state = States.GetOrAdd(shop.ShopId, _ => LoadState(shop));
             TrimStateCache(shop.ShopKey);
             var acquired = false;
             for (var i = 0; i < 80; i++)

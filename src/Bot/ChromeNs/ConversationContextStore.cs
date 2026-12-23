@@ -191,7 +191,7 @@ namespace Bot.ChromeNs
             }
             if (currentScope != null
                 && (shop == null
-                    || !string.Equals(currentScope.ShopKey, shop.ShopKey, StringComparison.Ordinal)))
+                    || !string.Equals(currentScope.ShopKey, shop.ShopId, StringComparison.Ordinal)))
             {
                 Log.ErrorWithMaxCount("会话时间线拒绝与当前ShopKey作用域不匹配的消息。", 10);
                 return string.Empty;

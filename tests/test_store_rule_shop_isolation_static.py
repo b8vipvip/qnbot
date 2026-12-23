@@ -81,7 +81,7 @@ def test_server_store_rule_sync_uses_token_scoped_state_and_rebind_cleanup():
     assert "windows_profile_json" in server
     assert "_merge_rule_profiles" in server
     assert "conflicts_json" in server
-    assert 'detail="缺少 X-Shop-Id"' in server
+    assert 'detail="缺少 X-Shop-Key"' in server
     assert '"/api/runtime/v1/bot-web/store-rule-sync"' in server
     assert '"bot_store_rule_state"' in binding
     assert "import store_rule_sync" in bootstrap

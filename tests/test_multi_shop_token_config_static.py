@@ -211,7 +211,8 @@ def test_recharge_and_manual_recharge_use_current_shop_credentials():
     assert 'request.Headers.TryAddWithoutValidation("X-Shop-Id", shop.ShopId)' in recharge
     assert "new ShopProfileStore(new ShopScopedPathProvider()).GetAll()" in recharge
     assert "ShopSettingsScope.Current" in manual
-    assert 'request.Headers.TryAddWithoutValidation("X-Shop-Id", activeShop.ShopKey)' in manual
+    assert 'request.Headers.TryAddWithoutValidation("X-Shop-Id", activeShop.ShopId)' in manual
+    assert 'request.Headers.TryAddWithoutValidation("X-Shop-Key", activeShop.ShopKey)' in manual
     assert "ControlPlaneClientToken" not in recharge
     assert "ControlPlaneClientToken" not in manual
 

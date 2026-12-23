@@ -54,7 +54,8 @@ def test_server_uses_dedicated_per_client_state_without_json_sync_races():
     assert '@router.post("/api/runtime/v1/bot-web/bot-enabled-sync")' in source
     assert "Depends(bot_web_console._web_client)" in source
     assert "Depends(bot_web_console._runtime_client)" in source
-    assert 'request.headers.get("x-shop-key")' in source
+    assert "shop_authorization.request_shop_id(request)" in source
+    assert 'detail="缺少 X-Shop-Key"' in source
     assert "ON CONFLICT(client_id) DO UPDATE SET" in source
     assert "desired_enabled=COALESCE(" in source
     assert "excluded.current_enabled" in source

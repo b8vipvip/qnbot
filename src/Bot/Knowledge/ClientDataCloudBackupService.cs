@@ -370,7 +370,7 @@ namespace Bot.Knowledge
                     {
                         ["schema"] = portableExport ? PortableExportSchema : "qnbot.shop-data-backup",
                         ["version"] = portableExport ? PortableExportVersion : 2,
-                        ["shopKey"] = shop.ShopKey,
+                        ["shopKey"] = shop.ShopId,
                         ["platform"] = shop.Platform,
                         ["sellerId"] = shop.SellerId,
                         ["createdAt"] = createdAt,

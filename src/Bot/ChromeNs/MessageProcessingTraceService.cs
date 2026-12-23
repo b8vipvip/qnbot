@@ -627,7 +627,7 @@ namespace Bot.ChromeNs
                     if (IsOperatorSource(row.Source))
                     {
                         // Explicit operator-authored sends are not Bot messages.
-                        SendDeliveryWatchdog.AcknowledgeReplyTraces(uploadShop.ShopKey, new[] { row.Id });
+                        SendDeliveryWatchdog.AcknowledgeReplyTraces(uploadShop.ShopId, new[] { row.Id });
                         continue;
                     }
                     var events = BuildSentReplyEvents(row);
@@ -683,7 +683,7 @@ namespace Bot.ChromeNs
                             throw new InvalidOperationException("消息处理日志服务端确认与当前ShopKey不匹配。");
                         // Server INSERT OR IGNORE uses stable event IDs. If acknowledgement
                         // persistence fails or the process dies, replay is idempotent.
-                        SendDeliveryWatchdog.AcknowledgeReplyTraces(uploadShop.ShopKey, durableIds);
+                        SendDeliveryWatchdog.AcknowledgeReplyTraces(uploadShop.ShopId, durableIds);
                     }
                 }
             }

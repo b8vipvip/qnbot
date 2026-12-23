@@ -59,7 +59,7 @@ namespace Bot.ChromeNs
             foreach (var shop in SnapshotActiveShops())
             {
                 if (!ShopTokenBindingService.ShouldAttemptSync(shop)
-                    || !IsTransientRetryDue(shop.ShopKey)
+                    || !IsTransientRetryDue(shop.ShopId)
                     || !Syncing.TryAdd(shop.ShopKey, 0)) continue;
                 var captured = shop;
                 Task.Run(async () =>
@@ -160,7 +160,7 @@ namespace Bot.ChromeNs
                         }
 
                         ShopTokenBindingService.ReportSuccess(shop);
-                        ResetTransientRetry(shop.ShopKey);
+                        ResetTransientRetry(shop.ShopId);
                         var root = JObject.Parse(body);
                         var desired = root.Value<bool?>("desired_enabled");
                         if (!desired.HasValue || desired.Value == currentEnabled) return;
@@ -195,7 +195,7 @@ namespace Bot.ChromeNs
 
             TransientRetryState next = null;
             TransientRetries.AddOrUpdate(
-                shop.ShopKey,
+                shop.ShopId,
                 _ => next = new TransientRetryState { Attempts = 1 },
                 (_, previous) => next = new TransientRetryState
                 {
@@ -207,7 +207,7 @@ namespace Bot.ChromeNs
                 : attempts == 3 ? 20
                 : attempts == 4 ? 40 : 60;
             var retryAt = DateTime.UtcNow.AddSeconds(delaySeconds);
-            TransientRetries[shop.ShopKey] = new TransientRetryState
+            TransientRetries[shop.ShopId] = new TransientRetryState
             {
                 Attempts = attempts,
                 RetryAtUtc = retryAt
