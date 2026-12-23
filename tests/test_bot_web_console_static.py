@@ -34,7 +34,7 @@ def test_server_packages_and_registers_mobile_console():
 def test_web_login_is_bound_to_server_issued_shopkey_and_session():
     source = read(SERVICE)
     assert '@router.post("/api/bot-web/login")' in source
-    assert "resolve_shop_access_key(shop_access_key)" in source
+    assert "resolve_shop_access_key(shop_key)" in source
     assert "resolve_shop_identity(shop_identity)" in source
     assert 'request.session["bot_web_client_id"]' in source
     assert '@router.get("/api/bot-web/snapshot")' in source
@@ -134,8 +134,8 @@ def test_admin_console_links_mobile_page_and_copy_extension():
     assert 'href="/bot/"' not in index
     assert "手机 Web 端" in index
     assert "/bot/" in index
-    assert "店铺授权" in index
-    assert "服务端签发的 ShopAccessKey" in index
+    assert "授权码列表" in index
+    assert "服务端签发的 ShopKey" in index
     assert "管理员可复制对应令牌" not in index
 
 
@@ -149,7 +149,7 @@ def test_bot_web_mirror_exports_all_buyers_and_matches_desktop_100_turn_window()
     assert "GetMirrorTurns(seller, buyer, 100)" in sync
     assert "EnumerateMirrorConversationSnapshots(" in sync
     assert "EnumerateMirrorConversationSnapshots(" in sync
-    assert "state.Shop.ShopId, fullMirrorScan ? 0 : 100" in sync
+    assert "state.Shop.ShopKey, fullMirrorScan ? 0 : 100" in sync
     assert "Math.Min(256, maxConversations)" not in context
 
 
@@ -169,7 +169,7 @@ def test_bot_web_sync_queue_uses_backpressure_instead_of_silently_evicting_unsen
 
     capture = sync[sync.index("private static string CaptureTurn"):sync.index("private static bool EnqueueMessage")]
     assert "if (EnqueueMessage(" in capture
-    assert "RecordCapturedMessageSignature(state, state.Shop.ShopId, messageKey, signature);" in capture
+    assert "RecordCapturedMessageSignature(state, state.Shop.ShopKey, messageKey, signature);" in capture
 
 
 def test_bot_web_sync_queue_enforces_per_shop_payload_byte_budget_and_exact_accounting():
@@ -364,8 +364,8 @@ def test_legacy_bot_web_admin_token_mutation_routes_are_retired():
 def test_web_console_login_uses_resolved_shop_id_not_bearer_secret_for_shop_list():
     source = read(SERVICE)
     login = source.split('def bot_web_login(', 1)[1].split('@router.post("/api/bot-web/logout")', 1)[0]
-    assert "shop_access_key = data.token.strip()" in login
-    assert "resolve_shop_access_key(shop_access_key)" in login
+    assert "shop_key = data.token.strip()" in login
+    assert "resolve_shop_access_key(shop_key)" in login
     assert '_web_shops(int(client["id"]), str(client["shop_id"]))' in login
     assert "_web_shops(int(client[\"id\"]), shop_key)" not in login
     assert 'client["shop_id"] != shop_identity' in source
