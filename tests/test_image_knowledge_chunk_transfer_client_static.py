@@ -39,7 +39,7 @@ def test_windows_image_transfer_validates_image_and_chunk_hashes_and_shop_scope(
     sync = read("src/Bot/ChromeNs/BotWebConsoleSyncService.cs")
     assert "ComputeImageChunkSha256" in sync
     assert "imageSha" in sync
-    assert "state.Shop.ShopId" in sync
+    assert "state.Shop.ShopKey" in sync
     assert "X-Shop-Key" in sync
     assert "X-Chunk-SHA256" in sync
     assert "ImageKnowledgeForbiddenUntilUtc" in sync
