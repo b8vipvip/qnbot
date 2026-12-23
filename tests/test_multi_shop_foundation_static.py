@@ -49,8 +49,8 @@ def test_scoped_path_provider_creates_global_shop_and_compatibility_boundaries()
         'Path.Combine(UserDataRoot, "shops")',
         'Path.Combine(GlobalRoot, "shops.json")',
         'Path.Combine(ShopsRoot, shopKey)',
-        'GetShopRoot(shop.ShopKey)',
-        'ValidateShopKey(shopKey)',
+        'GetShopRoot(shop.ShopId)',
+        'ValidateShopId(shopId)',
         'GetShopDirectory(shop, "config")',
         'GetShopDirectory(shop, "knowledge")',
         'GetShopDirectory(shop, "rules")',
@@ -141,3 +141,13 @@ def test_canonical_shop_identity_migration_contract_forbids_nickname_based_auto_
     assert "must never be shown to users" in doc
     assert "never merge on display name/nickname alone" in doc
     assert "rollback journal" in doc
+
+
+def test_shop_settings_document_dual_writes_canonical_shop_id_and_legacy_alias():
+    source = read("src/Bot/ShopScope/ShopScopedSettingsStore.cs")
+    assert 'JsonProperty("shop_id")' in source
+    assert 'JsonProperty("shop_key")' in source
+    assert "ShopId = _shop.ShopId" in source
+    assert "ShopKey = _shop.ShopId" in source
+    assert '"qianniu" + "-ai-bot|shop-settings|" + _shop.ShopId' in source
+    assert "document.ShopId, _shop.ShopId" in source
