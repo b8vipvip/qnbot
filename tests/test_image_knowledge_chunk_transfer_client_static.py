@@ -80,3 +80,16 @@ def test_windows_client_uses_resumable_range_download_for_cloud_blobs():
     assert "X-Image-SHA256" in sync
     assert "GetRangeDownloadTempPath" in visual
     assert "stagedDownloadFiles" in sync
+
+
+def test_image_chunk_upload_uses_canonical_shop_id_and_legacy_alias_with_conflict_validation():
+    api = read("services/api-control-plane/image_knowledge_chunk_transfer.py")
+    client = read("src/Bot/ChromeNs/BotWebConsoleSyncService.cs")
+    assert 'shop_id: str = Field(default="", max_length=64)' in api
+    assert 'shop_key: str = Field(default="", max_length=64)' in api
+    assert "shop_id 与旧版 shop_key 店铺身份不一致" in api
+    assert "identity = shop_id or legacy_shop_id" in api
+    assert 'if _request_shop_id(request) != data.shop_id:' in api
+    assert 'metadata.pop("shop_id", None)' in api
+    assert '["shop_id"] = shopKey' in client
+    assert '["shop_key"] = shopKey' in client
