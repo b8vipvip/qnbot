@@ -8,7 +8,7 @@ def test_readonly_settings_entry_uses_exact_shop_context_and_native_desk_mapping
     registry = (ROOT / "src" / "Bot" / "Automation" / "ChatDeskNs" / "DeskSellerBindingRegistry.cs").read_text(encoding="utf-8-sig")
 
     assert "QnAccountFinder.ResolveShopKeyForWindow(" in source
-    assert "ShopContextLocator.ResolveRuntimeByShopKey(shopKey)" in source
+    assert "ShopContextLocator.ResolveRuntimeByShopId(shopKey)" in source
     assert "DeskSellerBindingRegistry.BindResolvedSeller(" in source
     assert "DeskSellerBindingRegistry.IsMappedToDeskForReadOnlyUi(desk, shopContext)" in source
     assert "WndOption.MyShow(shopContext, Wnd)" in source
