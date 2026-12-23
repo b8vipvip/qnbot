@@ -16,12 +16,6 @@ namespace Bot.ChromeNs
 {
     internal sealed class BuyerMessageBurstItem
     {
-        // Canonical identity alias; ShopKey remains source-compatible for existing pipelines.
-        public string ShopId
-        {
-            get { return ShopKey; }
-            set { ShopKey = value; }
-        }
         public string ShopKey { get; set; }
         public string SellerNick { get; set; }
         public string BuyerNick { get; set; }
@@ -44,7 +38,6 @@ namespace Bot.ChromeNs
     internal sealed class BuyerMessageBurst
     {
         public string ShopKey { get; private set; }
-        public string ShopId { get { return ShopKey; } }
         public string SellerNick { get; private set; }
         public string BuyerNick { get; private set; }
         public IList<BuyerMessageBurstItem> Items { get; private set; }
@@ -499,7 +492,7 @@ namespace Bot.ChromeNs
                 }
 
                 var productOutcome = await SendFixedAsync(
-                    qn, item, productLinkReply, BotReplyPresetService.ResolveSourceLabel(item.SellerNick, productLinkReply, item.ShopId), cancellationToken).ConfigureAwait(false);
+                    qn, item, productLinkReply, BotReplyPresetService.ResolveSourceLabel(item.SellerNick, productLinkReply, item.ShopKey), cancellationToken).ConfigureAwait(false);
                 Log.Info("商品链接预设回复由统一买家生命周期消费: seller=" + item.SellerNick
                     + ", buyer=" + item.BuyerNick + ", outcome=" + productOutcome + ", aiCalled=false");
                 return productOutcome;
