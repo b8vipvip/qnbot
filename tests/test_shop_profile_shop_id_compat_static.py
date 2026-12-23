@@ -40,7 +40,7 @@ def test_server_admin_contract_names_the_issued_secret_shop_access_key():
 def test_runtime_auth_diagnostics_name_the_untrusted_header_shop_id():
     source = (ROOT / "services/api-control-plane/runtime_auth_failures.py").read_text(encoding="utf-8")
     assert '"claimed_shop_id": claimed_shop_id' in source
-    assert '"claimed_shop_key": shop_key' in source
+    assert '"claimed_shop_key": claimed_shop_id' in source
     assert "legacy claimed_shop_key" in source
 
 
