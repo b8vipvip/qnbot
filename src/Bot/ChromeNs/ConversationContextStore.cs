@@ -850,7 +850,7 @@ namespace Bot.ChromeNs
             // QNSet can temporarily contain the previous wrapper while Qianniu
             // replaces an injected WebSocket. Select through the shared ShopKey
             // router so an invalidated/stale CDP wrapper cannot win by list order.
-            var qn = ShopContextLocator.FindConnectedQnByShopKey(shop.ShopKey);
+            var qn = ShopContextLocator.FindConnectedQnByShopId(shop.ShopId);
             if (qn == null || qn.Seller == null || qn.CDP == null) return null;
             if (!string.Equals((qn.Seller.Nick ?? string.Empty).Trim(),
                 seller, StringComparison.Ordinal)) return null;
