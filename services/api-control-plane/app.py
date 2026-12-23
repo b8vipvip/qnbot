@@ -319,7 +319,7 @@ def require_client(request: Request) -> Dict[str, Any]:
             try:
                 client = shop_authorization.resolve_shop_access_key(credential)
                 if client["shop_id"] != shop_identity:
-                    raise HTTPException(status_code=403, detail="ShopKey 与当前店铺身份不匹配")
+                    raise HTTPException(status_code=403, detail="ShopId 与当前店铺身份不匹配")
                 return client
             except HTTPException as auth_error:
                 if auth_error.detail != "店铺授权 ShopKey 不存在或未授权":
