@@ -90,7 +90,7 @@ def test_each_attached_robot_is_resynchronized_from_its_active_qn():
     assert "_preQN = qn" in session
     assert "RefreshConversations();" in session
     assert "robot.SynchronizeSellerSession(qn)" in coordinator
-    assert "DeskSellerBindingRegistry.FindSellerDesk(seller, shopKey)" in coordinator
+    assert "DeskSellerBindingRegistry.FindSellerDesk(seller, shopId)" in coordinator
 
 
 def test_new_multi_shop_sources_are_in_wpf_compile_graph():
