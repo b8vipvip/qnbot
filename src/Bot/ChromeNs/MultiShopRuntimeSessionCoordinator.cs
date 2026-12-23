@@ -395,7 +395,7 @@ namespace Bot.ChromeNs
     {
         private static readonly object Sync = new object();
         private static string _activeSeller = string.Empty;
-        private static string _activeShopKey = string.Empty;
+        private static string _activeShopId = string.Empty;
         private static string _activeTargetId = string.Empty;
         private static string _activeSessionId = string.Empty;
         private static DateTime _lastFocusProofUtc = DateTime.MinValue;
@@ -415,7 +415,7 @@ namespace Bot.ChromeNs
 
         internal static string GetActiveShopId()
         {
-            lock (Sync) return _activeShopKey;
+            lock (Sync) return _activeShopId;
         }
 
         internal static string GetActiveShopKey()
@@ -439,7 +439,7 @@ namespace Bot.ChromeNs
         {
             lock (Sync)
             {
-                shopId = _activeShopKey;
+                shopId = _activeShopId;
                 sessionId = _activeSessionId;
                 focusProofFresh = HasFreshFocusProofLocked();
                 if (_lastFocusProofUtc == DateTime.MinValue)
@@ -467,10 +467,10 @@ namespace Bot.ChromeNs
             lock (Sync)
             {
                 return seller.Length > 0
-                    && _activeShopKey.Length > 0
+                    && _activeShopId.Length > 0
                     && shopId.Length > 0
                     && string.Equals(_activeSeller, seller, StringComparison.Ordinal)
-                    && string.Equals(_activeShopKey, shopId, StringComparison.Ordinal)
+                    && string.Equals(_activeShopId, shopId, StringComparison.Ordinal)
                     && _activeSessionId.Length > 0
                     && sessionId.Length > 0
                     && string.Equals(_activeSessionId, sessionId, StringComparison.Ordinal)
@@ -491,10 +491,10 @@ namespace Bot.ChromeNs
             lock (Sync)
             {
                 return seller.Length > 0
-                    && _activeShopKey.Length > 0
+                    && _activeShopId.Length > 0
                     && shopId.Length > 0
                     && string.Equals(_activeSeller, seller, StringComparison.Ordinal)
-                    && string.Equals(_activeShopKey, shopId, StringComparison.Ordinal)
+                    && string.Equals(_activeShopId, shopId, StringComparison.Ordinal)
                     && _activeSessionId.Length > 0
                     && sessionId.Length > 0
                     && string.Equals(_activeSessionId, sessionId, StringComparison.Ordinal);
@@ -602,8 +602,8 @@ namespace Bot.ChromeNs
                 if (_activeSeller.Length == 0) { reason = "尚未确认当前活动店铺"; return false; }
                 if (!string.Equals(_activeSeller, seller, StringComparison.Ordinal))
                 { reason = "活动seller不一致: active=" + _activeSeller + ", target=" + seller; return false; }
-                if (_activeShopKey.Length == 0 || shopId.Length == 0
-                    || !string.Equals(_activeShopKey, shopId, StringComparison.Ordinal))
+                if (_activeShopId.Length == 0 || shopId.Length == 0
+                    || !string.Equals(_activeShopId, shopId, StringComparison.Ordinal))
                 { reason = "ShopId缺失或不一致"; return false; }
                 if (_activeTargetId.Length > 0
                     && (targetId.Length == 0 || !string.Equals(_activeTargetId, targetId, StringComparison.Ordinal)))
@@ -625,7 +625,7 @@ namespace Bot.ChromeNs
             lock (Sync)
             {
                 seller = _activeSeller;
-                shopId = _activeShopKey;
+                shopId = _activeShopId;
                 sessionId = _activeSessionId;
             }
             // Seller nickname is not an identity key. If an old or incomplete
@@ -637,7 +637,7 @@ namespace Bot.ChromeNs
             if (ReferenceEquals(qn, current)) return;
             lock (Sync)
             {
-                if (!string.Equals(_activeShopKey, shopId, StringComparison.Ordinal)
+                if (!string.Equals(_activeShopId, shopId, StringComparison.Ordinal)
                     || !string.Equals(_activeSessionId, sessionId, StringComparison.Ordinal)
                     || !ReferenceEquals(QN.CurQN, current))
                     return;
@@ -676,20 +676,20 @@ namespace Bot.ChromeNs
             {
                 // Evaluate background events and update ownership under the same lock.
                 // Only fresh focus evidence may replace an already elected session.
-                if (!focusProof && _activeShopKey.Length > 0
-                    && (!string.Equals(_activeShopKey, shopId, StringComparison.Ordinal)
+                if (!focusProof && _activeShopId.Length > 0
+                    && (!string.Equals(_activeShopId, shopId, StringComparison.Ordinal)
                         || !string.Equals(_activeSeller, seller, StringComparison.Ordinal)
                         || !string.Equals(_activeSessionId, sessionId, StringComparison.Ordinal)))
                     return false;
 
                 previousSeller = _activeSeller;
-                previousShopId = _activeShopKey;
+                previousShopId = _activeShopId;
                 changed = !string.Equals(_activeSeller, seller, StringComparison.Ordinal)
-                    || !string.Equals(_activeShopKey, shopId, StringComparison.Ordinal)
+                    || !string.Equals(_activeShopId, shopId, StringComparison.Ordinal)
                     || (_activeSessionId.Length > 0 && sessionId.Length > 0
                         && !string.Equals(_activeSessionId, sessionId, StringComparison.Ordinal));
                 _activeSeller = seller;
-                _activeShopKey = shopId;
+                _activeShopId = shopId;
                 _activeTargetId = targetId.Length > 0 ? targetId : (qn.Seller.TargetId ?? string.Empty).Trim();
                 _activeSessionId = sessionId;
                 if (focusProof) _lastFocusProofUtc = DateTime.UtcNow;
