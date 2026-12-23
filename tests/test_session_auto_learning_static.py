@@ -341,7 +341,7 @@ def test_pending_session_resume_does_not_leave_ambiguous_or_duplicate_rows_pendi
 def test_bot_answer_mirror_refresh_stays_on_owning_qn_shop():
     robot = read("src/Bot/AssistWindow/Widget/Robot/CtlRobot.xaml.cs")
     assert "var activeQn = _preQN ?? QN.CurQN;" in robot
-    assert "if (string.Equals(activeShopId, shopId, StringComparison.Ordinal))" in robot
+    assert "if (!string.Equals(activeShopId, shopId, StringComparison.Ordinal))" in robot
     assert "catch { activeShopId = string.Empty; }" in robot
 
 
@@ -507,7 +507,7 @@ def test_bot_mirror_and_history_restore_follow_active_shopkey_not_stale_qn():
         robot.index("private void RefreshConversations")
     ]
     assert "ActiveShopSessionRegistry.GetActiveShopId()" in resolver
-    assert "ShopIdentityResolver.Resolve(qn.Seller).ShopKey" in resolver
+    assert "ShopIdentityResolver.Resolve(qn.Seller).ShopId" in resolver
     assert "ActiveShopSessionRegistry.GetActiveSessionId()" in resolver
     assert "ShopContextLocator.FindConnectedQnByShopKey(" in resolver
     assert "activeShopId, activeSessionId" in resolver
@@ -553,7 +553,7 @@ def test_manual_reply_ai_optimization_records_are_shop_scoped_end_to_end():
         window.index("internal sealed class AiOptimizationHistoryControl"):
     ]
     assert "public string ShopKey { get; set; }" in entity
-    assert "GetRecords(\n            string shopKey, string seller, int maxCount)" in service
+    assert "GetRecords(\n            string shopId, string seller, int maxCount)" in service
     assert '"where ShopKey = ? and Seller = ?' in service
     assert "alter table AiOptimizationRecordEntity add column ShopKey text" in service
     assert "BuildManualTurnKey(\n            string shopKey, string seller, string buyer, string question)" in service
@@ -982,7 +982,7 @@ def test_legacy_knowledge_center_history_filters_session_reports_before_limit():
         ui.index("private void OnRecordsChanged()")
     ]
 
-    assert "ConversationSessionLearningService.GetReportsForShop(shopKey, seller, 500)" in refresh
+    assert "ConversationSessionLearningService.GetReportsForShop(shopId, seller, 500)" in refresh
     assert "ConversationSessionLearningService.GetReports(500)" not in refresh
 
 
@@ -1097,7 +1097,7 @@ def test_manual_reply_optimization_distinguishes_empty_bot_history_from_storage_
     assert "return true;" in load
     assert "return false;" in load
     assert "where (ShopKey is null or ShopKey = '') and Seller = ? and Buyer = ?" in load
-    assert "SendDeliveryWatchdog.ConfirmObservedSellerEcho(seller, buyer, variant, shopKey, message, receivedAt)" in bridge
+    assert "SendDeliveryWatchdog.ConfirmObservedSellerEcho(seller, buyer, variant, shopId, message, receivedAt)" in bridge
     assert "BotOutboundMessageFormatter.EnsureAiMarker(StripAi(variant))" in bridge
     assert "BotConversationHistoryStore.TryLoadRecent(shopKey, seller, buyer, 30, out recent)" in bridge
     assert "Normalize(StripAi(x.Answer))" in bridge
