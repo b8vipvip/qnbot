@@ -88,7 +88,7 @@ def test_cloud_backup_is_shop_portable_and_rejects_cross_shop_restore():
     assert '["shopKey"] = shop.ShopId' in source
     assert "ShopScopedSettingsStore(shop, Paths).ExportValues" in source
     assert "ReplaceValues(current)" in source
-    assert "云备份 ShopKey 与当前店铺不匹配" in source
+    assert "云备份 ShopId 与当前店铺不匹配" in source
     assert "ShouldExclude" in source
     assert "settings.json" in source
     assert "control-plane-token.json" in source
