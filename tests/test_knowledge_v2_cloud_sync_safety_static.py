@@ -126,7 +126,7 @@ def test_v2_cloud_sync_publishes_privacy_safe_revision_and_fingerprint_diagnosti
     assert '["lastStatus"]' in snapshot
     assert "File.Replace(temp,path,null)" in snapshot
     assert '"records"' not in snapshot
-    assert '"ShopId"' not in snapshot
+    assert '"ShopKey"' not in snapshot
     assert '"seller"' not in snapshot
     assert '"answer"' not in snapshot
 
@@ -293,7 +293,7 @@ def test_two_device_knowledge_v2_comparator_requires_fresh_converged_fingerprint
     assert "Device A sample is recent" in script
     assert "Device B sample is recent" in script
     assert "Each local fingerprint matches its cloud fingerprint" in script
-    assert "RawShopIdsIncluded = $false" in script
+    assert "RawShopKeysIncluded = $false" in script
     assert "BuyerMessagesIncluded = $false" in script
     assert "KnowledgeContentIncluded = $false" in script
     assert "ShopRef aliases are not compared across devices" in script
@@ -308,8 +308,8 @@ def test_acceptance_uses_same_process_local_hmac_shop_alias_and_current_sample()
     script = read("scripts/Compare-QnBotKnowledgeV2Devices.ps1")
     service_normalized = " ".join(service.split())
     learning_normalized = " ".join(learning.split())
-    assert 'ShopRef = MyWebSocketServer.RuntimeAcceptanceDiagnosticRef("shop", shop.ShopId)' in service_normalized
-    assert '["shopRef"]=MyWebSocketServer.RuntimeAcceptanceDiagnosticRef("shop",report.ShopId)' in learning_normalized
+    assert 'ShopRef = MyWebSocketServer.RuntimeAcceptanceDiagnosticRef("shop", shop.ShopKey)' in service_normalized
+    assert '["shopRef"]=MyWebSocketServer.RuntimeAcceptanceDiagnosticRef("shop",report.ShopKey)' in learning_normalized
     assert "internal static string RuntimeAcceptanceDiagnosticRef" in server
     assert "state.LastConverged = false;" in service_normalized
     assert "$latest = $systemRows |" in script
@@ -659,12 +659,12 @@ def test_knowledge_v2_image_evidence_is_bound_to_the_original_ocr_sha_across_rep
     locked = direct.split("lock (state.Sync)", 1)[1].split(
         "state.Db.SaveRecordsInTransaction(writes)", 1
     )[0]
-    assert "HasCurrentImageEvidence(state, shop.ShopId, seller, record.Id" in locked
+    assert "HasCurrentImageEvidence(state, shop.ShopKey, seller, record.Id" in locked
 
     rollback = repository.split("public static bool TryRollbackLastBotCorrection", 1)[1].split(
         "private static bool HasCurrentImageEvidence", 1
     )[0]
-    assert "HasCurrentImageEvidence(state, shop.ShopId, seller, restored.Id" in rollback
+    assert "HasCurrentImageEvidence(state, shop.ShopKey, seller, restored.Id" in rollback
     withdrawal = repository.split("internal static int DisableKnowledgeByWithdrawnImageEvidence", 1)[1].split(
         "internal static bool TrySetEditorRecordsEnabled", 1
     )[0]
@@ -730,7 +730,7 @@ def test_cloud_sync_slot_requires_current_state_ownership():
     from pathlib import Path
     source = (Path(__file__).resolve().parents[1] / "src/Bot/Knowledge/KnowledgeV2CloudSyncService.cs").read_text(encoding="utf-8-sig")
     acquire = source.split("private static bool TryAcquireState", 1)[1].split("private static void EvictStateForShop", 1)[0]
-    assert "States.TryGetValue(shopId, out current)" in acquire
+    assert "States.TryGetValue(shopKey, out current)" in acquire
     assert "!ReferenceEquals(current, state)" in acquire
     assert "CloudSyncSlots.Release();" in acquire
     remove = source.split("private static void TryRemoveEvictedState", 1)[1].split("private static void RemoveStateIfCurrent", 1)[0]
@@ -744,10 +744,10 @@ def test_retired_corpus_sync_does_not_replay_or_checkpoint_a_late_response():
     )[0]
     assert "Volatile.Read(ref state.EvictWhenIdle) == 0" in ownership
     assert "Volatile.Read(ref state.Syncing) == 1" in ownership
-    assert "States.TryGetValue(shopId, out current) && ReferenceEquals(current, state)" in ownership
+    assert "States.TryGetValue(shopKey, out current) && ReferenceEquals(current, state)" in ownership
     assert 'state.LastStatus = "sync_state_retired"' in ownership
     sync = service.split("private static async Task SyncOnce", 1)[1].split("private static bool ValidTransportDigest", 1)[0]
-    stop = "if (!KeepCurrentCorpusSyncState(shop.ShopId, state)) return;"
+    stop = "if (!KeepCurrentCorpusSyncState(shop.ShopKey, state)) return;"
     page = sync.index("var root=await TryPagedSync")
     fallback = sync.index("if(root==null)", page)
     legacy = sync.index("root=JObject.Parse(body);", fallback)
@@ -781,7 +781,7 @@ def test_retirement_stops_paged_upload_before_each_actual_write_or_auth_retry():
     upload = service.split("private static async Task<JObject> TryPagedSync", 1)[1].split(
         "private static async Task SyncRevisionHistoryOnce", 1
     )[0]
-    owner = upload.index("Func<bool> mayPublish = () => KeepCurrentCorpusSyncState(shop.ShopId, state);")
+    owner = upload.index("Func<bool> mayPublish = () => KeepCurrentCorpusSyncState(shop.ShopKey, state);")
     early_stop = upload.index("if (!mayPublish()) return null;", owner)
     begin = upload.index("http,begin,mayPublish:mayPublish", early_stop)
     append = upload.index("http,append,mayPublish:mayPublish", begin)
@@ -800,7 +800,7 @@ def test_legacy_corpus_write_revalidates_owner_in_each_transport_callback():
     callback = sync.index("async requestToken =>", begin)
     legacy_request = sync.index('"/api/runtime/v1/bot-web/knowledge-v2-sync"', callback)
     serialized = sync.index("request.Content=new StringContent", legacy_request)
-    state_guard = sync.index("if (!KeepCurrentCorpusSyncState(shop.ShopId, state))", serialized)
+    state_guard = sync.index("if (!KeepCurrentCorpusSyncState(shop.ShopKey, state))", serialized)
     deny = sync.index("throw new OperationCanceledException", state_guard)
     send = sync.index("http.SendAsync(request)", deny)
     graceful_stop = sync.index("catch (OperationCanceledException) when (!KeepCurrentCorpusSyncState", send)
@@ -816,7 +816,7 @@ def test_revision_history_checks_original_owner_before_page_and_after_body():
         "private static async Task SyncFeedbackOnce", 1
     )
     assert "State state)" in revision
-    guard = "if (!KeepCurrentCorpusSyncState(shop.ShopId, state)) return;"
+    guard = "if (!KeepCurrentCorpusSyncState(shop.ShopKey, state)) return;"
     page = revision.index("for (var i = 0; i < 4; i++)")
     first = revision.index(guard, page)
     assert first < revision.index("BuildRevisionSyncRequest", page)
@@ -830,7 +830,7 @@ def test_revision_history_checks_original_owner_before_page_and_after_body():
 
 def test_feedback_checks_original_owner_before_page_and_after_body():
     service = read("src/Bot/Knowledge/KnowledgeV2CloudSyncService.cs")
-    guard = "if (!KeepCurrentCorpusSyncState(shop.ShopId, state)) return;"
+    guard = "if (!KeepCurrentCorpusSyncState(shop.ShopKey, state)) return;"
     assert "await SyncFeedbackOnce(shop, url, token, state)" in service
     caller = service.index("await SyncFeedbackOnce(shop, url, token, state)")
     assert service.index(guard, caller) < service.index('state.FeedbackStatus = "synced";', caller)
