@@ -43,3 +43,10 @@ def test_runtime_shop_auth_verify_accepts_canonical_shop_id_header():
     assert "identity = request_shop_id(request)" in verify
     assert 'request.headers.get("x-shop-key")' not in verify
     assert 'identity != shop["shop_id"]' in verify
+
+
+def test_conversation_knowledge_uses_canonical_shop_id_header_and_documents_legacy_body_alias():
+    source = read("services/api-control-plane/bot_web_conversation_knowledge.py")
+    assert "request_shop_id(request)" in source
+    # The request body field is a legacy ShopId alias; it is not ShopAccessKey.
+    assert "data.shop_key" in source
