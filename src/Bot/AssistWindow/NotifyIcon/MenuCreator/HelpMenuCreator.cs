@@ -280,7 +280,7 @@ namespace Bot.AssistWindow.NotifyIcon.MenuCreator
                 dialog.FormBorderStyle = FormBorderStyle.FixedDialog;
                 dialog.MaximizeBox = false;
                 dialog.MinimizeBox = false;
-                label.Text = "店铺：" + shopName + "\n请输入服务端为该店铺签发的授权密钥（qns_ 开头）：";
+                label.Text = "店铺：" + shopName + "\n请输入服务端为该店铺签发的 ShopAccessKey（qns_ 开头）：";
                 label.SetBounds(16, 14, 488, 38);
                 input.SetBounds(16, 58, 488, 24);
                 input.UseSystemPasswordChar = true;
