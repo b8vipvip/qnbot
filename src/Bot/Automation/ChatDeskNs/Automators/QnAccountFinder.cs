@@ -130,12 +130,18 @@ namespace Bot.Automation.ChatDeskNs.Automators
             if (direct.Length > 0) return direct;
             if (qns.Count == 0) return (nativeWindowTitle ?? string.Empty).Trim();
 
-            var matches = qns
-                .Where(qn => HasSellerWindowEvidence(pid, qn))
-                .Select(qn => (qn.Seller.Nick ?? string.Empty).Trim())
-                .Where(x => x.Length > 0)
-                .Distinct(StringComparer.Ordinal)
-                .ToList();
+            // Process-level title evidence can identify a seller only when this process
+            // has exactly one reception HWND. If multiple native reception windows exist,
+            // evidence from a sibling window must never be projected onto this HWND.
+            var processHasSingleReceptionWindow = GetReceptionCandidateCount(pid) == 1;
+            var matches = processHasSingleReceptionWindow
+                ? qns
+                    .Where(qn => HasSellerWindowEvidence(pid, qn))
+                    .Select(qn => (qn.Seller.Nick ?? string.Empty).Trim())
+                    .Where(x => x.Length > 0)
+                    .Distinct(StringComparer.Ordinal)
+                    .ToList()
+                : new List<string>();
 
             if (matches.Count == 1)
             {
@@ -144,7 +150,7 @@ namespace Bot.Automation.ChatDeskNs.Automators
 
             // Preserve the historical single-shop behavior only when there is one live QN
             // and one visible reception candidate. Never guess between two online shops.
-            if (qns.Count == 1 && GetReceptionCandidateCount() == 1)
+            if (qns.Count == 1 && processHasSingleReceptionWindow)
             {
                 return (qns[0].Seller.Nick ?? string.Empty).Trim();
             }
@@ -207,10 +213,15 @@ namespace Bot.Automation.ChatDeskNs.Automators
                 return string.Empty;
             }
 
-            var processMatches = qns
-                .Where(qn => HasSellerWindowEvidence(pid, qn))
-                .Select(ResolveShopKeyForQn).Where(x => x.Length > 0)
-                .Distinct(StringComparer.Ordinal).ToList();
+            // Do not reuse seller evidence found on a sibling HWND in the same process.
+            // A generic reception caption is attributable by process evidence only when
+            // it is the sole reception candidate in that AliWorkbench process.
+            var processMatches = GetReceptionCandidateCount(pid) == 1
+                ? qns
+                    .Where(qn => HasSellerWindowEvidence(pid, qn))
+                    .Select(ResolveShopKeyForQn).Where(x => x.Length > 0)
+                    .Distinct(StringComparer.Ordinal).ToList()
+                : new List<string>();
             if (processMatches.Count == 1) return processMatches[0];
             if (processMatches.Count > 1)
             {
@@ -453,9 +464,17 @@ namespace Bot.Automation.ChatDeskNs.Automators
 
         private static int GetReceptionCandidateCount()
         {
+            return GetReceptionCandidateCount(0);
+        }
+
+        private static int GetReceptionCandidateCount(int processId)
+        {
             var count = 0;
             var qns = GetRuntimeQns();
-            foreach (var pid in GetAliWorkbenchPids())
+            var processIds = processId > 0
+                ? new[] { processId }
+                : GetAliWorkbenchPids().ToArray();
+            foreach (var pid in processIds)
             {
                 try
                 {
