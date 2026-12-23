@@ -234,7 +234,7 @@ namespace Bot.Options
                 var activeShop = ShopSettingsScope.Current;
                 if (activeShop == null) return "失败：未能确认当前店铺身份。";
                 http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", endpoint.ApiKey);
-                http.DefaultRequestHeaders.TryAddWithoutValidation("X-Shop-Key", activeShop.ShopKey);
+                http.DefaultRequestHeaders.TryAddWithoutValidation("X-Shop-Id", activeShop.ShopId);
                 var config = http.GetAsync(serverUrl + "/api/runtime/v1/config").GetAwaiter().GetResult();
                 var configBody = config.Content.ReadAsStringAsync().GetAwaiter().GetResult();
                 if (!config.IsSuccessStatusCode)
