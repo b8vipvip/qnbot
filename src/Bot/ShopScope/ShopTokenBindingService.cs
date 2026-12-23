@@ -418,7 +418,7 @@ namespace Bot.ShopScope
                 request.Headers.TryAddWithoutValidation("User-Agent", "qianniu-bot-shop-register/2.0");
                 // Compatibility wire header: X-Shop-Key carries the non-secret ShopId,
                 // never the ShopAccessKey. Bearer remains the sole authorization secret.
-                request.Headers.TryAddWithoutValidation("X-Shop-Key", shop.ShopId);
+                request.Headers.TryAddWithoutValidation("X-Shop-Id", shop.ShopId);
                 request.Headers.TryAddWithoutValidation("X-Shop-Seller", shop.DisplayName ?? string.Empty);
                 request.Content = new StringContent("{}", Encoding.UTF8, "application/json");
                 using (var response = await http.SendAsync(request).ConfigureAwait(false))
@@ -463,7 +463,7 @@ namespace Bot.ShopScope
                 request.Headers.TryAddWithoutValidation("User-Agent", "qianniu-bot-shop-auth/2.0");
                 // Keep the legacy header name until the versioned X-Shop-Id migration;
                 // its value is the canonical ShopId and is not an authorization credential.
-                request.Headers.TryAddWithoutValidation("X-Shop-Key", shopId);
+                request.Headers.TryAddWithoutValidation("X-Shop-Id", shopId);
                 using (var response = await http.SendAsync(request).ConfigureAwait(false))
                 {
                     var body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
