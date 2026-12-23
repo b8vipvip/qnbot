@@ -169,6 +169,12 @@ namespace Bot.Automation.ChatDeskNs.Automators
         // Resolve a native reception HWND to exactly one canonical ShopKey.
         // Prefer the stable TargetId in this HWND's own caption; nicknames are display
         // data and may be shared by distinct authenticated shops.
+        public static string ResolveShopIdForWindow(int pid, int hwnd, string nativeWindowTitle)
+        {
+            // Canonical API; legacy method below remains source-compatible.
+            return ResolveShopKeyForWindow(pid, hwnd, nativeWindowTitle);
+        }
+
         public static string ResolveShopKeyForWindow(int pid, int hwnd, string nativeWindowTitle)
         {
             if (IsSystemNotificationTitle(nativeWindowTitle) || IsNonReceptionWorkbenchTitle(nativeWindowTitle))
