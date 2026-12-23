@@ -47,12 +47,12 @@ namespace Bot.ShopScope
             var current = ShopSettingsScope.Current;
             if (current != null)
             {
-                if (IsQianniuShopKey(sellerNick)
-                    && !string.Equals(current.ShopKey, sellerNick, StringComparison.Ordinal))
+                if (IsQianniuShopId(sellerNick)
+                    && !string.Equals(current.ShopId, sellerNick, StringComparison.Ordinal))
                     throw new InvalidOperationException(
                         "请求的ShopKey与当前店铺作用域不一致，已阻止跨店访问。");
 
-                if (sellerNick.Length > 0 && !IsQianniuShopKey(sellerNick))
+                if (sellerNick.Length > 0 && !IsQianniuShopId(sellerNick))
                 {
                     var sellerMatches = !string.IsNullOrWhiteSpace(current.SellerNick)
                         && string.Equals(current.SellerNick, sellerNick, StringComparison.Ordinal);
@@ -65,12 +65,12 @@ namespace Bot.ShopScope
                 return current;
             }
 
-            if (IsQianniuShopKey(sellerNick))
-                return ResolveRuntimeByShopKey(sellerNick);
+            if (IsQianniuShopId(sellerNick))
+                return ResolveRuntimeByShopId(sellerNick);
             return ResolveBySellerNick(sellerNick);
         }
 
-        private static bool IsQianniuShopKey(string value)
+        private static bool IsQianniuShopId(string value)
         {
             value = (value ?? string.Empty).Trim();
             if (value.Length != 15 || !value.StartsWith("qn_", StringComparison.Ordinal))
@@ -101,21 +101,21 @@ namespace Bot.ShopScope
         // Resolve a persisted session by its stable ShopKey after restart. Prefer a
         // currently connected QN instance, but the profile registry also lets us
         // restore the scope before that account reconnects.
-        public static ShopContext ResolveRuntimeByShopKey(string shopKey)
+        public static ShopContext ResolveRuntimeByShopId(string shopId)
         {
-            shopKey = (shopKey ?? string.Empty).Trim();
-            if (shopKey.Length == 0)
-                throw new ArgumentException("ShopKey不能为空。", nameof(shopKey));
+            shopId = (shopId ?? string.Empty).Trim();
+            if (shopId.Length == 0)
+                throw new ArgumentException("ShopId不能为空。", nameof(shopId));
 
             var qnMatches = SnapshotQns()
                 .Where(x => x != null && x.Seller != null)
                 .Select(x => new { Qn = x, Context = TryResolveContext(x) })
                 .Where(x => x.Context != null
-                    && string.Equals(x.Context.ShopKey, shopKey, StringComparison.Ordinal))
+                    && string.Equals(x.Context.ShopId, shopId, StringComparison.Ordinal))
                 .ToList();
             if (qnMatches.Count > 1 && qnMatches.Any(x => !x.Context.HasStableSellerId))
                 throw new AmbiguousShopIdentityException(
-                    "昵称回退身份对应多个在线千牛实例，已阻止按ShopKey恢复。");
+                    "昵称回退身份对应多个在线千牛实例，已阻止按ShopId恢复。");
             if (qnMatches.Count > 0)
             {
                 var match = qnMatches[0];
@@ -125,46 +125,52 @@ namespace Bot.ShopScope
 
             var profiles = Profiles.GetAll();
             var profile = profiles.FirstOrDefault(x =>
-                string.Equals(x.ShopKey, shopKey, StringComparison.Ordinal));
+                string.Equals(x.ShopId, shopId, StringComparison.Ordinal));
             if (profile != null)
             {
                 if (!profile.HasStableSellerId)
                 {
-                    var normalizedNick = ShopKeyGenerator.NormalizeFallbackNickname(
+                    var normalizedNick = ShopIdGenerator.NormalizeFallbackNickname(
                         GetProfileSellerNick(profile));
                     if (normalizedNick.Length > 0 && profiles.Any(x => x != null
-                        && !string.Equals(x.ShopKey, shopKey, StringComparison.Ordinal)
+                        && !string.Equals(x.ShopId, shopId, StringComparison.Ordinal)
                         && string.Equals(
-                            ShopKeyGenerator.NormalizeFallbackNickname(GetProfileSellerNick(x)),
+                            ShopIdGenerator.NormalizeFallbackNickname(GetProfileSellerNick(x)),
                             normalizedNick,
                             StringComparison.Ordinal)))
                         throw new AmbiguousShopIdentityException(
-                            "昵称回退ShopKey已对应多个注册店铺，已阻止恢复。");
+                            "昵称回退ShopId已对应多个注册店铺，已阻止恢复。");
                 }
                 return profile.ToContext();
             }
 
-            throw new InvalidOperationException("未找到ShopKey对应的店铺身份，已阻止跨店回退。");
+            throw new InvalidOperationException("未找到ShopId对应的店铺身份，已阻止跨店回退。");
         }
 
-        public static QN FindConnectedQnByShopKey(string shopKey, string sessionId = null)
+        public static ShopContext ResolveRuntimeByShopKey(string shopKey)
         {
-            shopKey = (shopKey ?? string.Empty).Trim();
+            // Source compatibility only; the value is the non-secret canonical ShopId.
+            return ResolveRuntimeByShopId(shopKey);
+        }
+
+        public static QN FindConnectedQnByShopId(string shopId, string sessionId = null)
+        {
+            shopId = (shopId ?? string.Empty).Trim();
             sessionId = (sessionId ?? string.Empty).Trim();
-            if (shopKey.Length == 0) return null;
+            if (shopId.Length == 0) return null;
             var server = MyWebSocketServer.WSocketSvrInst;
             if (server == null) return null;
             var matches = SnapshotQns()
                 .Where(x => x != null && x.Seller != null
                     && x.CDP != null && !x.CDP.IsInvalidated && !x.CDP.IsShopIdentityRetired
-                    && server.IsAuthoritativeShopSession(shopKey, x.CDP.SessionId)
+                    && server.IsAuthoritativeShopSession(shopId, x.CDP.SessionId)
                     && !string.IsNullOrWhiteSpace(x.CDP.SessionId)
                     && (sessionId.Length == 0
                         || string.Equals((x.CDP.SessionId ?? string.Empty).Trim(),
                             sessionId, StringComparison.Ordinal)))
                 .Select(x => new { Qn = x, Context = TryResolveContext(x) })
                 .Where(x => x.Context != null
-                    && string.Equals(x.Context.ShopKey, shopKey, StringComparison.Ordinal))
+                    && string.Equals(x.Context.ShopId, shopId, StringComparison.Ordinal))
                 .ToList();
             if (matches.Count == 0) return null;
             if (matches.Count > 1 && matches.Any(x => !x.Context.HasStableSellerId))
@@ -187,6 +193,12 @@ namespace Bot.ShopScope
             {
                 return null;
             }
+        }
+
+        public static QN FindConnectedQnByShopKey(string shopKey, string sessionId = null)
+        {
+            // Source compatibility only; this argument is a ShopId, never a secret.
+            return FindConnectedQnByShopId(shopKey, sessionId);
         }
 
         public static ShopContext ResolveCurrentForUi()
@@ -228,7 +240,7 @@ namespace Bot.ShopScope
                                     ShopKeyGenerator.NormalizeFallbackNickname(sellerNick),
                                     StringComparison.Ordinal))))
                     .Select(x => x.ToContext()))
-                .GroupBy(x => x.ShopKey, StringComparer.Ordinal)
+                .GroupBy(x => x.ShopId, StringComparer.Ordinal)
                 .Select(x => x.First())
                 .ToList();
 
@@ -259,7 +271,7 @@ namespace Bot.ShopScope
                 var normalizedNick = ShopKeyGenerator.NormalizeFallbackNickname(sellerNick);
                 var profiles = Profiles.GetAll();
                 if (profiles.Any(x => x != null
-                    && !string.Equals(x.ShopKey, matches[0].ShopKey, StringComparison.Ordinal)
+                    && !string.Equals(x.ShopId, matches[0].ShopId, StringComparison.Ordinal)
                     && string.Equals(
                         ShopKeyGenerator.NormalizeFallbackNickname(GetProfileSellerNick(x)),
                         normalizedNick,
@@ -292,7 +304,7 @@ namespace Bot.ShopScope
                     "多个千牛实例只有相同昵称、没有稳定TargetId，已阻止合并为同一店铺。");
 
             var conflictingProfiles = Profiles.GetAll().Where(x => x != null
-                && !string.Equals(x.ShopKey, context.ShopKey, StringComparison.Ordinal)
+                && !string.Equals(x.ShopId, context.ShopId, StringComparison.Ordinal)
                 && string.Equals(
                     ShopKeyGenerator.NormalizeFallbackNickname(GetProfileSellerNick(x)),
                     normalized,
