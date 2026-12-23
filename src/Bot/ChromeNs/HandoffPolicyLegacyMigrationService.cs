@@ -80,7 +80,7 @@ namespace Bot.ChromeNs
                         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
                         request.Headers.TryAddWithoutValidation("Accept", "application/json");
                         request.Headers.TryAddWithoutValidation("User-Agent", "qianniu-bot-handoff-policy-migration/2.0");
-                        request.Headers.TryAddWithoutValidation("X-Shop-Key", shop.ShopKey);
+                        request.Headers.TryAddWithoutValidation("X-Shop-Id", shop.ShopId);
 
                         using (var response = await http.SendAsync(request).ConfigureAwait(false))
                         {
