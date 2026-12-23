@@ -19,3 +19,9 @@ def test_settings_identity_failure_does_not_weaken_send_authority():
     assert 'WndOption.MyShow(shopContext, Wnd)' in source
     assert 'ActiveShopSessionRegistry' not in source
     assert 'ValidateNativeSend' not in source
+
+
+def test_settings_identity_dialog_uses_real_csharp_line_breaks():
+    source = (ROOT / "src" / "Bot" / "AssistWindow" / "Widget" / "RightPanel.SettingsEntry.cs").read_text(encoding="utf-8-sig")
+    assert r'"当前千牛接待窗口已经检测到，但尚未能唯一确认对应的店铺身份。\n\n"' in source
+    assert r'+ guidance + "\n"' in source
