@@ -36,6 +36,7 @@ def test_backup_is_encrypted_with_current_shop_token_and_shop_key_integrity_chec
     assert '["shopKey"] = shop.ShopId' in source
     assert 'manifest["shopId"] ?? manifest["shopKey"]' in source
     assert "旧 shopKey 字段不一致" in source
+    assert "云备份中的 ShopId 与旧 shopKey 字段不一致" in source
     assert 'TryAddWithoutValidation("X-Shop-Id", shop.ShopId)' in source
 
 
