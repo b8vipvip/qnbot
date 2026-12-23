@@ -72,6 +72,7 @@ namespace Bot.ChromeNs
             // Activity time, not message time: remote history may contain old timestamps.
             public DateTime LastTouchedUtc = DateTime.UtcNow;
             public string ShopKey = string.Empty;
+            public string ShopId { get { return ShopKey; } set { ShopKey = value; } }
             public string Seller = string.Empty;
             public string Buyer = string.Empty;
             public PendingPresetReply PendingPreset;
@@ -278,7 +279,7 @@ namespace Bot.ChromeNs
                 scope = ShopSettingsScope.Enter(shop);
                 // A seller echo is outbound evidence, not an alias-learning source.
                 // Only a previously verified inbound buyer message may establish the
-                // ShopKey-scoped internal/display/targetId mapping.
+                // ShopId-scoped internal/display/targetId mapping.
                 var from = message.fromid == null ? string.Empty
                     : (message.fromid.nick ?? string.Empty).Trim();
                 var to = message.toid == null ? string.Empty
@@ -560,7 +561,7 @@ namespace Bot.ChromeNs
                 ConversationMirrorSnapshot snapshot = null;
                 lock (state.Sync)
                 {
-                    if (string.Equals(state.ShopKey, shopId, StringComparison.Ordinal))
+                    if (string.Equals(state.ShopId, shopId, StringComparison.Ordinal))
                     {
                         Cleanup(state, now);
                         var eligible = state.Turns
@@ -614,7 +615,7 @@ namespace Bot.ChromeNs
                 if (state == null) continue;
                 lock (state.Sync)
                 {
-                    if (!string.Equals(state.ShopKey, shopId, StringComparison.Ordinal))
+                    if (!string.Equals(state.ShopId, shopId, StringComparison.Ordinal))
                         continue;
 
                     Cleanup(state, now);
@@ -858,7 +859,7 @@ namespace Bot.ChromeNs
             try
             {
                 var resolved = ShopIdentityResolver.Resolve(qn.Seller);
-                return string.Equals(resolved.ShopKey, shop.ShopId, StringComparison.Ordinal)
+                return string.Equals(resolved.ShopId, shop.ShopId, StringComparison.Ordinal)
                     ? qn
                     : null;
             }
@@ -1168,7 +1169,7 @@ namespace Bot.ChromeNs
         }
 
         // Typed access point for session learning. Never reconstruct a timeline
-        // dictionary key in a consumer: keys are ShopKey#Seller#Buyer.
+        // dictionary key in a consumer: keys are ShopId#Seller#Buyer.
         internal static object GetExistingLearningState(string seller, string buyer)
         {
             // Session finalization has already entered the exact persisted ShopKey
@@ -1240,7 +1241,7 @@ namespace Bot.ChromeNs
             {
                 using (ShopSettingsScope.Enter(shop))
                 {
-                    // Recreate the canonical ShopKey#Seller#Buyer state after a process
+                    // Recreate the canonical ShopId#Seller#Buyer state after a process
                     // restart instead of requiring an in-memory state to already exist.
                     var state = GetState(seller, buyer);
                     var qn = FindQn(shop, seller);
@@ -1494,7 +1495,7 @@ namespace Bot.ChromeNs
             {
                 state = States.GetOrAdd(key, _ => new TimelineState
                 {
-                    ShopKey = shopId,
+                    ShopId = shopId,
                     Seller = seller,
                     Buyer = buyer
                 });
@@ -1505,7 +1506,7 @@ namespace Bot.ChromeNs
                     TimelineState current;
                     if (!States.TryGetValue(key, out current) || !ReferenceEquals(current, state))
                         continue;
-                    if (string.IsNullOrWhiteSpace(state.ShopKey)) state.ShopKey = shopId;
+                    if (string.IsNullOrWhiteSpace(state.ShopId)) state.ShopId = shopId;
                     if (string.IsNullOrWhiteSpace(state.Seller)) state.Seller = seller;
                     if (string.IsNullOrWhiteSpace(state.Buyer)) state.Buyer = buyer;
                     state.LastTouchedUtc = DateTime.UtcNow;
@@ -1568,13 +1569,13 @@ namespace Bot.ChromeNs
                 var exact = ResolveShop(seller, shopId);
                 return exact == null
                     ? "unresolved:" + Guid.NewGuid().ToString("N")
-                    : exact.ShopKey;
+                    : exact.ShopId;
             }
             var current = ShopSettingsScope.Current;
             if (current != null)
                 return string.Equals((current.SellerNick ?? string.Empty).Trim(),
                     (seller ?? string.Empty).Trim(), StringComparison.Ordinal)
-                    ? current.ShopKey
+                    ? current.ShopId
                     : "unresolved:" + Guid.NewGuid().ToString("N");
             var resolved = ResolveShop(seller);
             // A missing or ambiguous seller nickname must never fall back to a shared
@@ -1582,7 +1583,7 @@ namespace Bot.ChromeNs
             // other's buyer timeline. Without a proven ShopKey, isolate this access.
             return resolved == null
                 ? "unresolved:" + Guid.NewGuid().ToString("N")
-                : resolved.ShopKey;
+                : resolved.ShopId;
         }
 
         private static ShopContext ResolveShop(string seller, string shopId = null)
