@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-import bot_shop_authorization as shop_authorization
-
 from typing import Any, Dict
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -119,7 +117,7 @@ def runtime_bot_enabled_sync(
     request: Request,
     client: Dict[str, Any] = Depends(bot_web_console._runtime_client),
 ) -> Dict[str, Any]:
-    shop_key = shop_authorization.request_shop_id(request)
+    shop_key = (request.headers.get("x-shop-key") or "").strip()
     if not shop_key:
         raise HTTPException(status_code=400, detail="缺少 X-Shop-Key")
 
