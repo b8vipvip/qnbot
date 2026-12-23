@@ -42,7 +42,7 @@ namespace Bot.Options
             _shop = shop;
             // The live QN session is the authoritative source for the display/login
             // nickname. A persisted profile can contain an older nickname, while the
-            // ShopKey remains stable across account-label changes.
+            // ShopId remains stable across account-label changes.
             var exactQn = ShopContextLocator.FindConnectedQnByShopId(shop.ShopId);
             var liveSellerNick = exactQn == null || exactQn.Seller == null
                 ? string.Empty
@@ -53,7 +53,7 @@ namespace Bot.Options
                 : (string.Equals(savedSellerNick, shop.ShopId, StringComparison.Ordinal)
                     ? string.Empty
                     : savedSellerNick);
-            // For a stable, explicitly supplied ShopKey, DisplayName is acceptable
+            // For a stable, explicitly supplied ShopId, DisplayName is acceptable
             // as a UI label when an offline legacy profile has no saved seller nick.
             // It is never used to resolve or switch the shop identity.
             if (Seller.Length == 0 && shop.HasStableSellerId)
@@ -303,9 +303,9 @@ namespace Bot.Options
         {
             if (shop == null) throw new ArgumentNullException(nameof(shop));
 
-            // ShopKey identifies the window instance, but EtWindow.Seller is consumed
+            // ShopId identifies the window instance, but EtWindow.Seller is consumed
             // by legacy settings/services as a seller nickname. ShowSameNickOneInstance
-            // calls FirstShow(shopKey), overwriting Seller with the ShopKey and causing
+            // calls FirstShow(shopId), overwriting Seller with the ShopId and causing
             // every scoped editor to resolve that hash as a Qianniu nickname.
             var wndOp = Application.Current == null
                 ? null
@@ -326,8 +326,8 @@ namespace Bot.Options
             }
 
             ShopScopedUiBridge.Attach(wndOp, shop);
-            Log.Info("设置窗口按ShopKey绑定完成: shopKey=" + shop.ShopId
-                + ", sellerFieldIsShopKey="
+            Log.Info("设置窗口按ShopId绑定完成: shopId=" + shop.ShopId
+                + ", sellerFieldIsShopId="
                 + string.Equals(wndOp.Seller, shop.ShopId, StringComparison.Ordinal));
             if (uiCallback != null) wndOp.Closed += delegate { uiCallback(); };
             if (showPage > OptionEnum.Unknown) wndOp.ShowPage(showPage);
@@ -349,14 +349,14 @@ namespace Bot.Options
                         ? (shop.SellerNick ?? string.Empty).Trim()
                         : (exactQn.Seller.Nick ?? string.Empty).Trim();
                     // An attached ShopContext is an exact identity. Accept either its
-                    // live seller nickname or the exact ShopKey supplied by a scoped
-                    // caller; never re-resolve that ShopKey as a nickname.
+                    // live seller nickname or the exact ShopId supplied by a scoped
+                    // caller; never re-resolve that ShopId as a nickname.
                     var sellerMatches = string.Equals(attachedSeller, seller, StringComparison.Ordinal)
                         || string.Equals(shop.ShopId, seller, StringComparison.Ordinal);
                     if (!sellerMatches && !shop.HasStableSellerId && attachedSeller.Length > 0)
                         sellerMatches = string.Equals(
-                            ShopKeyGenerator.NormalizeFallbackNickname(attachedSeller),
-                            ShopKeyGenerator.NormalizeFallbackNickname(seller),
+                            ShopIdGenerator.NormalizeFallbackNickname(attachedSeller),
+                            ShopIdGenerator.NormalizeFallbackNickname(seller),
                             StringComparison.Ordinal);
                     if (!sellerMatches) shop = null;
                 }
@@ -368,7 +368,7 @@ namespace Bot.Options
                         && (string.Equals(activeSeller, seller, StringComparison.Ordinal)
                             || string.Equals(activeShopId, seller, StringComparison.Ordinal)))
                     {
-                        Log.Info("打开设置时使用活动店铺的精确ShopKey: requestedSeller="
+                        Log.Info("打开设置时使用活动店铺的精确ShopId: requestedSeller="
                             + seller + ", activeSeller=" + activeSeller);
                         shop = ShopContextLocator.ResolveRuntimeByShopId(activeShopId);
                     }
