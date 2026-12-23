@@ -37,9 +37,9 @@ def test_message_processing_trace_is_shop_scoped_and_async():
     assert '/api/runtime/v1/message-processing-traces/batch' in text
     assert 'AuthenticationHeaderValue("Bearer", token)' in text
     assert 'var uploadShop = state.Shop;' in text
-    assert '"X-Shop-Id", uploadShop.ShopId' in text
+    assert '"X-Shop-Key", uploadShop.ShopKey' in text
     assert 'new ShopControlPlaneConnectionStore(uploadShop, Paths)' in text
-    assert 'AcknowledgeReplyTraces(uploadShop.ShopId, durableIds)' in text
+    assert 'AcknowledgeReplyTraces(uploadShop.ShopKey, durableIds)' in text
     assert 'ApiKey' not in text
 
 
