@@ -88,6 +88,12 @@ namespace Bot.Automation.ChatDeskNs
                 : string.Empty;
         }
 
+        internal static string GetShopId(Desk desk)
+        {
+            // Canonical name; the legacy getter below returns the same non-secret ShopId.
+            return GetShopKey(desk);
+        }
+
         internal static string GetShopKey(Desk desk)
         {
             if (desk == null || !desk.IsAlive || desk.Hwnd == null) return string.Empty;
@@ -150,6 +156,11 @@ namespace Bot.Automation.ChatDeskNs
         /// focused CDP session probe to have completed; it still requires an authenticated
         /// ShopId-to-HWND mapping and never falls back to seller nickname.
         /// </summary>
+        internal static string ResolveMappedShopIdForReadOnlyUi(Desk desk)
+        {
+            return ResolveMappedShopKeyForReadOnlyUi(desk);
+        }
+
         internal static string ResolveMappedShopKeyForReadOnlyUi(Desk desk)
         {
             if (desk == null || !desk.IsAlive || desk.Hwnd == null) return string.Empty;
