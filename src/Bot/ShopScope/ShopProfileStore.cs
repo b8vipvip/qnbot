@@ -227,8 +227,16 @@ namespace Bot.ShopScope
             var identities = new HashSet<string>(StringComparer.Ordinal);
             foreach (var profile in registry.Shops)
             {
-                if (profile == null
-                    || string.IsNullOrWhiteSpace(profile.ShopId)
+                if (profile == null)
+                    throw new InvalidDataException("Shop registry contains an incomplete profile.");
+                var legacyShopId = (profile.LegacyShopKey ?? string.Empty).Trim();
+                if (string.IsNullOrWhiteSpace(profile.ShopId))
+                    profile.ShopId = legacyShopId;
+                else if (!string.IsNullOrWhiteSpace(legacyShopId)
+                    && !string.Equals(profile.ShopId, legacyShopId, StringComparison.Ordinal))
+                    throw new InvalidDataException("Shop registry shop_id conflicts with legacy shop_key.");
+                profile.LegacyShopKey = profile.ShopId;
+                if (string.IsNullOrWhiteSpace(profile.ShopId)
                     || string.IsNullOrWhiteSpace(profile.Platform)
                     || string.IsNullOrWhiteSpace(profile.SellerId))
                 {
@@ -244,6 +252,8 @@ namespace Bot.ShopScope
         private void SaveRegistry(ShopRegistryDocument registry)
         {
             registry.Schema = RegistrySchema;
+            foreach (var profile in registry.Shops ?? new List<ShopProfile>())
+                if (profile != null) profile.LegacyShopKey = profile.ShopId;
             AtomicWrite(
                 _paths.RegistryPath,
                 JsonConvert.SerializeObject(registry, Formatting.Indented));
@@ -251,6 +261,7 @@ namespace Bot.ShopScope
 
         private void WriteProfile(ShopProfile profile)
         {
+            if (profile != null) profile.LegacyShopKey = profile.ShopId;
             AtomicWrite(
                 _paths.GetProfilePath(profile.ToContext()),
                 JsonConvert.SerializeObject(profile, Formatting.Indented));
@@ -287,6 +298,7 @@ namespace Bot.ShopScope
             {
                 SchemaVersion = source.SchemaVersion,
                 ShopId = source.ShopId,
+                LegacyShopKey = source.ShopId,
                 Platform = source.Platform,
                 SellerId = source.SellerId,
                 DisplayName = source.DisplayName,
