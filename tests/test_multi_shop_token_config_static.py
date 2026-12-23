@@ -184,7 +184,7 @@ def test_web_console_login_uses_shopkey_and_session_is_scoped_to_one_shop():
     service = read("services/api-control-plane/bot_web_console.py")
     login = service.split('@router.post("/api/bot-web/login")', 1)[1].split('@router.post("/api/bot-web/logout")', 1)[0]
     web_client = service.split("def _web_client(request: Request)", 1)[1].split("@router", 1)[0]
-    assert "resolve_shop_access_key(shop_key)" in login
+    assert "resolve_shop_access_key(shop_access_key)" in login
     assert 'request.session["bot_web_client_id"]' in login
     assert "resolve_shop_identity(shop_identity)" in web_client
     assert "当前店铺与 Web 登录授权不一致" in web_client
