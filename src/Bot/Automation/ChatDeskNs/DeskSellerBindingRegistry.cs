@@ -144,6 +144,58 @@ namespace Bot.Automation.ChatDeskNs
         // During WebView focus hand-off, GetSeller/GetShopKey may intentionally return empty
         // until the CDP session probe catches up. The attached panel can still safely resolve
         // its shop when that exact active ShopKey is mapped to this same native Desk.
+        /// <summary>
+        /// Resolve the exact ShopId already mapped to this native Desk for opening read-only
+        /// settings. Unlike send authorization, this lookup does not require the currently
+        /// focused CDP session probe to have completed; it still requires an authenticated
+        /// ShopId-to-HWND mapping and never falls back to seller nickname.
+        /// </summary>
+        internal static string ResolveMappedShopKeyForReadOnlyUi(Desk desk)
+        {
+            if (desk == null || !desk.IsAlive || desk.Hwnd == null) return string.Empty;
+
+            var activeShopKey = NormalizeSeller(ActiveShopSessionRegistry.GetActiveShopKey());
+            if (activeShopKey.Length > 0)
+            {
+                int activeHwnd;
+                if (ShopToHwnd.TryGetValue(activeShopKey, out activeHwnd)
+                    && activeHwnd == desk.Hwnd.Handle
+                    && IsAuthenticatedShopForReadOnlyDesk(activeShopKey))
+                    return activeShopKey;
+            }
+
+            string cachedShopKey;
+            if (ActiveShopByHwnd.TryGetValue(desk.Hwnd.Handle, out cachedShopKey))
+            {
+                cachedShopKey = NormalizeSeller(cachedShopKey);
+                int mappedHwnd;
+                if (cachedShopKey.Length > 0
+                    && ShopToHwnd.TryGetValue(cachedShopKey, out mappedHwnd)
+                    && mappedHwnd == desk.Hwnd.Handle
+                    && IsAuthenticatedShopForReadOnlyDesk(cachedShopKey))
+                    return cachedShopKey;
+            }
+
+            return string.Empty;
+        }
+
+        private static bool IsAuthenticatedShopForReadOnlyDesk(string shopKey)
+        {
+            try
+            {
+                var context = ShopContextLocator.ResolveRuntimeByShopKey(shopKey);
+                return context != null
+                    && !string.IsNullOrWhiteSpace(context.ShopKey)
+                    && string.Equals(NormalizeSeller(context.ShopKey), shopKey, StringComparison.Ordinal)
+                    && !string.IsNullOrWhiteSpace(context.SellerNick)
+                    && IsAuthenticatedShop(context.SellerNick, shopKey);
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
         internal static bool IsMappedToDeskForReadOnlyUi(Desk desk, ShopContext shop)
         {
             if (desk == null || !desk.IsAlive || desk.Hwnd == null || shop == null
