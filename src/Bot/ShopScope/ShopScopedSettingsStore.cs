@@ -201,7 +201,7 @@ namespace Bot.ShopScope
                 Schema = Schema,
                 SchemaVersion = SchemaVersion,
                 ShopId = _shop.ShopId,
-                ShopKey = _shop.ShopId,
+                LegacyShopKey = _shop.ShopId,
                 Algorithm = Algorithm,
                 UpdatedAtUtc = DateTime.UtcNow,
                 ProtectedValues = string.Empty,
@@ -215,7 +215,7 @@ namespace Bot.ShopScope
             document.Schema = Schema;
             document.SchemaVersion = SchemaVersion;
             document.ShopId = _shop.ShopId;
-            document.ShopKey = _shop.ShopId;
+            document.LegacyShopKey = _shop.ShopId;
             document.Algorithm = Algorithm;
             document.Values = document.Values ?? new Dictionary<string, string>(StringComparer.Ordinal);
             document.ValueCount = document.Values.Count;
@@ -282,12 +282,25 @@ namespace Bot.ShopScope
                 || (!string.Equals(document.Schema, Schema, StringComparison.Ordinal)
                     && !string.Equals(document.Schema, LegacySchema, StringComparison.Ordinal))
                 || document.SchemaVersion != SchemaVersion
+                || !NormalizeDocumentShopId(document)
                 || !string.Equals(document.ShopId, _shop.ShopId, StringComparison.Ordinal)
                 || !string.Equals(document.Algorithm, Algorithm, StringComparison.Ordinal)
                 || document.ValueCount < 0)
             {
                 throw new InvalidDataException("Shop settings file has an invalid schema or ShopId.");
             }
+        }
+
+        private static bool NormalizeDocumentShopId(SettingsDocument document)
+        {
+            var legacyShopId = (document.LegacyShopKey ?? string.Empty).Trim();
+            if (string.IsNullOrWhiteSpace(document.ShopId))
+                document.ShopId = legacyShopId;
+            else if (!string.IsNullOrWhiteSpace(legacyShopId)
+                && !string.Equals(document.ShopId, legacyShopId, StringComparison.Ordinal))
+                return false;
+            document.LegacyShopKey = document.ShopId;
+            return !string.IsNullOrWhiteSpace(document.ShopId);
         }
 
         private static Dictionary<string, string> NormalizeValues(IDictionary<string, string> values)
@@ -330,6 +343,9 @@ namespace Bot.ShopScope
             public string ShopId { get; set; }
 
             [JsonProperty("shop_key")]
+            public string LegacyShopKey { get; set; }
+
+            [JsonIgnore]
             public string ShopKey
             {
                 get { return ShopId; }
