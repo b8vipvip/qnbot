@@ -50,7 +50,7 @@ namespace Bot.Options
                     BuildControlPlaneExportJson().ToString(Formatting.Indented),
                     new UTF8Encoding(true));
                 txtControlPlaneStatus.Text = "统一 API 配置已导出：" + dlg.FileName
-                    + "\nShopKey 不包含在导出文件中，仍由各店铺独立保存。";
+                    + "\nShopAccessKey 不包含在导出文件中，仍由各店铺独立保存。";
                 Log.Info("统一API配置已导出：" + dlg.FileName);
             }
             catch (Exception ex)
