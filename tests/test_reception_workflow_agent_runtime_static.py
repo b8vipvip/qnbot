@@ -202,7 +202,7 @@ def test_handoff_requires_configured_channel_and_notifies_the_exact_shop():
     assert 'action == "HANDOFF" && !handoffConfigured' in agent
     assert "QueueReceptionWorkflowHandoff(" in runtime
     assert "QueueReceptionWorkflowHandoff(" in handoff
-    assert "ResolveRuntimeByShopKey(shopKey)" in handoff
+    assert "ResolveRuntimeByShopId(shopId)" in handoff
     assert "SendAsync(" in handoff
     assert "EnableHandoffNotification" in handoff
 
