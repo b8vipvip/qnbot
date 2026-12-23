@@ -184,7 +184,7 @@ def test_desk_scanner_and_settings_entry_keep_exact_shopkey_end_to_end():
 
 def test_settings_entry_uses_exact_read_only_desk_scope_without_fabricating_focus_proof():
     settings = read("src/Bot/AssistWindow/Widget/RightPanel.SettingsEntry.cs")
-    assert "ShopContextLocator.ResolveRuntimeByShopKey(shopKey)" in settings
+    assert "ShopContextLocator.ResolveRuntimeByShopId(shopKey)" in settings
     assert "DeskSellerBindingRegistry.IsMappedToDeskForReadOnlyUi(desk, shopContext)" in settings
     assert "WndOption.MyShow(shopContext, Wnd)" in settings
     assert "ActivateFromFocusedWebView(" not in settings
