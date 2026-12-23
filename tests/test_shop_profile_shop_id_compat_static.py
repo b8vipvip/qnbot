@@ -21,7 +21,7 @@ def test_shop_profile_registry_uses_shop_id_as_its_canonical_key():
     assert "ShopId = shop.ShopId" in source
     assert "OrderBy(x => x.ShopId, StringComparer.Ordinal)" in source
     assert "string.IsNullOrWhiteSpace(profile.ShopId)" in source
-    assert "shopKeys.Add(profile.ShopId)" in source
+    assert "shopIds.Add(profile.ShopId)" in source
     assert "ShopId = source.ShopId" in source
 
 
