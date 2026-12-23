@@ -292,9 +292,9 @@ namespace Bot.AssistWindow.Widget.Robot
             catch { return string.Empty; }
         }
 
-        private static string BuildConversationKey(string shopKey, string seller, string buyer)
+        private static string BuildConversationKey(string shopId, string seller, string buyer)
         {
-            return (shopKey ?? string.Empty).Trim() + "#"
+            return (shopId ?? string.Empty).Trim() + "#"
                 + (seller ?? string.Empty).Trim() + "#"
                 + (buyer ?? string.Empty).Trim();
         }
