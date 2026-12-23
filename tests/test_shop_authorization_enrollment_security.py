@@ -49,7 +49,7 @@ def test_web_session_is_bound_to_shopkey_auth_version_and_rejected_after_rotatio
     assert 'request.session.pop("bot_web_auth_version", None)' in console
     assert 'request.session.get("bot_web_auth_version")' in guard
     assert 'client.get("auth_version")' in guard
-    assert "本店 ShopKey 已更新，请使用新 ShopKey 重新登录" in guard
+    assert "本店 ShopAccessKey 已更新，请使用新 ShopAccessKey 重新登录" in guard
 
 
 def test_shopkey_rotation_and_toggle_increment_auth_version():
