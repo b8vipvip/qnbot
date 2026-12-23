@@ -59,7 +59,7 @@ namespace Bot.ChromeNs
             foreach (var shop in SnapshotActiveShops())
             {
                 if (!ShopTokenBindingService.ShouldAttemptSync(shop)
-                    || !IsTransientRetryDue(shop.ShopId)
+                    || !IsTransientRetryDue(shop.ShopKey)
                     || !Syncing.TryAdd(shop.ShopKey, 0)) continue;
                 var captured = shop;
                 Task.Run(async () =>
@@ -137,7 +137,6 @@ namespace Bot.ChromeNs
                                 request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", requestToken);
                                 request.Headers.TryAddWithoutValidation("Accept", "application/json");
                                 request.Headers.TryAddWithoutValidation("User-Agent", "qianniu-bot-enabled-sync/1.0");
-                                request.Headers.TryAddWithoutValidation("X-Shop-Id", shop.ShopId);
                                 request.Headers.TryAddWithoutValidation("X-Shop-Key", shop.ShopKey);
                                 request.Content = new StringContent(payload.ToString(Formatting.None), Encoding.UTF8, "application/json");
                                 return await http.SendAsync(request).ConfigureAwait(false);
@@ -160,7 +159,7 @@ namespace Bot.ChromeNs
                         }
 
                         ShopTokenBindingService.ReportSuccess(shop);
-                        ResetTransientRetry(shop.ShopId);
+                        ResetTransientRetry(shop.ShopKey);
                         var root = JObject.Parse(body);
                         var desired = root.Value<bool?>("desired_enabled");
                         if (!desired.HasValue || desired.Value == currentEnabled) return;
@@ -195,7 +194,7 @@ namespace Bot.ChromeNs
 
             TransientRetryState next = null;
             TransientRetries.AddOrUpdate(
-                shop.ShopId,
+                shop.ShopKey,
                 _ => next = new TransientRetryState { Attempts = 1 },
                 (_, previous) => next = new TransientRetryState
                 {
@@ -207,7 +206,7 @@ namespace Bot.ChromeNs
                 : attempts == 3 ? 20
                 : attempts == 4 ? 40 : 60;
             var retryAt = DateTime.UtcNow.AddSeconds(delaySeconds);
-            TransientRetries[shop.ShopId] = new TransientRetryState
+            TransientRetries[shop.ShopKey] = new TransientRetryState
             {
                 Attempts = attempts,
                 RetryAtUtc = retryAt
