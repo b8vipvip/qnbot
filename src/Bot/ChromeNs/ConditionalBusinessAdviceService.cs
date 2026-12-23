@@ -537,6 +537,7 @@ namespace Bot.ChromeNs
                                 {
                                     request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", requestToken);
                                     request.Headers.TryAddWithoutValidation("X-Shop-Id", shop.ShopId);
+                                    request.Headers.TryAddWithoutValidation("X-Shop-Key", shop.ShopKey);
                                     request.Headers.TryAddWithoutValidation("User-Agent", "qianniu-conditional-advice/1.0");
                                     if (payload != null)
                                         request.Content = new StringContent(payload.ToString(Formatting.None), Encoding.UTF8, "application/json");
