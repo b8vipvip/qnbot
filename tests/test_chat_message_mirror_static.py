@@ -89,7 +89,7 @@ def test_message_mirror_identity_and_reads_include_shop_key():
     robot = read("src/Bot/AssistWindow/Widget/Robot/CtlRobot.xaml.cs")
     mirror = read("src/Bot/AssistWindow/Widget/Robot/CtlRobot.MessageMirror.cs")
     assert "BuildConversationKey(shopKey, seller, buyer)" in robot
-    assert "_messageMirrorShopKey" in mirror
+    assert "_messageMirrorShopId" in mirror
     assert "ShopIdentityResolver.Resolve(qn.Seller).ShopKey" in mirror
     assert "LoadMessageMirrorTurns(QN qn, string seller, string buyer)" in mirror
     assert "ShopContextLocator.ResolveRuntimeBySeller(qn)" in mirror
@@ -123,7 +123,7 @@ def test_message_mirror_keeps_display_alias_separate_from_canonical_action_ident
     assert "BotConversationHistoryStore.RecordBotEcho(\n                        seller, buyerIdentity," in mirror
     assert "BuildMessageMirrorBubble(\n                        turn, seller, buyerDisplay, botAnswer" in mirror
     assert "BuildMessageMirrorBotContextMenu(botAction, turn, seller, buyerIdentity, buyer," in mirror
-    assert "LoadRecent(shopKey, seller, buyerIdentity, 200)" in mirror
+    assert "LoadRecent(shopId, seller, buyerIdentity, 200)" in mirror
     assert "ResolveShopKeyForConversation(seller, buyerIdentity), seller, botEchoRecordId" in mirror
     assert "ResolveShopKeyForConversation(seller, buyer), seller, botEchoRecordId" not in mirror
     assert '"\\n买家：" + buyerDisplay' in mirror
@@ -181,7 +181,7 @@ def test_message_mirror_recovers_using_exact_active_shop_and_cdp_session():
 
     assert "internal static string GetActiveSessionId()" in registry
     assert "var activeSessionId = ActiveShopSessionRegistry.GetActiveSessionId();" in mirror
-    assert "ShopContextLocator.FindConnectedQnByShopKey(\n                        activeShopKey, activeSessionId)" in mirror
+    assert "ShopContextLocator.FindConnectedQnByShopId(\n                        activeShopId, activeSessionId)" in mirror
     assert "ActiveShopSessionRegistry.IsCurrentSessionForReadOnlyUi(current)" in mirror
 
 def test_read_only_bot_panel_identity_checks_do_not_require_qianniu_foreground():
@@ -206,7 +206,7 @@ def test_read_only_bot_panel_identity_checks_do_not_require_qianniu_foreground()
         "private QN ResolveMessageMirrorQn()", 1
     )[1].split("private List<ConversationContextTurn> LoadMessageMirrorTurns", 1)[0]
     assert "IsBoundToDeskForReadOnlyUi(" in resolver
-    assert "_desk, seller, shop.ShopKey)" in resolver
+    assert "_desk, seller, shop.ShopId)" in resolver
     assert "IsSellerForDesk(_desk, seller)" not in resolver
 
     session_ui = read("src/Bot/AssistWindow/Widget/Robot/CtlRobot.MultiShopSession.cs")
@@ -236,7 +236,7 @@ def test_message_mirror_preserves_last_good_timeline_only_for_same_identity_prob
         "private static bool SameDisplayedTurn", 1
     )[0]
     assert "if (qn == null)" in refresh
-    assert "ShopIdentityResolver.Resolve(candidate.Seller).ShopKey" in refresh
+    assert "ShopIdentityResolver.Resolve(candidate.Seller).ShopId" in refresh
     assert "string.Equals(candidateSeller, _messageMirrorSeller, StringComparison.Ordinal)" in refresh
     assert "BuyerIdentityAliasService.AreEquivalent(" in refresh
     assert "if (!preserveCurrentTimeline) RenderEmptyMessageMirror();" in refresh
