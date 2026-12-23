@@ -55,7 +55,7 @@ async def runtime_shop_chat(shop_id: str, request: Request) -> JSONResponse:
         temperature,
         max(5, min(300, timeout)),
         int(client["id"]),
-        shop_key,
+        shop_id,
         "/api/runtime/v1/ai-proxy/chat/completions",
     )
     if not dispatched["success"]:
