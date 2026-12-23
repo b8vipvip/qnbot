@@ -104,7 +104,7 @@ namespace Bot.ShopScope
             return string.Empty;
         }
 
-        [Obsolete("Client-wide tokens are retired. Configure a ShopKey for each shop.")]
+        [Obsolete("Client-wide tokens are retired. Configure a ShopAccessKey for each shop.")]
         public static void SaveProgramClientToken(string token)
         {
             throw new InvalidOperationException("客户端全局令牌已取消，请在对应店铺设置中配置 ShopAccessKey。");
