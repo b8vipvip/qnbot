@@ -778,3 +778,32 @@ def test_image_routes_use_canonical_shop_header(module_name):
     with pytest.raises(HTTPException) as caught:
         parse(request({"x-shop-id": "shop-a", "x-shop-key": "shop-b"}))
     assert caught.value.status_code == 400
+
+
+def test_admin_shop_identity_audit_compares_client_token_fingerprint_without_exposing_hash(tmp_path):
+    cp = setup(tmp_path)
+    secret = provision(cp)
+    matching = hashlib.sha256(secret.encode("utf-8")).hexdigest()[:12]
+    wrong = ("0" if matching[0] != "0" else "1") + matching[1:]
+
+    result = auth.admin_shop_identity_audit(
+        "qn_deterministic12", "admin", client_token_fingerprint=matching
+    )
+    shop = result["shops"][0]
+    assert shop["credential_fingerprint_matches"] is True
+    assert "shop_key_hash" not in shop
+    assert secret not in str(result)
+
+    mismatch = auth.admin_shop_identity_audit(
+        "qn_deterministic12", "admin", client_token_fingerprint=wrong
+    )
+    assert mismatch["shops"][0]["credential_fingerprint_matches"] is False
+
+    without_fingerprint = auth.admin_shop_identity_audit("qn_deterministic12", "admin")
+    assert without_fingerprint["shops"][0]["credential_fingerprint_matches"] is None
+
+    with pytest.raises(HTTPException) as invalid:
+        auth.admin_shop_identity_audit(
+            "qn_deterministic12", "admin", client_token_fingerprint="not-a-fingerprint"
+        )
+    assert invalid.value.status_code == 422
