@@ -201,8 +201,8 @@ def test_read_only_settings_mapping_requires_authenticated_exact_shopkey_and_sam
     )[1].split("internal static bool IsSellerForDesk", 1)[0]
     assert "desk == null || !desk.IsAlive || desk.Hwnd == null" in method
     assert "string.IsNullOrWhiteSpace(shop.ShopKey)" in method
-    assert "IsAuthenticatedShop(shop.SellerNick, shop.ShopKey)" in method
-    assert "ShopToHwnd.TryGetValue(shop.ShopKey, out mappedHwnd)" in method
+    assert "IsAuthenticatedShop(shop.SellerNick, shop.ShopId)" in method
+    assert "ShopToHwnd.TryGetValue(shop.ShopId, out mappedHwnd)" in method
     assert "mappedHwnd == desk.Hwnd.Handle" in method
 
 
