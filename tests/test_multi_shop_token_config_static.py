@@ -307,3 +307,13 @@ def test_runtime_auth_prefers_versioned_shop_id_header_with_legacy_fallback():
     assert 'request.headers.get("x-shop-id")' in helper
     assert 'request.headers.get("x-shop-key")' in helper
     assert "canonical != legacy" in helper
+
+
+def test_shop_binding_settings_labels_canonical_identity_and_secret_separately():
+    source = read("src/Bot/Options/ShopBindingOptionsControl.cs")
+    assert '"\\nShopId：" + shop.ShopId' in source
+    assert '"\\nShopId：" + _shop.ShopId' in source
+    assert 'Title = "管理本店 ShopAccessKey"' in source
+    assert 'ShopAccessKey 仅保存在当前店铺的 DPAPI 加密文件中' in source
+    assert '内部身份 ID' not in source
+    assert '生成 qns_ 开头的新 ShopKey' not in source
