@@ -27,7 +27,7 @@ def test_windows_image_knowledge_has_per_shop_delta_state_and_conflict_safe_appl
     assert "SyncImageKnowledgeAsync" in sync
     assert '"/api/runtime/v1/bot-web/image-knowledge/sync"' in sync
     assert '"X-Shop-Key"' in sync
-    assert "state.Shop.ShopKey" in sync
+    assert "state.Shop.ShopId" in sync
 
 
 def test_cloud_image_knowledge_is_bound_to_client_shop_and_uses_revisioned_tombstones():
@@ -732,7 +732,7 @@ def test_image_sync_logs_revision_and_payload_sizes_without_sensitive_data():
     assert "responseCurrentRevision" in sync
     assert "responseImageBytesApprox" in sync
     assert "appliedRevision" in sync
-    assert "Hash(state.Shop.ShopKey).Substring(0, 12)" in sync
+    assert "Hash(state.Shop.ShopId).Substring(0, 12)" in sync
     assert "GetLastCloudRevision" in service
     assert "Authorization" not in sync.split("图片知识云同步流量诊断:", 1)[1].split(";", 1)[0]
 
