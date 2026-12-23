@@ -83,7 +83,7 @@ def test_sqlite_helper_reaps_idle_connections_for_every_shop_scoped_service():
 def test_per_shop_lock_registries_release_entries_after_the_last_operation_lease():
     registry = read("src/Bot/ShopScope/ShopScopedSettingsStore.cs")
     revision = read("src/Bot/Knowledge/KnowledgeEngineV2RevisionService.cs")
-    settings = registry.split("internal sealed class ShopKeyLockRegistry", 1)[1]
+    settings = registry.split("internal sealed class ShopIdLockRegistry", 1)[1]
     assert "ConcurrentDictionary<string, Entry>" in settings
     assert "Interlocked.Increment(ref entry.RefCount)" in settings
     assert "Monitor.Enter(entry.SyncRoot, ref entered)" in settings
@@ -91,7 +91,7 @@ def test_per_shop_lock_registries_release_entries_after_the_last_operation_lease
     assert "Interlocked.Decrement(ref entry.RefCount)" in settings
     assert "ICollection<KeyValuePair<string, Entry>>" in settings
     assert "using (Locks.Enter(_shop.ShopKey))" in registry
-    assert "OperationLocks.Enter(shop.ShopKey)" in revision
+    assert "OperationLocks.Enter(shop.ShopId)" in revision
     assert "OperationLocks.GetOrAdd" not in revision
 
 
