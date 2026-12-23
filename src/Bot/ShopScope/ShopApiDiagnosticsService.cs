@@ -421,8 +421,7 @@ namespace Bot.ShopScope
             http.DefaultRequestHeaders.TryAddWithoutValidation(
                 "User-Agent",
                 "qianniu-bot-shop-diagnostics/1.0");
-            http.DefaultRequestHeaders.TryAddWithoutValidation("X-Shop-Id", shop.ShopId);
-            http.DefaultRequestHeaders.TryAddWithoutValidation("X-Shop-Key", shop.ShopKey);
+            http.DefaultRequestHeaders.TryAddWithoutValidation("X-Shop-Key", shop.ShopId);
             return http;
         }
 
