@@ -14,7 +14,7 @@ def test_panel_settings_can_resolve_authenticated_shopkey_during_focus_handoff()
         "internal void RefreshSwitches()", 1
     )[0]
     assert "DeskSellerBindingRegistry.GetShopKey(desk)" in resolver
-    assert "ShopContextLocator.ResolveRuntimeByShopKey(boundShopKey)" in resolver
+    assert "ShopContextLocator.ResolveRuntimeByShopId(boundShopKey)" in resolver
     assert "DeskSellerBindingRegistry.IsMappedToDeskForReadOnlyUi(desk, boundShop)" in resolver
     assert "var seller = (DeskSellerBindingRegistry.GetSeller(desk) ?? string.Empty).Trim();" in resolver
     assert resolver.index("GetShopKey(desk)") < resolver.index("GetSeller(desk)")
