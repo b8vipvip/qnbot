@@ -68,7 +68,7 @@
                         <TextBox Grid.Row="1" Grid.Column="1" x:Name="txtControlPlaneUrl" Margin="0 4" FontFamily="Consolas"
                                  ToolTip="例如 https://ai-api.example.com；不要填写 /v1/chat/completions" />
 
-                        <TextBlock Grid.Row="2" Grid.Column="0" Grid.ColumnSpan="2" Text="店铺授权由各店铺设置中的【配置本店 ShopKey】独立管理；此处只配置服务端地址和路由。" VerticalAlignment="Center" Foreground="#667085" Margin="0 8" TextWrapping="Wrap" />
+                        <TextBlock Grid.Row="2" Grid.Column="0" Grid.ColumnSpan="2" Text="店铺授权由各店铺设置中的【配置本店 ShopAccessKey】独立管理；此处只配置服务端地址和路由。" VerticalAlignment="Center" Foreground="#667085" Margin="0 8" TextWrapping="Wrap" />
 
                         <TextBlock Grid.Row="3" Grid.Column="0" Text="文本路由" VerticalAlignment="Center" Foreground="#344054" />
                         <TextBox Grid.Row="3" Grid.Column="1" x:Name="txtControlPlaneTextRoute" Margin="0 4" FontFamily="Consolas" Text="text-default"
@@ -110,7 +110,7 @@
                         <TextBox x:Name="txtControlPlaneStatus" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap"
                                  Background="Transparent" BorderThickness="0" Foreground="#1D4ED8" Height="92" Padding="0" Margin="0 7 0 0"
                                  VerticalScrollBarVisibility="Auto"
-                                 Text="尚未检测。先配置服务端地址，并在当前店铺设置中绑定服务端签发的 ShopKey。" />
+                                 Text="尚未检测。先配置服务端地址，并在当前店铺设置中绑定服务端签发的 ShopAccessKey。" />
                     </StackPanel>
                 </Border>
 
