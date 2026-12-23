@@ -77,11 +77,11 @@ def test_server_store_rule_sync_uses_token_scoped_state_and_rebind_cleanup():
     assert "shop_key TEXT" not in server
     assert "Depends(core._runtime_client)" in server
     assert 'x_shop_key: Optional[str] = Header(default=None)' in server
-    assert "_require_shop_scope(conn, client_id, x_shop_key)" in server
+    assert "_require_shop_scope(conn, client_id, shop_id)" in server
     assert "windows_profile_json" in server
     assert "_merge_rule_profiles" in server
     assert "conflicts_json" in server
-    assert 'detail="缺少 X-Shop-Key"' in server
+    assert 'detail="缺少 ShopId（X-Shop-Id）"' in server
     assert '"/api/runtime/v1/bot-web/store-rule-sync"' in server
     assert '"bot_store_rule_state"' in binding
     assert "import store_rule_sync" in bootstrap
