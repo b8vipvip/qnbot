@@ -224,7 +224,7 @@ namespace Bot.AssistWindow.Widget.Robot
             }
         }
 
-        private string ResolveShopIdForConversation(string seller, string buyer)
+        private string ResolveShopKeyForConversation(string seller, string buyer)
         {
             seller = (seller ?? string.Empty).Trim();
             if (seller.Length == 0) return string.Empty;
