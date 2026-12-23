@@ -137,8 +137,8 @@ def test_shop_product_catalog_uses_the_bound_scope_and_stable_shopkey_outside_ui
     assert "ShopSettingsScope.Current" in resolver
     assert "current.ShopKey" in resolver
     assert "ResolveCurrentOrBySellerNick(seller)" in resolver
-    assert "ResolveRuntimeByShopKey(sellerNick)" in locator
-    assert "IsQianniuShopKey(sellerNick)" in locator
+    assert "ResolveRuntimeByShopId(sellerNick)" in locator
+    assert "IsQianniuShopId(sellerNick)" in locator
     assert "shopStrategy = new ShopStrategyOptionsControl(_shop.ShopKey);" in window
 
 
@@ -177,7 +177,7 @@ def test_attached_bot_auto_reply_toggle_reads_and_writes_exact_shop_scope():
     assert "IsMappedToDeskForReadOnlyUi(desk, activeShop)" in resolver
     assert "activeShopId.Length > 0" in resolver
     assert "IsBoundToDeskForReadOnlyUi(desk, seller, boundShopKey)" in resolver
-    assert "ResolveRuntimeByShopKey(boundShopKey)" in resolver
+    assert "ResolveRuntimeByShopId(boundShopKey)" in resolver
     assert "stale previous tab" in resolver
     assert resolver.index("GetActiveShopId()") < resolver.index(
         "if (attached != null) return attached;"
