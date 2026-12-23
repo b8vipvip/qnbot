@@ -37,7 +37,9 @@ def test_shop_authorization_uses_server_issued_random_secret_and_keeps_legacy_id
     assert "shop_key_hash TEXT PRIMARY KEY" in server
     assert "shop_identity_key TEXT NOT NULL UNIQUE" in server
     assert "runtime_client_id INTEGER NOT NULL UNIQUE" in server
-    assert 'shop_key = "qns_" + secrets.token_urlsafe(32)' in server
+    assert 'shop_access_key = "qns_" + secrets.token_urlsafe(32)' in server
+    assert 'shop_key = "qns_" + secrets.token_urlsafe(32)' not in server
+    assert 'def _shop_access_key_hash(shop_access_key: str)' in server
     assert "hashlib.sha256" in server
     assert "resolve_shop_identity" in server
     assert "bot_shop_authorization_candidates" in server
