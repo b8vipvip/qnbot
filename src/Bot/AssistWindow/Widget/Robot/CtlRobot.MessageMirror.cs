@@ -19,7 +19,7 @@ namespace Bot.AssistWindow.Widget.Robot
     public partial class CtlRobot
     {
         private DispatcherTimer _messageMirrorTimer;
-        private string _messageMirrorShopKey = string.Empty;
+        private string _messageMirrorShopId = string.Empty;
         private string _messageMirrorSeller = string.Empty;
         private string _messageMirrorBuyer = string.Empty;
         private string _messageMirrorSignature = string.Empty;
@@ -63,26 +63,26 @@ namespace Bot.AssistWindow.Widget.Robot
             var buyer = (qn.Buyer.Nick ?? string.Empty).Trim();
             if (seller.Length == 0 || buyer.Length == 0) return null;
 
-            var activeShopKey = ActiveShopSessionRegistry.GetActiveShopKey();
-            if (activeShopKey.Length > 0)
+            var activeShopId = ActiveShopSessionRegistry.GetActiveShopId();
+            if (activeShopId.Length > 0)
             {
-                string candidateShopKey;
-                try { candidateShopKey = ShopIdentityResolver.Resolve(qn.Seller).ShopKey; }
+                string candidateShopId;
+                try { candidateShopId = ShopIdentityResolver.Resolve(qn.Seller).ShopId; }
                 catch { return null; }
-                if (!string.Equals(candidateShopKey, activeShopKey, StringComparison.Ordinal)
+                if (!string.Equals(candidateShopId, activeShopId, StringComparison.Ordinal)
                     || !ActiveShopSessionRegistry.IsCurrentSessionForReadOnlyUi(qn))
                 {
                     // _preQN can outlive a seller-tab switch or CDP replacement.
-                    // Rebind only to the exact globally arbitrated ShopKey/session;
-                    // a shared nickname or even the same ShopKey is not enough to
+                    // Rebind only to the exact globally arbitrated ShopId/session;
+                    // a shared nickname or even the same ShopId is not enough to
                     // keep rendering a stale conversation wrapper.
                     // QN.CurQN is a convenience pointer and can be temporarily stale
                     // while the authoritative CDP session remains connected. Resolve the
-                    // exact registry-owned ShopKey + SessionId instead of trusting that
+                    // exact registry-owned ShopId + SessionId instead of trusting that
                     // global pointer to recover a read-only conversation.
                     var activeSessionId = ActiveShopSessionRegistry.GetActiveSessionId();
-                    var current = ShopContextLocator.FindConnectedQnByShopKey(
-                        activeShopKey, activeSessionId);
+                    var current = ShopContextLocator.FindConnectedQnByShopId(
+                        activeShopId, activeSessionId);
                     if (current == null || current.Seller == null || current.Buyer == null
                         || !ActiveShopSessionRegistry.IsCurrentSessionForReadOnlyUi(current))
                         return null;
@@ -99,7 +99,7 @@ namespace Bot.AssistWindow.Widget.Robot
                 try { shop = ShopContextLocator.ResolveRuntimeBySeller(qn); }
                 catch { return null; }
                 if (shop == null || !DeskSellerBindingRegistry.IsBoundToDeskForReadOnlyUi(
-                    _desk, seller, shop.ShopKey))
+                    _desk, seller, shop.ShopId))
                     return null;
             }
 
@@ -131,10 +131,10 @@ namespace Bot.AssistWindow.Widget.Robot
             }
             catch (Exception ex)
             {
-                Log.ErrorWithMaxCount("请求千牛镜像历史刷新失败：未能确认ShopKey: " + ex.Message, 10);
+                Log.ErrorWithMaxCount("请求千牛镜像历史刷新失败：未能确认ShopId: " + ex.Message, 10);
                 return;
             }
-            if (shop == null || string.IsNullOrWhiteSpace(shop.ShopKey)) return;
+            if (shop == null || string.IsNullOrWhiteSpace(shop.ShopId)) return;
 
             string internalBuyer;
             using (ShopSettingsScope.Enter(shop))
@@ -142,7 +142,7 @@ namespace Bot.AssistWindow.Widget.Robot
                 internalBuyer = BuyerIdentityAliasService.ResolveInternalNick(seller, buyer);
                 if (string.IsNullOrWhiteSpace(internalBuyer)) internalBuyer = buyer;
             }
-            var requestKey = BuildConversationKey(shop.ShopKey, seller, internalBuyer);
+            var requestKey = BuildConversationKey(shop.ShopId, seller, internalBuyer);
 
             if (!force && _messageMirrorLastRemoteRefresh != DateTime.MinValue
                 && DateTime.Now - _messageMirrorLastRemoteRefresh < TimeSpan.FromSeconds(5))
@@ -206,8 +206,8 @@ namespace Bot.AssistWindow.Widget.Robot
 
                     var activeQn = ResolveMessageMirrorQn();
                     if (activeQn == null || activeQn.Seller == null || activeQn.Buyer == null) return;
-                    var activeShopKey = ShopIdentityResolver.Resolve(activeQn.Seller).ShopKey;
-                    if (!string.Equals(activeShopKey, shop.ShopKey, StringComparison.Ordinal)
+                    var activeShopId = ShopIdentityResolver.Resolve(activeQn.Seller).ShopId;
+                    if (!string.Equals(activeShopId, shop.ShopId, StringComparison.Ordinal)
                         || !BuyerIdentityAliasService.AreEquivalent(seller, activeQn.Buyer.Nick, buyer))
                     {
                         return;
@@ -241,14 +241,14 @@ namespace Bot.AssistWindow.Widget.Robot
                 {
                     // A failed read-only identity probe is not proof that the buyer
                     // conversation ended. Preserve the last good timeline only when
-                    // the raw candidate still proves the exact same ShopKey/seller/
+                    // the raw candidate still proves the exact same ShopId/seller/
                     // buyer. A real buyer or shop switch must clear the old messages.
                     var candidate = _preQN;
                     if (candidate == null || candidate.Seller == null || candidate.Buyer == null)
                         candidate = QN.CurQN;
                     var preserveCurrentTimeline = false;
                     if (candidate != null && candidate.Seller != null && candidate.Buyer != null
-                        && !string.IsNullOrWhiteSpace(_messageMirrorShopKey)
+                        && !string.IsNullOrWhiteSpace(_messageMirrorShopId)
                         && _messageMirrorRenderedTurns != null
                         && _messageMirrorRenderedTurns.Count > 0)
                     {
@@ -256,9 +256,9 @@ namespace Bot.AssistWindow.Widget.Robot
                         {
                             var candidateSeller = (candidate.Seller.Nick ?? string.Empty).Trim();
                             var candidateBuyer = (candidate.Buyer.Nick ?? string.Empty).Trim();
-                            var candidateShopKey = ShopIdentityResolver.Resolve(candidate.Seller).ShopKey;
+                            var candidateShopId = ShopIdentityResolver.Resolve(candidate.Seller).ShopId;
                             preserveCurrentTimeline =
-                                string.Equals(candidateShopKey, _messageMirrorShopKey, StringComparison.Ordinal)
+                                string.Equals(candidateShopId, _messageMirrorShopId, StringComparison.Ordinal)
                                 && string.Equals(candidateSeller, _messageMirrorSeller, StringComparison.Ordinal)
                                 && BuyerIdentityAliasService.AreEquivalent(
                                     candidateSeller, candidateBuyer, _messageMirrorBuyer);
@@ -279,14 +279,14 @@ namespace Bot.AssistWindow.Widget.Robot
                 var buyerLabel = BuyerIdentityAliasService.ResolveDisplay(seller, buyer);
                 if (string.IsNullOrWhiteSpace(buyerLabel)) buyerLabel = buyerDisplay;
 
-                var shopKey = ShopIdentityResolver.Resolve(qn.Seller).ShopKey;
-                var identityChanged = !string.Equals(_messageMirrorShopKey, shopKey, StringComparison.Ordinal)
+                var shopId = ShopIdentityResolver.Resolve(qn.Seller).ShopId;
+                var identityChanged = !string.Equals(_messageMirrorShopId, shopId, StringComparison.Ordinal)
                     || !string.Equals(_messageMirrorSeller, seller, StringComparison.Ordinal)
                     || !string.Equals(_messageMirrorBuyer, buyer, StringComparison.Ordinal);
 
                 if (identityChanged)
                 {
-                    _messageMirrorShopKey = shopKey;
+                    _messageMirrorShopId = shopId;
                     _messageMirrorSeller = seller;
                     _messageMirrorBuyer = buyer;
                     _messageMirrorSignature = string.Empty;
@@ -441,7 +441,7 @@ namespace Bot.AssistWindow.Widget.Robot
             }
 
             _messageMirrorSignature = signature;
-            _messageMirrorShopKey = string.Empty;
+            _messageMirrorShopId = string.Empty;
             _messageMirrorSeller = string.Empty;
             _messageMirrorBuyer = string.Empty;
             _messageMirrorRenderedTurns = null;
@@ -510,11 +510,11 @@ namespace Bot.AssistWindow.Widget.Robot
                     {
                         // Every observed Bot echo gets a durable history row even if
                         // the transient answer card disappeared or the app restarted.
-                        var actionShopKey = string.IsNullOrWhiteSpace(_messageMirrorShopKey)
+                        var actionShopId = string.IsNullOrWhiteSpace(_messageMirrorShopId)
                             ? ResolveShopKeyForConversation(seller, buyerIdentity)
-                            : _messageMirrorShopKey;
+                            : _messageMirrorShopId;
                         nativeBotConversation = CtlConversation.Create(
-                            seller, buyerIdentity, lastBuyerQuestion, botAnswer, true, source, actionShopKey);
+                            seller, buyerIdentity, lastBuyerQuestion, botAnswer, true, source, actionShopId);
                         nativeBotConversation.SetSendResult(true, "千牛回显确认已发送");
                         nativeBotConversation.ResendRequested += CtlConversation_ResendRequested;
                         nativeBotConversation.EditRequested += CtlConversation_EditRequested;
@@ -734,15 +734,15 @@ namespace Bot.AssistWindow.Widget.Robot
             // The real transport message row takes priority over a transient
             // reply card or a text-only guess. Manual corrections remain scoped
             // to this exact message ID.
-            var shopKey = ResolveShopKeyForConversation(seller, buyerIdentity);
+            var shopId = ResolveShopKeyForConversation(seller, buyerIdentity);
             Func<string> currentSource = () =>
             {
                 var corrected = BotConversationHistoryStore.GetManualSource(
-                    shopKey, seller, sourceRecordId);
+                    shopId, seller, sourceRecordId);
                 if (!string.IsNullOrWhiteSpace(corrected)) return corrected;
-                var row = string.IsNullOrWhiteSpace(shopKey)
+                var row = string.IsNullOrWhiteSpace(shopId)
                     ? null
-                    : BotConversationHistoryStore.LoadRecent(shopKey, seller, buyerIdentity, 200)
+                    : BotConversationHistoryStore.LoadRecent(shopId, seller, buyerIdentity, 200)
                         .FirstOrDefault(x => string.Equals(x.EntityId, sourceRecordId, StringComparison.Ordinal));
                 return row != null && !string.IsNullOrWhiteSpace(row.AnswerSource)
                     ? row.AnswerSource.Trim()
@@ -756,17 +756,17 @@ namespace Bot.AssistWindow.Widget.Robot
             {
                 var source = currentSource();
                 var manuallyCorrected = !string.IsNullOrWhiteSpace(
-                    BotConversationHistoryStore.GetManualSource(shopKey, seller, sourceRecordId));
+                    BotConversationHistoryStore.GetManualSource(shopId, seller, sourceRecordId));
                 KnowledgeCenterV2UiBridge.ShowBotReplyTarget(
                     Window.GetWindow(this), seller, buyerIdentity, messageText,
-                    sourceRecordId, source, manuallyCorrected, shopKey);
+                    sourceRecordId, source, manuallyCorrected, shopId);
             };
             menu.Items.Insert(0, view);
 
             var searchKnowledge = new MenuItem { Header = "知识库检索问题" };
             searchKnowledge.Click += (s, e) =>
                 KnowledgeCenterV2UiBridge.ShowBotReplySearch(
-                    Window.GetWindow(this), seller, buyerIdentity, question, messageText, shopKey);
+                    Window.GetWindow(this), seller, buyerIdentity, question, messageText, shopId);
             menu.Items.Add(searchKnowledge);
 
             if (action != null && action.MirrorCanResend)
@@ -783,7 +783,7 @@ namespace Bot.AssistWindow.Widget.Robot
                 // Use the exact observed message source. A manually corrected
                 // provenance label is never treated as verified knowledge ID.
                 var manuallyCorrected = !string.IsNullOrWhiteSpace(
-                    BotConversationHistoryStore.GetManualSource(shopKey, seller, sourceRecordId));
+                    BotConversationHistoryStore.GetManualSource(shopId, seller, sourceRecordId));
                 action.MirrorRequestEdit(currentSource(), sourceRecordId, manuallyCorrected);
             };
             menu.Items.Add(edit);
@@ -793,9 +793,9 @@ namespace Bot.AssistWindow.Widget.Robot
             {
                 var source = currentSource();
                 var correction = BotConversationHistoryStore.GetManualSource(
-                    shopKey, seller, sourceRecordId);
+                    shopId, seller, sourceRecordId);
                 var original = BotConversationHistoryStore.GetOriginalSourceBeforeCorrection(
-                    shopKey, seller, sourceRecordId);
+                    shopId, seller, sourceRecordId);
                 var route = BotReplySourceRouting.Resolve(source,
                     !string.IsNullOrWhiteSpace(correction));
                 var description = "来源路径：" + route.Path
@@ -829,7 +829,7 @@ namespace Bot.AssistWindow.Widget.Robot
                     Window.GetWindow(this), currentSource());
                 if (edited == null) return;
                 if (!BotConversationHistoryStore.UpdateAnswerSource(
-                    shopKey, seller, sourceRecordId, edited))
+                    shopId, seller, sourceRecordId, edited))
                 {
                     MessageBox.Show(Window.GetWindow(this),
                         "来源文本未能保存到持久化记录。请打开知识中心 V2 → 回复与来源 → Bot 回复溯源重试。",
@@ -863,15 +863,15 @@ namespace Bot.AssistWindow.Widget.Robot
                 var importImage = new MenuItem { Header = "导入图片知识" };
                 importImage.Click += async (s, e) =>
                 {
-                    var shopKey = ResolveShopKeyForConversation(seller, buyer);
-                    if (string.IsNullOrWhiteSpace(shopKey))
+                    var shopId = ResolveShopKeyForConversation(seller, buyer);
+                    if (string.IsNullOrWhiteSpace(shopId))
                     {
                         MessageBox.Show(Window.GetWindow(this), "无法确认这条图片消息所属店铺，已阻止导入。",
                             "导入图片知识", MessageBoxButton.OK, MessageBoxImage.Warning);
                         return;
                     }
                     var imagePath = await VisionImageCacheService.TryGetCachedImagePathAsync(
-                        shopKey, seller, buyer, sourceMessageId);
+                        shopId, seller, buyer, sourceMessageId);
                     if (string.IsNullOrWhiteSpace(imagePath))
                     {
                         MessageBox.Show(Window.GetWindow(this),
@@ -880,7 +880,7 @@ namespace Bot.AssistWindow.Widget.Robot
                         return;
                     }
                     KnowledgeCenterV2UiBridge.ImportBuyerImage(
-                        Window.GetWindow(this), seller, buyer, shopKey, sourceMessageId);
+                        Window.GetWindow(this), seller, buyer, shopId, sourceMessageId);
                 };
                 menu.Items.Add(importImage);
             }
@@ -987,9 +987,9 @@ namespace Bot.AssistWindow.Widget.Robot
             DateTime messageTimestamp,
             ISet<CtlConversation> usedConversations)
         {
-            var shopKey = ResolveShopKeyForConversation(seller, buyer);
-            if (string.IsNullOrWhiteSpace(shopKey)) return null;
-            var key = BuildConversationKey(shopKey, seller, buyer);
+            var shopId = ResolveShopKeyForConversation(seller, buyer);
+            if (string.IsNullOrWhiteSpace(shopId)) return null;
+            var key = BuildConversationKey(shopId, seller, buyer);
             List<CtlConversation> conversations;
             if (buyerConversations == null
                 || !buyerConversations.TryGetValue(key, out conversations)
