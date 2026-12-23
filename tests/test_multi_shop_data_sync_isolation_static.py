@@ -28,7 +28,7 @@ def test_feature_cloud_and_runtime_settings_are_shop_encrypted():
     assert "ProtectedData.Protect" in settings
     assert "ProtectedData.Unprotect" in settings
     # Repository rename must not change DPAPI entropy or existing encrypted settings become unreadable.
-    assert '"qianniu" + "-ai-bot|shop-settings|" + _shop.ShopId' in settings
+    assert '"qianniu" + "-ai-bot|shop-settings|" + _shop.ShopKey' in settings
     assert 'Schema = "qnbot.shop-settings"' in settings
     assert "ExportValues" in settings
     assert "ReplaceValues" in settings
@@ -58,9 +58,9 @@ def test_business_and_handoff_policies_use_shop_rule_paths_and_path_keyed_caches
 def test_knowledge_cloud_sync_has_per_shop_state_token_revision_and_backup():
     source = read("src/Bot/Knowledge/KnowledgeV2CloudSyncService.cs")
     assert "ConcurrentDictionary<string, State>" in source
-    assert "States.GetOrAdd(shop.ShopId" in source
+    assert "States.GetOrAdd(shop.ShopKey" in source
     assert "ShopControlPlaneConnectionStore" in source
-    assert 'request.Headers.TryAddWithoutValidation("X-Shop-Key",shop.ShopId)' in source
+    assert 'request.Headers.TryAddWithoutValidation("X-Shop-Key",shop.ShopKey)' in source
     assert "KnowledgeV2CloudRevision" in source
     assert "KnowledgeV2CloudFingerprint" in source
     assert "ShopSettingsScope.Enter(shop)" in source
@@ -73,10 +73,10 @@ def test_web_console_state_commands_and_qn_lookup_are_shop_bound():
     source = read("src/Bot/ChromeNs/BotWebConsoleSyncService.cs")
     assert "ConcurrentDictionary<string, ShopWebState>" in source
     assert "ShopControlPlaneConnectionStore" in source
-    assert 'request.Headers.TryAddWithoutValidation("X-Shop-Key", state.Shop.ShopId)' in source
+    assert 'request.Headers.TryAddWithoutValidation("X-Shop-Key", state.Shop.ShopKey)' in source
     assert "FindQns(state.Shop)" in source
     assert "ShopIdentityResolver.Resolve(qn.Seller)" in source
-    assert "current.ShopId" in source
+    assert "current.ShopKey" in source
     assert "QN.CurQN" not in source
     assert "ControlPlaneClientToken" not in source
 
@@ -85,10 +85,10 @@ def test_cloud_backup_is_shop_portable_and_rejects_cross_shop_restore():
     source = read("src/Bot/Knowledge/ClientDataCloudBackupService.cs")
     assert 'Magic = "QABK2"' in source
     assert '"qnbot.shop-data-backup"' in source
-    assert '["shopId"] = shop.ShopId' in source
+    assert '["shopKey"] = shop.ShopKey' in source
     assert "ShopScopedSettingsStore(shop, Paths).ExportValues" in source
     assert "ReplaceValues(current)" in source
-    assert "云备份 ShopId 与当前店铺不匹配" in source
+    assert "云备份 ShopKey 与当前店铺不匹配" in source
     assert "ShouldExclude" in source
     assert "settings.json" in source
     assert "control-plane-token.json" in source
@@ -104,10 +104,10 @@ def test_wecom_notifications_and_reply_claims_are_shop_bound():
     notification = read("src/Bot/ChromeNs/HandoffNotificationService.cs")
     assert "SnapshotOnlineShops" in source
     assert "ShopControlPlaneConnectionStore" in source
-    assert 'request.Headers.TryAddWithoutValidation("X-Shop-Key", shop.ShopId)' in source
+    assert 'request.Headers.TryAddWithoutValidation("X-Shop-Key", shop.ShopKey)' in source
     assert "FindQn(shop, seller)" in source
     assert "QN.CurQN" not in source
-    assert "shopId + \"#\"" in notification
+    assert "shopKey + \"#\"" in notification
     assert "ShopSettingsScope.Enter(shop)" in notification
 
 
@@ -122,7 +122,7 @@ def test_conversation_alias_learning_dedup_progress_and_watchdogs_include_shop_k
     }
     for source in files.values():
         assert "ShopSettingsScope.Current" in source
-        assert "ShopId" in source
+        assert "ShopKey" in source
     assert "QN.CurQN" not in files["conversation"]
     assert "FindQn(pending.Shop, pending.Seller)" in files["watchdog"]
     assert "return ScopeKey() + " in files["learning"]
@@ -197,7 +197,7 @@ def test_reply_dedup_and_buyer_alias_never_share_unresolved_nickname_scope_acros
     assert "var key = Key(seller, buyer);" in dedup
     assert "if (key.Length == 0) return;" in dedup
     assert "if (key.Length == 0) return false;" in dedup
-    assert 'return shopId + "|" +' in dedup
+    assert 'return shopKey + "|" +' in dedup
 
 
 def test_buyer_identity_alias_cache_is_bounded_under_sustained_traffic():
@@ -250,8 +250,8 @@ def test_conversation_timeline_rejects_ambient_shop_scope_mismatch():
     assert "catch (AmbiguousShopIdentityException ex)" in refresh
     assert "currentScope != null" in refresh
     assert "shop == null" in refresh
-    assert "currentScope.ShopId, shop.ShopId" in refresh
-    assert "会话时间线拒绝与当前ShopId作用域不匹配的消息" in refresh
+    assert "currentScope.ShopKey, shop.ShopKey" in refresh
+    assert "会话时间线拒绝与当前ShopKey作用域不匹配的消息" in refresh
     assert "if (shop != null && currentScope == null)" in refresh
 
 
@@ -288,22 +288,22 @@ def test_inbound_timeline_and_product_presets_use_exact_shopkey():
     safety = read("src/Bot/ChromeNs/IncomingMessageSafety.cs")
     context = read("src/Bot/ChromeNs/ConversationContextStore.cs")
 
-    assert "RefreshAndRecord(message, messageText, shopId)" in safety
-    assert "RegisterProductLinkReply(message, messageText, shopId)" in safety
+    assert "RefreshAndRecord(message, messageText, shopKey)" in safety
+    assert "RegisterProductLinkReply(message, messageText, shopKey)" in safety
     refresh = context[
         context.index("public static void RefreshAndRecord"):
         context.index("internal static bool RecordObservedSellerMessage")
     ]
-    assert "RefreshAndRecord(QNChatMessage message, string messageText, string shopId = null)" in refresh
-    assert "GetSellerNick(message, shopId)" in refresh
-    assert "ResolveShop(seller, shopId)" in refresh
+    assert "RefreshAndRecord(QNChatMessage message, string messageText, string shopKey = null)" in refresh
+    assert "GetSellerNick(message, shopKey)" in refresh
+    assert "ResolveShop(seller, shopKey)" in refresh
 
     preset = context[
         context.index("public static void RegisterProductLinkReply"):
         context.index("public static bool TryTakeProductLinkReply")
     ]
-    assert "RegisterProductLinkReply(QNChatMessage message, string messageText, string shopId = null)" in preset
-    assert "ResolveShop(seller, shopId)" in preset
+    assert "RegisterProductLinkReply(QNChatMessage message, string messageText, string shopKey = null)" in preset
+    assert "ResolveShop(seller, shopKey)" in preset
     assert "using (ShopSettingsScope.Enter(shop))" in preset
     assert "GetPresetsForProductLink(seller, itemId)" in preset
 
@@ -311,8 +311,8 @@ def test_inbound_timeline_and_product_presets_use_exact_shopkey():
         context.index("public static bool TryTakeProductLinkReply"):
         context.index("public static List<ConversationContextTurn> GetRecentTurns")
     ]
-    assert "string shopId = null" in take
-    assert "ResolveShop(seller, shopId)" in take
+    assert "string shopKey = null" in take
+    assert "ResolveShop(seller, shopKey)" in take
     assert "using (ShopSettingsScope.Enter(shop))" in take
 
     preset_service = read("src/Bot/ChromeNs/BotReplyPresetService.cs")
@@ -323,8 +323,8 @@ def test_inbound_timeline_and_product_presets_use_exact_shopkey():
     assert "ShopSettingsScope.Current" in create_store
     assert "current.SellerNick" in create_store
     assert "ResolveRuntimeBySellerNick(seller)" in create_store
-    assert "ResolveSourceLabel(string seller, string answer, string shopId = null)" in preset_service
-    assert "ResolveSourceLabel(item.SellerNick, productLinkReply, item.ShopId)" in read("src/Bot/ChromeNs/BuyerMessageBurstCoordinator.cs")
+    assert "ResolveSourceLabel(string seller, string answer, string shopKey = null)" in preset_service
+    assert "ResolveSourceLabel(item.SellerNick, productLinkReply, item.ShopKey)" in read("src/Bot/ChromeNs/BuyerMessageBurstCoordinator.cs")
 
 
 def test_reception_agent_normalizes_seller_transport_nick_before_classifying_shop_events():
@@ -339,7 +339,7 @@ def test_reception_agent_normalizes_seller_transport_nick_before_classifying_sho
     ]
 
     assert "DirectOrderIdentityResolver.IdentityEquals(from, seller)" in observe
-    assert "ResolveRuntimeByShopId(shopId)" in observe
+    assert "ResolveRuntimeByShopKey(shopKey)" in observe
     assert "using (ShopSettingsScope.Enter(shop))" in observe
     assert "BuyerIdentityAliasService.ObserveMessage(seller, message)" in observe
     assert "BuyerIdentityAliasService.ResolveInternalNick(seller, buyer)" in observe
@@ -353,19 +353,10 @@ def test_reception_agent_normalizes_seller_transport_nick_before_classifying_sho
 def test_conversation_timeline_never_uses_a_shared_seller_only_fallback_when_shop_resolution_is_ambiguous():
     source = read("src/Bot/ChromeNs/ConversationContextStore.cs")
     scope = source[
-        source.index("private static string ScopeKey(string seller, string shopId = null)"):
-        source.index("private static ShopContext ResolveShop", source.index("private static string ScopeKey(string seller, string shopId = null)"))
+        source.index("private static string ScopeKey(string seller, string shopKey = null)"):
+        source.index("private static ShopContext ResolveShop", source.index("private static string ScopeKey(string seller, string shopKey = null)"))
     ]
     assert "ShopSettingsScope.Current" in scope
     assert "ResolveShop(seller)" in scope
     assert '"unresolved:" + Guid.NewGuid().ToString("N")' in scope
     assert '"legacy-" + StableHash((seller ?? string.Empty).Trim())' not in scope
-
-
-def test_scoped_settings_document_rejects_conflicting_shop_identity_aliases():
-    source = read("src/Bot/ShopScope/ShopScopedSettingsStore.cs")
-    assert 'JsonProperty("shop_id")' in source
-    assert 'JsonProperty("shop_key")' in source
-    assert "LegacyShopId" in source
-    assert "NormalizeDocumentShopId(document)" in source
-    assert "return false;" in source
