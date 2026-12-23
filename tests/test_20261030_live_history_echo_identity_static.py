@@ -48,7 +48,7 @@ def test_live_and_history_messages_resolve_buyer_aliases_within_shop_scope():
 
     # Seller echoes remain bound to the exact shop and seller, while accepting only
     # a buyer alias already observed by the shop-scoped identity service.
-    assert "var shop = ResolveShop(seller, shopId);" in seller_echo
+    assert "var shop = ResolveShop(seller, shopKey);" in seller_echo
     assert "ShopSettingsScope.Enter(shop)" in seller_echo
     # Outbound seller echoes consume, but never create, buyer aliases.
     assert "BuyerIdentityAliasService.ObserveMessage(seller, message);" not in seller_echo
@@ -98,7 +98,7 @@ def test_echo_source_identity_stays_stable_after_reconciliation():
     assert "SeenLive = source.SeenLive" in store
     assert "SeenHistory = source.SeenHistory" in store
     assert "turn.Timestamp, turn.MessageKey" in mirror
-    assert "BuildBotEchoEntityId(shopId, seller, buyer, messageKey, sentAt, answer, configuredSuffix)" in history
+    assert "BuildBotEchoEntityId(shopKey, seller, buyer, messageKey, sentAt, answer, configuredSuffix)" in history
     assert "BuildLegacyBotEchoEntityId" in history
 
 
@@ -122,7 +122,7 @@ def test_timeline_and_image_cache_resolve_canonical_seller_endpoint_before_buyer
             source.index("private static string GetBuyerNick"):
             source.index("private static", source.index("private static string GetBuyerNick") + 1)
         ]
-        assert "ResolveRuntimeByShopId(shopId)" in seller
+        assert "ResolveRuntimeByShopKey(shopKey)" in seller
         assert "DirectOrderIdentityResolver.IsMessageFromShop(message, shop)" in seller
         assert "DirectOrderIdentityResolver.IsMessageFromShop(message, current)" in seller
         assert "DirectOrderIdentityResolver.IdentityEquals(from, seller)" in buyer
