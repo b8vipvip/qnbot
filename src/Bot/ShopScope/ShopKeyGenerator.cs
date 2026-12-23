@@ -4,6 +4,7 @@ using System.Text;
 
 namespace Bot.ShopScope
 {
+    // Historical type name retained for source compatibility. Create() generates the non-secret canonical ShopId, never ShopAccessKey.
     internal static class ShopKeyGenerator
     {
         private const int DigestCharacters = 12;
