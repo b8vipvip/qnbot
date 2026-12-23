@@ -764,3 +764,17 @@ def test_knowledge_sync_header_uses_canonical_identity_and_rejects_conflict():
     with pytest.raises(HTTPException) as caught:
         _runtime_shop_header(request({"x-shop-id": "shop-a", "x-shop-key": "shop-b"}), "shop-b")
     assert caught.value.status_code == 400
+
+
+@pytest.mark.parametrize("module_name", ["image_knowledge_chunk_transfer", "bot_web_conversation_knowledge"])
+def test_image_routes_use_canonical_shop_header(module_name):
+    import importlib
+    from starlette.requests import Request
+    parse = importlib.import_module(module_name)._request_shop_id
+    def request(headers):
+        return Request({"type": "http", "headers": [(k.encode(), v.encode()) for k, v in headers.items()]})
+    assert parse(request({"x-shop-id": "shop-a"})) == "shop-a"
+    assert parse(request({"x-shop-key": "shop-a"})) == "shop-a"
+    with pytest.raises(HTTPException) as caught:
+        parse(request({"x-shop-id": "shop-a", "x-shop-key": "shop-b"}))
+    assert caught.value.status_code == 400
