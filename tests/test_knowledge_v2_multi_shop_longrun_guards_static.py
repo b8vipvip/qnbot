@@ -17,12 +17,12 @@ def test_shop_scoped_keyed_locks_retire_after_last_holder_and_settings_cache_is_
     assert "Monitor.Exit(entry.Gate)" in public
     assert "ReleaseShopLockReference" in public
     assert "ICollection<KeyValuePair<string, ShopScopedLockEntry>>" in public
-    assert "using (EnterShopLock(BuildLocks, shop.ShopKey))" in index
+    assert "using (EnterShopLock(BuildLocks, shop.ShopId))" in index
     incremental = read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Incremental.cs")
-    assert "using (EnterShopLock(BuildLocks, shopKey))" in incremental
-    assert "using (EnterShopLock(BuildLocks, shop.ShopKey))" in incremental
-    assert "using (EnterShopLock(BuildLocks, shop.ShopKey))" in public
-    assert "using (EnterShopLock(SettingsLocks, shop.ShopKey))" in index
+    assert "using (EnterShopLock(BuildLocks, shopId))" in incremental
+    assert "using (EnterShopLock(BuildLocks, shop.ShopId))" in incremental
+    assert "using (EnterShopLock(BuildLocks, shop.ShopId))" in public
+    assert "using (EnterShopLock(SettingsLocks, shop.ShopId))" in index
     settings = index.split("private static RuntimeSettings GetSettings", 1)[1].split(
         "private static ", 1
     )[0]
@@ -51,10 +51,10 @@ def test_cloud_sync_rejects_nickname_fallback_shop_identity_before_state_creatio
     )[0]
     assert "if (!shop.HasStableSellerId)" in queue
     assert queue.index("if (!shop.HasStableSellerId)") < queue.index("States.GetOrAdd")
-    assert "EvictStateForShop(shop.ShopKey)" in queue
+    assert "EvictStateForShop(shop.ShopId)" in queue
     assert "if (!shop.HasStableSellerId)" in manual
     assert manual.index("if (!shop.HasStableSellerId)") < manual.index("States.GetOrAdd")
-    assert "Nickname fallback ShopKeys" in queue
+    assert "Nickname fallback ShopIds" in queue
 
 
 def test_sqlite_helper_reaps_idle_connections_for_every_shop_scoped_service():
@@ -120,7 +120,7 @@ def test_knowledge_v2_cloud_baselines_have_a_global_lru_budget_and_safe_oversize
     assert "EvictStateIfCurrent(candidate.Item1, candidate.Item2)" in trim
     assert "if (!States.TryGetValue(candidate.Item1, out current))" in trim
     assert "EvictStateForShop(candidate.Item1)" not in trim
-    assert "protectedShopKey" in trim
+    assert "protectedShopId" in trim
     evict = cloud.split("private static void EvictStateForShop", 1)[1].split(
         "private static void ReleaseStateAfterSync", 1
     )[0]
@@ -136,7 +136,7 @@ def test_knowledge_v2_cloud_baselines_have_a_global_lru_budget_and_safe_oversize
     assert "ShouldCacheBaseline" in persist
     assert "BaselineCacheSkipped = baselineCacheSkipped" in persist
     assert "state.Baseline.Count == 0 && !state.BaselineCacheSkipped" in cloud
-    assert "TrimStateCache(shop.ShopKey)" in cloud
+    assert "TrimStateCache(shop.ShopId)" in cloud
     assert "TrimStateCache(null)" in cloud
     assert "GetKnowledgeV2CloudSyncCacheMetrics" in cloud
 
@@ -154,7 +154,7 @@ def test_knowledge_v2_cloud_sync_bounds_concurrent_full_snapshot_materialization
     assert "CloudSyncSlots.Wait(0)" in acquire
     assert "CloudSyncSlots.Release();" in acquire
     assert "CloudSyncSlots.Release();" in release
-    assert "TrimStateCache(shop.ShopKey);" in cloud
+    assert "TrimStateCache(shop.ShopId);" in cloud
     queue_all = cloud.split("private static void QueueAll()", 1)[1].split(
         "private static void Queue(ShopContext shop)", 1
     )[0]
