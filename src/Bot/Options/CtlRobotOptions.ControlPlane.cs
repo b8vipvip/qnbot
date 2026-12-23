@@ -57,8 +57,8 @@ namespace Bot.Options
                 txtControlPlaneEmbeddingModel.Text = ReadControlPlaneValue(ControlPlaneEmbeddingModelKey, string.Empty);
                 txtControlPlaneAdminUrl.Text = ReadControlPlaneValue(ControlPlaneAdminUrlKey, storedUrl);
                 txtControlPlaneStatus.Text = string.IsNullOrWhiteSpace(storedUrl)
-                    ? "尚未配置统一 API 服务。请先配置服务端地址，并在当前店铺设置中绑定服务端签发的 ShopKey。"
-                    : "已载入服务端连接配置。当前店铺 ShopKey 由本店设置提供，点击【测试连接与文本调用】验证授权和网关调用。";
+                    ? "尚未配置统一 API 服务。请先配置服务端地址，并在当前店铺设置中绑定服务端签发的 ShopAccessKey。"
+                    : "已载入服务端连接配置。当前店铺 ShopAccessKey 由本店设置提供，点击【测试连接与文本调用】验证授权和网关调用。";
             }
             catch (Exception ex)
             {
@@ -103,7 +103,7 @@ namespace Bot.Options
             }
 
             btnTestControlPlane.IsEnabled = false;
-            txtControlPlaneStatus.Text = "正在检查服务端健康状态、本店 ShopKey、路由配置和真实文本调用...";
+            txtControlPlaneStatus.Text = "正在检查服务端健康状态、本店 ShopAccessKey、路由配置和真实文本调用...";
             try
             {
                 var result = await Task.Run(() => TestControlPlane(endpoint));
@@ -163,7 +163,7 @@ namespace Bot.Options
             }
             if (string.IsNullOrWhiteSpace(token))
             {
-                error = "当前店铺尚未配置服务端 ShopKey。请在本店设置中点击【配置本店 ShopKey】。";
+                error = "当前店铺尚未配置服务端 ShopAccessKey。请在本店设置中点击【配置本店 ShopAccessKey】。";
                 return null;
             }
             if (string.IsNullOrWhiteSpace(textRoute)) textRoute = "text-default";
@@ -196,7 +196,7 @@ namespace Bot.Options
         {
             var serverUrl = RemoveV1Suffix(endpoint.BaseUrl);
             SaveControlPlaneValue(ControlPlaneUrlKey, serverUrl);
-            // Never persist the ShopKey in a global AI endpoint. Runtime requests resolve the current shop credential.
+            // Never persist the ShopAccessKey in a global AI endpoint. Runtime requests resolve the current shop credential.
             endpoint.ApiKey = string.Empty;
             SaveControlPlaneValue(ControlPlaneTextRouteKey, endpoint.TextModel);
             SaveControlPlaneValue(ControlPlaneVisionRouteKey, endpoint.VisionModel);
@@ -234,13 +234,13 @@ namespace Bot.Options
                 var activeShop = ShopSettingsScope.Current;
                 if (activeShop == null) return "失败：未能确认当前店铺身份。";
                 http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", endpoint.ApiKey);
-                http.DefaultRequestHeaders.TryAddWithoutValidation("X-Shop-Id", activeShop.ShopKey);
-                http.DefaultRequestHeaders.TryAddWithoutValidation("X-Shop-Key", activeShop.ShopKey);
+                http.DefaultRequestHeaders.TryAddWithoutValidation("X-Shop-Id", activeShop.ShopId);
+                http.DefaultRequestHeaders.TryAddWithoutValidation("X-Shop-Key", activeShop.ShopId);
                 var config = http.GetAsync(serverUrl + "/api/runtime/v1/config").GetAwaiter().GetResult();
                 var configBody = config.Content.ReadAsStringAsync().GetAwaiter().GetResult();
                 if (!config.IsSuccessStatusCode)
                 {
-                    return "失败：店铺 ShopKey 验证未通过。HTTP " + (int)config.StatusCode + "；" + SafeControlPlaneText(configBody);
+                    return "失败：店铺 ShopAccessKey 验证未通过。HTTP " + (int)config.StatusCode + "；" + SafeControlPlaneText(configBody);
                 }
                 try
                 {
