@@ -42,7 +42,7 @@ def test_manual_correction_does_not_bleed_into_other_messages():
     history = read("src/Bot/ChromeNs/BotConversationHistoryStore.cs")
     assert "ResolveShopKeyForConversation(seller, buyerIdentity), seller, botEchoRecordId" in mirror
     assert "GetManualSource(shopId, seller, sourceRecordId)" in mirror
-    assert "UpdateAnswerSource(\n                    shopKey, seller, sourceRecordId, edited)" in mirror
+    assert "UpdateAnswerSource(\n                    shopId, seller, sourceRecordId, edited)" in mirror
     assert "BotConversationHistoryStore.UpdateAnswerSource(" in manager
     assert "_shopKey, _seller, _selectedSource.EntityId, source" in manager
     assert "KnowledgeLearningService.OverrideAnswerSource(" not in mirror
