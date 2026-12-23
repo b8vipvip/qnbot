@@ -57,6 +57,7 @@ namespace Bot.ShopScope
                     Schema = Schema,
                     SchemaVersion = SchemaVersion,
                     ShopId = _shop.ShopId,
+                    LegacyShopKey = _shop.ShopId,
                     Algorithm = Algorithm,
                     ProtectedToken = Convert.ToBase64String(protectedBytes),
                     Fingerprint = Fingerprint(token),
@@ -221,6 +222,7 @@ namespace Bot.ShopScope
                 || (!string.Equals(document.Schema, Schema, StringComparison.Ordinal)
                     && !string.Equals(document.Schema, LegacySchema, StringComparison.Ordinal))
                 || document.SchemaVersion != SchemaVersion
+                || !NormalizeDocumentShopId(document)
                 || !string.Equals(document.ShopId, _shop.ShopId, StringComparison.Ordinal)
                 || !string.Equals(document.Algorithm, Algorithm, StringComparison.Ordinal)
                 || string.IsNullOrWhiteSpace(document.ProtectedToken)
@@ -228,6 +230,18 @@ namespace Bot.ShopScope
             {
                 throw new InvalidDataException("店铺授权文件格式无效或 ShopId 不匹配。");
             }
+        }
+
+        private static bool NormalizeDocumentShopId(TokenDocument document)
+        {
+            var legacyShopId = (document.LegacyShopKey ?? string.Empty).Trim();
+            if (string.IsNullOrWhiteSpace(document.ShopId))
+                document.ShopId = legacyShopId;
+            else if (!string.IsNullOrWhiteSpace(legacyShopId)
+                && !string.Equals(document.ShopId, legacyShopId, StringComparison.Ordinal))
+                return false;
+            document.LegacyShopKey = document.ShopId;
+            return !string.IsNullOrWhiteSpace(document.ShopId);
         }
 
         private static void AtomicWrite(string path, string content)
@@ -263,14 +277,13 @@ namespace Bot.ShopScope
             }
 
             [JsonProperty("shop_key")]
+            public string LegacyShopKey { get; set; }
+
+            [JsonIgnore]
             public string ShopKey
             {
                 get { return ShopId; }
-                set
-                {
-                    if (string.IsNullOrWhiteSpace(ShopId))
-                        ShopId = value;
-                }
+                set { if (string.IsNullOrWhiteSpace(ShopId)) ShopId = value; }
             }
 
             [JsonProperty("algorithm")]
