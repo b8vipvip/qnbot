@@ -7,8 +7,13 @@ namespace Bot.ShopScope
 {
     internal sealed class ShopAuthorizationStatus
     {
+        public string ShopId { get; set; }
         // Legacy field name: this value is the local ShopId, never the secret ShopAccessKey.
-        public string ShopKey { get; set; }
+        public string ShopKey
+        {
+            get { return ShopId; }
+            set { if (string.IsNullOrWhiteSpace(ShopId)) ShopId = value; }
+        }
         public bool Bound { get; set; }
         public string Status { get; set; }
         public string Detail { get; set; }
@@ -24,10 +29,10 @@ namespace Bot.ShopScope
             var profiles = new ShopProfileStore(paths).GetAll();
             foreach (var profile in profiles)
             {
-                if (profile == null || string.IsNullOrWhiteSpace(profile.ShopKey)) continue;
+                if (profile == null || string.IsNullOrWhiteSpace(profile.ShopId)) continue;
                 var status = new ShopAuthorizationStatus
                 {
-                    ShopKey = profile.ShopKey,
+                    ShopId = profile.ShopId,
                     Bound = false,
                     Status = "检查失败",
                     Detail = string.Empty
@@ -41,7 +46,7 @@ namespace Bot.ShopScope
                     {
                         status.Status = connection.HasToken ? "本机令牌不可读" : "未绑定本店授权密钥";
                         status.Detail = string.IsNullOrWhiteSpace(error)
-                            ? "请在服务端店铺授权中为该店铺签发 ShopKey，再在本机绑定。"
+                            ? "请在服务端店铺授权中为该店铺签发 ShopAccessKey，再在本机绑定。"
                             : error;
                         result.Add(status);
                         continue;
@@ -64,30 +69,38 @@ namespace Bot.ShopScope
                 {
                     status.Status = "检查异常";
                     status.Detail = ex.Message;
-                    Log.Info("本地店铺 ShopKey 验证失败: shopKey=" + profile.ShopKey + ", error=" + ex.Message);
+                    Log.Info("本地店铺 ShopKey 验证失败: shopId=" + profile.ShopId + ", error=" + ex.Message);
                 }
                 result.Add(status);
             }
             return result;
         }
 
-        internal static async Task<HashSet<string>> GetBoundShopKeysAsync(ShopContext ignored, string tokenOverride = null)
+        internal static async Task<HashSet<string>> GetBoundShopIdsAsync(ShopContext ignored, string tokenOverride = null)
         {
             var result = new HashSet<string>(StringComparer.Ordinal);
             var statuses = await GetShopAuthorizationStatusesAsync().ConfigureAwait(false);
             foreach (var status in statuses)
-                if (status != null && status.Bound && !string.IsNullOrWhiteSpace(status.ShopKey))
-                    result.Add(status.ShopKey);
+                if (status != null && status.Bound && !string.IsNullOrWhiteSpace(status.ShopId))
+                    result.Add(status.ShopId);
             return result;
+        }
+
+        internal static Task<HashSet<string>> GetBoundShopKeysAsync(ShopContext ignored, string tokenOverride = null)
+        {
+            // Compatibility alias; returned values are ShopIds, never authorization secrets.
+            return GetBoundShopIdsAsync(ignored, tokenOverride);
         }
 
         private static string ClassifyAuthorizationFailure(string detail)
         {
             if (detail.IndexOf("旧客户端令牌不能回退访问", StringComparison.OrdinalIgnoreCase) >= 0)
                 return "旧令牌已退役，需更新";
-            if (detail.IndexOf("ShopKey 不存在或未授权", StringComparison.OrdinalIgnoreCase) >= 0)
+            if (detail.IndexOf("ShopAccessKey 不存在或未授权", StringComparison.OrdinalIgnoreCase) >= 0
+                || detail.IndexOf("ShopKey 不存在或未授权", StringComparison.OrdinalIgnoreCase) >= 0)
                 return "服务端授权密钥无效或未登记";
-            if (detail.IndexOf("ShopKey 与当前店铺身份不匹配", StringComparison.OrdinalIgnoreCase) >= 0)
+            if (detail.IndexOf("ShopId 与当前店铺身份不匹配", StringComparison.OrdinalIgnoreCase) >= 0
+                || detail.IndexOf("ShopKey 与当前店铺身份不匹配", StringComparison.OrdinalIgnoreCase) >= 0)
                 return "授权密钥与店铺身份不匹配";
             if (detail.IndexOf("授权已停用或撤销", StringComparison.OrdinalIgnoreCase) >= 0)
                 return "服务端授权已停用";
