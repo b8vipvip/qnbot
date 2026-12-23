@@ -516,6 +516,7 @@ namespace Bot.Knowledge
                                     {
                                         request.Headers.Authorization=new AuthenticationHeaderValue("Bearer",requestToken);
                                         request.Headers.TryAddWithoutValidation("X-Shop-Id",shop.ShopId);
+                                        request.Headers.TryAddWithoutValidation("X-Shop-Key",shop.ShopKey);
                                         request.Headers.TryAddWithoutValidation("User-Agent","qianniu-knowledge-v2-cloud/1.0");
                                         request.Content=new StringContent(payload.ToString(Formatting.None),Encoding.UTF8,"application/json");
                                         // Also runs for a retry that follows a credential refresh.
@@ -752,6 +753,7 @@ namespace Bot.Knowledge
                     {
                         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", requestToken);
                         request.Headers.TryAddWithoutValidation("X-Shop-Id",shop.ShopId);
+                        request.Headers.TryAddWithoutValidation("X-Shop-Key",shop.ShopKey);
                         request.Content = new StringContent(payload.ToString(Formatting.None), Encoding.UTF8, "application/json");
                         // Run at actual request issue, including retries after a token refresh.
                         if (mayPublish != null && !mayPublish())
@@ -987,6 +989,7 @@ namespace Bot.Knowledge
                             {
                                 request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", requestToken);
                                 request.Headers.TryAddWithoutValidation("X-Shop-Id", shop.ShopId);
+                                request.Headers.TryAddWithoutValidation("X-Shop-Key", shop.ShopKey);
                                 request.Content = new StringContent(payload.ToString(Formatting.None), Encoding.UTF8, "application/json");
                                 return await http.SendAsync(request).ConfigureAwait(false);
                             }
@@ -1027,6 +1030,7 @@ namespace Bot.Knowledge
                             {
                                 request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", requestToken);
                                 request.Headers.TryAddWithoutValidation("X-Shop-Id", shop.ShopId);
+                                request.Headers.TryAddWithoutValidation("X-Shop-Key", shop.ShopKey);
                                 request.Content = new StringContent(payload.ToString(Formatting.None), Encoding.UTF8, "application/json");
                                 return await http.SendAsync(request).ConfigureAwait(false);
                             }
