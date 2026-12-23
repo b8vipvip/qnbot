@@ -60,7 +60,7 @@ namespace Bot.Knowledge
             }
             else
             {
-                EvictStateForShop(shop.ShopKey);
+                EvictStateForShop(shop.ShopId);
             }
         }
 
@@ -145,7 +145,7 @@ namespace Bot.Knowledge
                 _timer=new Timer(_=>QueueAll(),null,9000,10000);
                 _cacheTrimTimer = new Timer(_ => TrimStateCache(null), null,
                     TimeSpan.FromMinutes(2), TimeSpan.FromMinutes(2));
-                Log.Info("Knowledge V2 云同步服务已启动：按 ShopKey/客户端令牌隔离，并启用全局基线 LRU 内存预算。");
+                Log.Info("Knowledge V2 云同步服务已启动：按 ShopId/客户端令牌隔离，并启用全局基线 LRU 内存预算。");
             }
             return new object();
         }
@@ -161,8 +161,8 @@ namespace Bot.Knowledge
             }
 
             // A damaged/removed profile or one shop's bad local settings must not abort
-            // the timer pass and starve every later ShopKey in the same process.
-            var retainedShopKeys = new HashSet<string>(StringComparer.Ordinal);
+            // the timer pass and starve every later ShopId in the same process.
+            var retainedShopIds = new HashSet<string>(StringComparer.Ordinal);
             var profileList = (profiles ?? new List<ShopProfile>()).Where(x => x != null).ToList();
             // Rotate the first profile on every pass. With a global sync-slot limit,
             // a stable profile order would otherwise let the first two shops starve
@@ -177,8 +177,8 @@ namespace Bot.Knowledge
                     var shop = profile.ToContext();
                     if (shop != null && shop.HasStableSellerId)
                     {
-                        var shopKey = (shop.ShopKey ?? string.Empty).Trim();
-                        if (shopKey.Length > 0) retainedShopKeys.Add(shopKey);
+                        var shopId = (shop.ShopId ?? string.Empty).Trim();
+                        if (shopId.Length > 0) retainedShopIds.Add(shopId);
                         using (ShopSettingsScope.Enter(shop))
                             KnowledgeEngineV2Repository.ResumePortableImport(shop.DisplayName);
                     }
@@ -191,7 +191,7 @@ namespace Bot.Knowledge
                 }
             }
             foreach (var stateKey in States.Keys.ToArray())
-                if (!retainedShopKeys.Contains(stateKey))
+                if (!retainedShopIds.Contains(stateKey))
                     EvictStateForShop(stateKey);
         }
         private static void Queue(ShopContext shop)
@@ -199,24 +199,24 @@ namespace Bot.Knowledge
             if (shop == null) return;
             if (!shop.HasStableSellerId)
             {
-                // Nickname fallback ShopKeys are compatibility identities, not durable
+                // Nickname fallback ShopIds are compatibility identities, not durable
                 // cloud ownership. Never sync a corpus that can be reassigned by a nick change.
-                EvictStateForShop(shop.ShopKey);
+                EvictStateForShop(shop.ShopId);
                 Log.ErrorWithMaxCount("Knowledge V2 云同步拒绝缺少稳定卖家身份的店铺，等待千牛 TargetId 确认: shop="
-                    + shop.ShopKey, 10);
+                    + shop.ShopId, 10);
                 return;
             }
             if (!IsEnabledForShop(shop) || !ShopTokenBindingService.ShouldAttemptSync(shop))
             {
-                EvictStateForShop(shop.ShopKey);
+                EvictStateForShop(shop.ShopId);
                 return;
             }
-            var state=States.GetOrAdd(shop.ShopKey,_=>LoadState(shop));
+            var state=States.GetOrAdd(shop.ShopId,_=>LoadState(shop));
             lock (state.SyncRoot)
                 if (state.RetryAfterUtc > DateTime.UtcNow) return;
-            TrimStateCache(shop.ShopKey);
-            if(!TryAcquireState(shop.ShopKey,state)) return;
-            TrimStateCache(shop.ShopKey);
+            TrimStateCache(shop.ShopId);
+            if(!TryAcquireState(shop.ShopId,state)) return;
+            TrimStateCache(shop.ShopId);
             lock(state.SyncRoot)
             {
                 state.LastAttemptUtc=DateTime.UtcNow;
@@ -246,12 +246,12 @@ namespace Bot.Knowledge
                         state.RetryAfterUtc = DateTime.UtcNow.AddSeconds(delaySeconds);
                     }
                     Log.ErrorWithMaxCount("Knowledge V2 云同步失败："+Safe(ex.Message,260)
-                        + ", shopRef=" + MyWebSocketServer.DiagnosticRef("shop", shop.ShopKey)
+                        + ", shopRef=" + MyWebSocketServer.DiagnosticRef("shop", shop.ShopId)
                         + ", retryAfterSeconds=" + delaySeconds,20);
                 }
                 finally
                 {
-                    ReleaseStateAfterSync(shop.ShopKey,state);
+                    ReleaseStateAfterSync(shop.ShopId,state);
                     WriteDiagnosticsSnapshot();
                 }
             });
@@ -267,12 +267,12 @@ namespace Bot.Knowledge
             if (!shop.HasStableSellerId)
                 throw new InvalidOperationException("当前店铺缺少稳定卖家身份，已阻止 Knowledge V2 云同步；请先确认千牛 TargetId。");
             SetEnabledForShop(shop, true, false);
-            var state = States.GetOrAdd(shop.ShopKey, _ => LoadState(shop));
-            TrimStateCache(shop.ShopKey);
+            var state = States.GetOrAdd(shop.ShopId, _ => LoadState(shop));
+            TrimStateCache(shop.ShopId);
             var acquired = false;
             for (var i = 0; i < 80; i++)
             {
-                if (TryAcquireState(shop.ShopKey,state))
+                if (TryAcquireState(shop.ShopId,state))
                 {
                     acquired = true;
                     break;
@@ -281,15 +281,15 @@ namespace Bot.Knowledge
                     || Volatile.Read(ref state.EvictWhenIdle) != 0)
                 {
                     State current;
-                    if (!States.TryGetValue(shop.ShopKey,out current) || !ReferenceEquals(current,state))
-                        state = States.GetOrAdd(shop.ShopKey, _ => LoadState(shop));
+                    if (!States.TryGetValue(shop.ShopId,out current) || !ReferenceEquals(current,state))
+                        state = States.GetOrAdd(shop.ShopId, _ => LoadState(shop));
                 }
                 await Task.Delay(125).ConfigureAwait(false);
             }
             if (!acquired)
                 throw new InvalidOperationException("本店 Knowledge V2 正在同步，请稍后重试。");
 
-            TrimStateCache(shop.ShopKey);
+            TrimStateCache(shop.ShopId);
             lock (state.SyncRoot)
             {
                 state.LastAttemptUtc = DateTime.UtcNow;
@@ -315,12 +315,12 @@ namespace Bot.Knowledge
             }
             finally
             {
-                ReleaseStateAfterSync(shop.ShopKey,state);
+                ReleaseStateAfterSync(shop.ShopId,state);
                 WriteDiagnosticsSnapshot();
             }
         }
 
-        private static bool TryAcquireState(string shopKey, State state)
+        private static bool TryAcquireState(string shopId, State state)
         {
             if (state == null || Volatile.Read(ref state.EvictWhenIdle) != 0) return false;
             // Bound concurrent full-snapshot materialization. Oversized shops can fall
@@ -336,11 +336,11 @@ namespace Bot.Knowledge
             {
                 Interlocked.Exchange(ref state.Syncing, 0);
                 CloudSyncSlots.Release();
-                TryRemoveEvictedState(shopKey,state);
+                TryRemoveEvictedState(shopId,state);
                 return false;
             }
             State current;
-            if (!States.TryGetValue(shopKey, out current) || !ReferenceEquals(current, state))
+            if (!States.TryGetValue(shopId, out current) || !ReferenceEquals(current, state))
             {
                 Interlocked.Exchange(ref state.Syncing, 0);
                 CloudSyncSlots.Release();
@@ -350,58 +350,58 @@ namespace Bot.Knowledge
             return true;
         }
 
-        private static void EvictStateForShop(string shopKey)
+        private static void EvictStateForShop(string shopId)
         {
-            shopKey = (shopKey ?? string.Empty).Trim();
-            if (shopKey.Length == 0) return;
+            shopId = (shopId ?? string.Empty).Trim();
+            if (shopId.Length == 0) return;
             State state;
-            if (!States.TryGetValue(shopKey,out state) || state == null) return;
-            EvictStateIfCurrent(shopKey, state);
+            if (!States.TryGetValue(shopId,out state) || state == null) return;
+            EvictStateIfCurrent(shopId, state);
         }
 
-        private static void EvictStateIfCurrent(string shopKey, State state)
+        private static void EvictStateIfCurrent(string shopId, State state)
         {
             State current;
-            if (!States.TryGetValue(shopKey, out current) || !ReferenceEquals(current, state)) return;
+            if (!States.TryGetValue(shopId, out current) || !ReferenceEquals(current, state)) return;
             if (Interlocked.CompareExchange(ref state.Syncing, -1, 0) == 0)
             {
-                RemoveStateIfCurrent(shopKey,state);
+                RemoveStateIfCurrent(shopId,state);
                 return;
             }
             Interlocked.Exchange(ref state.EvictWhenIdle, 1);
-            TryRemoveEvictedState(shopKey,state);
+            TryRemoveEvictedState(shopId,state);
         }
 
-        private static void ReleaseStateAfterSync(string shopKey, State state)
+        private static void ReleaseStateAfterSync(string shopId, State state)
         {
             if (state == null) return;
             Interlocked.Exchange(ref state.Syncing, 0);
             CloudSyncSlots.Release();
             TouchState(state);
-            TryRemoveEvictedState(shopKey,state);
+            TryRemoveEvictedState(shopId,state);
             TrimStateCache(null);
         }
 
-        private static void TryRemoveEvictedState(string shopKey, State state)
+        private static void TryRemoveEvictedState(string shopId, State state)
         {
             if (state == null || Volatile.Read(ref state.EvictWhenIdle) == 0) return;
             if (Interlocked.CompareExchange(ref state.Syncing, -1, 0) != 0) return;
             // Keep the eviction marker set for any stale references to this state.
-            RemoveStateIfCurrent(shopKey,state);
+            RemoveStateIfCurrent(shopId,state);
         }
 
-        private static void RemoveStateIfCurrent(string shopKey, State state)
+        private static void RemoveStateIfCurrent(string shopId, State state)
         {
             ((ICollection<KeyValuePair<string,State>>)States).Remove(
-                new KeyValuePair<string,State>(shopKey,state));
+                new KeyValuePair<string,State>(shopId,state));
         }
 
-        private static bool KeepCurrentCorpusSyncState(string shopKey, State state)
+        private static bool KeepCurrentCorpusSyncState(string shopId, State state)
         {
             State current;
             if (Volatile.Read(ref state.EvictWhenIdle) == 0
                 && Volatile.Read(ref state.Syncing) == 1
-                && States.TryGetValue(shopKey, out current) && ReferenceEquals(current, state)
+                && States.TryGetValue(shopId, out current) && ReferenceEquals(current, state)
                 && Volatile.Read(ref state.EvictWhenIdle) == 0)
                 return true;
 
@@ -432,7 +432,7 @@ namespace Bot.Knowledge
                 try
                 {
                     await SyncFeedbackOnce(shop, url, token, state).ConfigureAwait(false);
-                    if (!KeepCurrentCorpusSyncState(shop.ShopKey, state)) return;
+                    if (!KeepCurrentCorpusSyncState(shop.ShopId, state)) return;
                     lock (state.SyncRoot) state.FeedbackStatus = "synced";
                 }
                 catch (Exception ex)
@@ -449,7 +449,7 @@ namespace Bot.Knowledge
                     Log.ErrorWithMaxCount("Knowledge V2修订历史同步失败：" + Safe(ex.Message, 180), 10);
                 }
 
-                if (!KeepCurrentCorpusSyncState(shop.ShopKey, state)) return;
+                if (!KeepCurrentCorpusSyncState(shop.ShopId, state)) return;
 
                 // Maintenance is bounded and independent of corpus authority.
                 // A failure must not prevent the active snapshot from syncing.
@@ -472,7 +472,7 @@ namespace Bot.Knowledge
                 if (!string.Equals(Fingerprint(normalizedLocal), localFingerprint, StringComparison.Ordinal))
                 {
                     Backup(shop, local, state.Revision);
-                    if (!KeepCurrentCorpusSyncState(shop.ShopKey, state)) return;
+                    if (!KeepCurrentCorpusSyncState(shop.ShopId, state)) return;
                     if (!KnowledgeEngineV2Repository.TryReplaceAllIfUnchanged(
                         shop.DisplayName, localFingerprint, normalizedLocal))
                     {
@@ -502,7 +502,7 @@ namespace Bot.Knowledge
                     var root=await TryPagedSync(shop,url,token,http,state,local,localFingerprint).ConfigureAwait(false);
                     // A disable/removal during the request retires the local owner.
                     // Do not apply a late response or fall back to a second request.
-                    if (!KeepCurrentCorpusSyncState(shop.ShopKey, state)) return;
+                    if (!KeepCurrentCorpusSyncState(shop.ShopId, state)) return;
                     if(root==null)
                     {
                         try
@@ -515,12 +515,12 @@ namespace Bot.Knowledge
                                     using(var request=new HttpRequestMessage(HttpMethod.Post,url.TrimEnd('/')+"/api/runtime/v1/bot-web/knowledge-v2-sync"))
                                     {
                                         request.Headers.Authorization=new AuthenticationHeaderValue("Bearer",requestToken);
-                                        request.Headers.TryAddWithoutValidation("X-Shop-Id",shop.ShopKey);
-                                        request.Headers.TryAddWithoutValidation("X-Shop-Key",shop.ShopKey);
+                                        request.Headers.TryAddWithoutValidation("X-Shop-Id",shop.ShopId);
+                                        request.Headers.TryAddWithoutValidation("X-Shop-Key",shop.ShopId);
                                         request.Headers.TryAddWithoutValidation("User-Agent","qianniu-knowledge-v2-cloud/1.0");
                                         request.Content=new StringContent(payload.ToString(Formatting.None),Encoding.UTF8,"application/json");
                                         // Also runs for a retry that follows a credential refresh.
-                                        if (!KeepCurrentCorpusSyncState(shop.ShopKey, state))
+                                        if (!KeepCurrentCorpusSyncState(shop.ShopId, state))
                                             throw new OperationCanceledException("Knowledge V2 旧版同步已停用。");
                                         return await http.SendAsync(request).ConfigureAwait(false);
                                     }
@@ -531,13 +531,13 @@ namespace Bot.Knowledge
                                 root=JObject.Parse(body);
                             }
                         }
-                        catch (OperationCanceledException) when (!KeepCurrentCorpusSyncState(shop.ShopKey, state))
+                        catch (OperationCanceledException) when (!KeepCurrentCorpusSyncState(shop.ShopId, state))
                         {
                             return;
                         }
                     }
                     {
-                        if (!KeepCurrentCorpusSyncState(shop.ShopKey, state)) return;
+                        if (!KeepCurrentCorpusSyncState(shop.ShopId, state)) return;
                         var revisionToken=root["revision"];
                         var recordsToken=root["records"] as JArray;
                         if(revisionToken==null || revisionToken.Type!=JTokenType.Integer || recordsToken==null)
@@ -569,26 +569,26 @@ namespace Bot.Knowledge
                             if(!string.Equals(mergedFingerprint, latestFingerprint, StringComparison.Ordinal))
                             {
                                 var backup = Backup(shop, latestLocal, cloudRevision);
-                                if (!KeepCurrentCorpusSyncState(shop.ShopKey, state)) return;
+                                if (!KeepCurrentCorpusSyncState(shop.ShopId, state)) return;
                                 if(!KnowledgeEngineV2Repository.TryReplaceAllIfUnchanged(
                                     shop.DisplayName, latestFingerprint, merged))
                                 {
                                     lock(state.SyncRoot) state.LastStatus = "local_changed_during_tombstone_recovery";
                                     Log.Info("Knowledge V2检测到本地快照缺少云端记录且本地同时变化，本轮不覆盖并等待重试: shopRef="
-                                        + MyWebSocketServer.DiagnosticRef("shop", shop.ShopKey));
+                                        + MyWebSocketServer.DiagnosticRef("shop", shop.ShopId));
                                     return;
                                 }
                                 var conflictCountToken = syncWarning["missing_count"] ?? syncWarning["conflict_count"];
                                 var conflictCount = conflictCountToken == null ? 0 : (int)conflictCountToken;
                                 Log.Info("Knowledge V2已应用云端删除墓碑优先规则并从权威快照恢复本地记录: shopRef="
-                                    + MyWebSocketServer.DiagnosticRef("shop", shop.ShopKey)
+                                    + MyWebSocketServer.DiagnosticRef("shop", shop.ShopId)
                                     + ", tombstone_conflicts=" + conflictCount
                                     + ", cloud_records=" + records.Count
                                     + ", merged_records=" + merged.Count
                                     + ", backup=" + Path.GetFileName(backup));
                             }
 
-                            if (!KeepCurrentCorpusSyncState(shop.ShopKey, state)) return;
+                            if (!KeepCurrentCorpusSyncState(shop.ShopId, state)) return;
                             PersistState(shop, state, cloudRevision, cloudFingerprint, records, (string)root["transport_digest"]);
                             var recoveredLocal = KnowledgeEngineV2Repository.LoadAll(shop.DisplayName);
                             var recoveredFingerprint = Fingerprint(recoveredLocal);
@@ -616,7 +616,7 @@ namespace Bot.Knowledge
                             // local-only facts and cloud facts as disabled conflict candidates.
                             var previousRevision=state.Revision;
                             var rollbackBackup=Backup(shop,local,cloudRevision);
-                            if (!KeepCurrentCorpusSyncState(shop.ShopKey, state)) return;
+                            if (!KeepCurrentCorpusSyncState(shop.ShopId, state)) return;
                             PersistState(shop,state,0,string.Empty);
                             lock(state.SyncRoot)
                             {
@@ -625,7 +625,7 @@ namespace Bot.Knowledge
                                 state.LastStatus="cloud_revision_reset_reconcile";
                             }
                             Log.Info("Knowledge V2 检测到云端 revision 命名空间重置，已备份本地语料并重置同步检查点；下一轮将重新协商而非覆盖: shopRef="
-                                +MyWebSocketServer.DiagnosticRef("shop",shop.ShopKey)
+                                +MyWebSocketServer.DiagnosticRef("shop",shop.ShopId)
                                 +", local_revision="+previousRevision+", cloud_revision="+cloudRevision
                                 +", backup="+Path.GetFileName(rollbackBackup));
                             return;
@@ -660,17 +660,17 @@ namespace Bot.Knowledge
                                 // A complete local snapshot is written before the conditional
                                 // replacement. If backup creation fails, no cloud data is applied.
                                 var backup=Backup(shop,latestLocal,cloudRevision);
-                                if (!KeepCurrentCorpusSyncState(shop.ShopKey, state)) return;
+                                if (!KeepCurrentCorpusSyncState(shop.ShopId, state)) return;
                                 if(!KnowledgeEngineV2Repository.TryReplaceAllWithAtomicMergeProofs(
                                     shop.DisplayName,latestFingerprint,merged,atomicMerges))
                                 {
                                     lock(state.SyncRoot) state.LastStatus="local_changed_during_sync";
                                     Log.Info("Knowledge V2 云端版本到达时本地知识同时发生变化，本轮未覆盖；将于下一轮重新合并: shopRef="
-                                        + MyWebSocketServer.DiagnosticRef("shop",shop.ShopKey));
+                                        + MyWebSocketServer.DiagnosticRef("shop",shop.ShopId));
                                     return;
                                 }
                                 Log.Info("Knowledge V2 云端版本已安全合并: shopRef="
-                                    + MyWebSocketServer.DiagnosticRef("shop",shop.ShopKey)
+                                    + MyWebSocketServer.DiagnosticRef("shop",shop.ShopId)
                                     + ", revision="+cloudRevision+", cloud_records="+records.Count
                                     + ", merged_records="+merged.Count+", backup="+Path.GetFileName(backup));
                             }
@@ -678,7 +678,7 @@ namespace Bot.Knowledge
                             // Persist the cloud snapshot as the next comparison baseline.
                             // If local-only/conflicting records were retained, the next poll
                             // sends the merged set at this revision instead of discarding it.
-                            if (!KeepCurrentCorpusSyncState(shop.ShopKey, state)) return;
+                            if (!KeepCurrentCorpusSyncState(shop.ShopId, state)) return;
                             PersistState(shop,state,cloudRevision,cloudFingerprint,records,(string)root["transport_digest"]);
                             var finalLocal=KnowledgeEngineV2Repository.LoadAll(shop.DisplayName);
                             var finalLocalFingerprint=Fingerprint(finalLocal);
@@ -699,7 +699,7 @@ namespace Bot.Knowledge
                         // server did not return. Preserve the old checkpoint on mismatch.
                         if(!snapshotAcknowledged)
                             throw new InvalidOperationException("Knowledge V2 同版本云端内容与请求快照不一致，已保留检查点等待重试。");
-                        if (!KeepCurrentCorpusSyncState(shop.ShopKey, state)) return;
+                        if (!KeepCurrentCorpusSyncState(shop.ShopId, state)) return;
                         PersistState(shop,state,cloudRevision,localFingerprint,local,(string)root["transport_digest"]);
                         var afterRequestLocal=KnowledgeEngineV2Repository.LoadAll(shop.DisplayName);
                         var afterRequestFingerprint=Fingerprint(afterRequestLocal);
@@ -752,8 +752,8 @@ namespace Bot.Knowledge
                         url.TrimEnd('/') + "/api/runtime/v1/bot-web/knowledge-v2-paged-sync"))
                     {
                         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", requestToken);
-                        request.Headers.TryAddWithoutValidation("X-Shop-Id",shop.ShopKey);
-                        request.Headers.TryAddWithoutValidation("X-Shop-Key",shop.ShopKey);
+                        request.Headers.TryAddWithoutValidation("X-Shop-Id",shop.ShopId);
+                        request.Headers.TryAddWithoutValidation("X-Shop-Key",shop.ShopId);
                         request.Content = new StringContent(payload.ToString(Formatting.None), Encoding.UTF8, "application/json");
                         // Run at actual request issue, including retries after a token refresh.
                         if (mayPublish != null && !mayPublish())
@@ -930,7 +930,7 @@ namespace Bot.Knowledge
             begin["batch_count"]=batches.Count;
             begin["delta_count"]=changed.Count;
             begin["record_count"]=local.Count;
-            Func<bool> mayPublish = () => KeepCurrentCorpusSyncState(shop.ShopKey, state);
+            Func<bool> mayPublish = () => KeepCurrentCorpusSyncState(shop.ShopId, state);
             if (!mayPublish()) return null;
             try
             {
@@ -972,14 +972,14 @@ namespace Bot.Knowledge
 
         private static async Task SyncRevisionHistoryOnce(ShopContext shop, string url, string token, State state)
         {
-            var scope = url.TrimEnd('/') + "|" + shop.ShopKey;
+            var scope = url.TrimEnd('/') + "|" + shop.ShopId;
             using (var handler = new HttpClientHandler { UseProxy = true, Proxy = WebRequest.DefaultWebProxy })
             using (var http = new HttpClient(handler))
             {
                 http.Timeout = TimeSpan.FromSeconds(15);
                 for (var i = 0; i < 4; i++)
                 {
-                    if (!KeepCurrentCorpusSyncState(shop.ShopKey, state)) return;
+                    if (!KeepCurrentCorpusSyncState(shop.ShopId, state)) return;
                     var payload = KnowledgeEngineV2Repository.BuildRevisionSyncRequest(shop.DisplayName, scope);
                     payload["device_id"] = BotWebConsoleSyncService.LocalKnowledgeDeviceId;
                     using (var response = await ShopRuntimeCredentialAuthority.SendWithUnauthorizedRecoveryAsync(
@@ -988,8 +988,8 @@ namespace Bot.Knowledge
                             using (var request = new HttpRequestMessage(HttpMethod.Post, url.TrimEnd('/') + "/api/runtime/v1/bot-web/knowledge-v2-revision-sync"))
                             {
                                 request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", requestToken);
-                                request.Headers.TryAddWithoutValidation("X-Shop-Id", shop.ShopKey);
-                                request.Headers.TryAddWithoutValidation("X-Shop-Key", shop.ShopKey);
+                                request.Headers.TryAddWithoutValidation("X-Shop-Id", shop.ShopId);
+                                request.Headers.TryAddWithoutValidation("X-Shop-Key", shop.ShopId);
                                 request.Content = new StringContent(payload.ToString(Formatting.None), Encoding.UTF8, "application/json");
                                 return await http.SendAsync(request).ConfigureAwait(false);
                             }
@@ -1002,7 +1002,7 @@ namespace Bot.Knowledge
                                 + " " + Safe(errorBody, 240));
                         }
                         var contents = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
-                        if (!KeepCurrentCorpusSyncState(shop.ShopKey, state)) return;
+                        if (!KeepCurrentCorpusSyncState(shop.ShopId, state)) return;
                         var body = JObject.Parse(contents);
                         if (!KnowledgeEngineV2Repository.ApplyRevisionSyncResponse(shop.DisplayName, scope, payload, body)) break;
                     }
@@ -1012,7 +1012,7 @@ namespace Bot.Knowledge
 
         private static async Task SyncFeedbackOnce(ShopContext shop, string url, string token, State state)
         {
-            var scope = url.TrimEnd('/').ToLowerInvariant() + "|" + shop.ShopKey;
+            var scope = url.TrimEnd('/').ToLowerInvariant() + "|" + shop.ShopId;
             using (var handler = new HttpClientHandler { UseProxy = true, Proxy = WebRequest.DefaultWebProxy })
             using (var http = new HttpClient(handler))
             {
@@ -1020,7 +1020,7 @@ namespace Bot.Knowledge
                 // Bound each timer pass; durable cursor/acks resume subsequent pages.
                 for (var i = 0; i < 4; i++)
                 {
-                    if (!KeepCurrentCorpusSyncState(shop.ShopKey, state)) return;
+                    if (!KeepCurrentCorpusSyncState(shop.ShopId, state)) return;
                     var payload = KnowledgeEngineV2FeedbackService.BuildCloudFeedbackRequest(shop.DisplayName, scope);
                     payload["device_id"] = BotWebConsoleSyncService.LocalKnowledgeDeviceId;
                     using (var response = await ShopRuntimeCredentialAuthority.SendWithUnauthorizedRecoveryAsync(
@@ -1029,8 +1029,8 @@ namespace Bot.Knowledge
                             using (var request = new HttpRequestMessage(HttpMethod.Post, url.TrimEnd('/') + "/api/runtime/v1/bot-web/knowledge-v2-feedback-sync"))
                             {
                                 request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", requestToken);
-                                request.Headers.TryAddWithoutValidation("X-Shop-Id", shop.ShopKey);
-                                request.Headers.TryAddWithoutValidation("X-Shop-Key", shop.ShopKey);
+                                request.Headers.TryAddWithoutValidation("X-Shop-Id", shop.ShopId);
+                                request.Headers.TryAddWithoutValidation("X-Shop-Key", shop.ShopId);
                                 request.Content = new StringContent(payload.ToString(Formatting.None), Encoding.UTF8, "application/json");
                                 return await http.SendAsync(request).ConfigureAwait(false);
                             }
@@ -1039,7 +1039,7 @@ namespace Bot.Knowledge
                         if (!response.IsSuccessStatusCode)
                             throw new InvalidOperationException("反馈同步 HTTP " + (int)response.StatusCode);
                         var contents = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
-                        if (!KeepCurrentCorpusSyncState(shop.ShopKey, state)) return;
+                        if (!KeepCurrentCorpusSyncState(shop.ShopId, state)) return;
                         var body = JObject.Parse(contents);
                         if (!KnowledgeEngineV2FeedbackService.ApplyCloudFeedbackResponse(shop.DisplayName, scope, payload, body)) break;
                     }
@@ -1101,19 +1101,19 @@ namespace Bot.Knowledge
                 && estimatedBytes <= MaxCachedBaselineBytesPerShop;
         }
 
-        private static int TrimStateCache(string protectedShopKey)
+        private static int TrimStateCache(string protectedShopId)
         {
-            return TrimStateCacheCore(protectedShopKey, MaxCachedCloudSyncStates,
+            return TrimStateCacheCore(protectedShopId, MaxCachedCloudSyncStates,
                 MaxCachedBaselineRecords, MaxCachedBaselineBytes);
         }
 
         // Exposed internally for deterministic Windows pressure tests with small budgets.
-        internal static int TrimStateCacheForTesting(string protectedShopKey, int maxStates, int maxRecords, long maxBytes)
+        internal static int TrimStateCacheForTesting(string protectedShopId, int maxStates, int maxRecords, long maxBytes)
         {
-            return TrimStateCacheCore(protectedShopKey, maxStates, maxRecords, maxBytes);
+            return TrimStateCacheCore(protectedShopId, maxStates, maxRecords, maxBytes);
         }
 
-        private static int TrimStateCacheCore(string protectedShopKey, int maxStates, int maxRecords, long maxBytes)
+        private static int TrimStateCacheCore(string protectedShopId, int maxStates, int maxRecords, long maxBytes)
         {
             var snapshot = States.ToArray();
             var stateCount = snapshot.Length;
@@ -1138,14 +1138,14 @@ namespace Bot.Knowledge
                 return stateCount;
 
             foreach (var candidate in candidates
-                .Where(x => !string.Equals(x.Item1, protectedShopKey, StringComparison.Ordinal))
+                .Where(x => !string.Equals(x.Item1, protectedShopId, StringComparison.Ordinal))
                 .OrderBy(x => x.Item5))
             {
                 if (stateCount <= maxStates && recordCount <= maxRecords && estimatedBytes <= maxBytes)
                     break;
 
                 // The usage estimate belongs to the snapshot state, not a replacement
-                // loaded under the same ShopKey while this sweep was ranking candidates.
+                // loaded under the same ShopId while this sweep was ranking candidates.
                 EvictStateIfCurrent(candidate.Item1, candidate.Item2);
                 State current;
                 if (!States.TryGetValue(candidate.Item1, out current))
@@ -1270,7 +1270,7 @@ namespace Bot.Knowledge
                     BaselineCacheSkipped = baselineCacheSkipped,
                     TransportDigest = transportDigest,
                     LastAccessUtcTicks = DateTime.UtcNow.Ticks,
-                    ShopRef = MyWebSocketServer.RuntimeAcceptanceDiagnosticRef("shop", shop.ShopKey),
+                    ShopRef = MyWebSocketServer.RuntimeAcceptanceDiagnosticRef("shop", shop.ShopId),
                     LastCloudFingerprintPrefix = FingerprintPrefix(fingerprint ?? string.Empty),
                     LastStatus = "loaded"
                 };
@@ -2180,7 +2180,7 @@ namespace Bot.Knowledge
                 +DateTime.Now.ToString("yyyyMMdd-HHmmssfff")+"-"+Guid.NewGuid().ToString("N").Substring(0,6)+".json");
             var snapshot=new JObject
             {
-                ["shop_ref"]=MyWebSocketServer.DiagnosticRef("shop",shop.ShopKey),
+                ["shop_ref"]=MyWebSocketServer.DiagnosticRef("shop",shop.ShopId),
                 ["cloud_revision"]=cloudRevision,
                 ["created_at_utc"]=DateTime.UtcNow.ToString("o"),
                 ["records"]=JArray.FromObject((records??Enumerable.Empty<KnowledgeV2Record>()).ToList())
