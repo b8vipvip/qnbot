@@ -166,7 +166,7 @@ def test_tray_shop_manager_lists_logged_in_shops_and_verifies_shopkey_before_dpa
     assert "QN.QNSet" in tray
     assert "ShopContextLocator.ResolveRuntimeBySeller(qn)" in tray
     assert "ShopTokenBindingService.ClaimAsync(row.Shop, shopAccessKey.Trim(), false)" in tray
-    assert "SaveToken(key.Trim())" in tray
+    assert "SaveToken(shopAccessKey.Trim())" in tray
     assert "ShopBindingManagementService.UnbindAsync(row.Shop)" in tray
     assert "Clipboard.SetText(row.Shop.ShopId)" in tray
     assert "不会停用服务端授权，也不会删除店铺数据" in tray
@@ -335,5 +335,5 @@ def test_tray_authorization_status_uses_canonical_shop_ids():
     assert "GetBoundShopIdsAsync" in tray
     assert "x.ShopId, x => x" in tray
     assert "contexts.Any(x => string.Equals(x.ShopId, shop.ShopId" in tray
-    assert "status.ShopId" in menu
+    assert "x.ShopId" in menu
     assert "row.Shop.ShopId" in menu
