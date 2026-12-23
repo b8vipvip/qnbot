@@ -50,3 +50,12 @@ def test_conversation_knowledge_uses_canonical_shop_id_header_and_documents_lega
     assert "request_shop_id(request)" in source
     # The request body field is a legacy ShopId alias; it is not ShopAccessKey.
     assert "data.shop_key" in source
+
+
+def test_admin_authorization_response_separates_shop_id_from_shop_access_key():
+    source = (ROOT / "services" / "api-control-plane" / "bot_shop_authorization.py").read_text(encoding="utf-8")
+    assert '"shop_id": str(row["shop_identity_key"])' in source
+    assert '"shop_access_key": shop_access_key' in source
+    assert '"shop_key": shop_access_key' in source
+    assert "legacy response alias; same secret, one-time display only" in source
+    assert '"shop_key": identity,  # compatibility alias; same canonical Shop ID' in source
