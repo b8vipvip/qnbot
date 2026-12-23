@@ -29,7 +29,7 @@ class CreateUploadInput(BaseModel):
     shop_id: str = Field(default="", max_length=64)
     shop_key: str = Field(default="", max_length=64)
 
-    @root_validator
+    @root_validator(skip_on_failure=True)
     def validate_shop_identity(cls, values):
         shop_id = (values.get("shop_id") or "").strip()
         legacy_shop_id = (values.get("shop_key") or "").strip()
