@@ -151,3 +151,12 @@ def test_shop_settings_document_dual_writes_canonical_shop_id_and_legacy_alias()
     assert "ShopKey = _shop.ShopId" in source
     assert '"qianniu" + "-ai-bot|shop-settings|" + _shop.ShopId' in source
     assert "document.ShopId, _shop.ShopId" in source
+
+
+def test_shop_profile_registry_rejects_conflicting_legacy_shop_key_alias():
+    profile = text(ROOT / "src" / "Bot" / "ShopScope" / "ShopProfile.cs")
+    store = text(ROOT / "src" / "Bot" / "ShopScope" / "ShopProfileStore.cs")
+    assert 'JsonProperty("shop_id")' in profile
+    assert 'JsonProperty("shop_key")' in profile
+    assert "LegacyShopKey" in profile
+    assert "Shop registry shop_id conflicts with legacy shop_key." in store
