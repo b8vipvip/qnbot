@@ -33,7 +33,7 @@ def _safe_shop_id(value: str) -> str:
 async def runtime_shop_chat(shop_id: str, request: Request) -> JSONResponse:
     client = core._runtime_client(request)
     shop_id = _safe_shop_id(shop_id)
-    if shop_id != str(client.get("shop_id") or ""):
+    if shop_id != str(client.get("shop_id") or client.get("shop_key") or ""):
         raise HTTPException(status_code=403, detail="请求路径 ShopId 与授权店铺不匹配")
 
     payload = await request.json()
