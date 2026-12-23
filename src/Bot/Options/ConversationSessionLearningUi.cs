@@ -252,7 +252,7 @@ namespace Bot.Options
                 _shop = shop;
 
                 var reports = ConversationSessionLearningService.GetReportsForShop(
-                    shop.ShopId, seller, 200);
+                    shop.ShopKey, seller, 200);
                 _items.Clear();
                 foreach (var report in reports) _items.Add(report);
                 _summary.Text = "仅显示当前店铺的学习记录。买家或客服连续 "
