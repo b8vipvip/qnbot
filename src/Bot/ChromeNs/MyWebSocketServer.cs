@@ -43,7 +43,7 @@ namespace Bot.ChromeNs
         private readonly ConcurrentDictionary<string, long> _shopIdentityProbeGenerations =
             new ConcurrentDictionary<string, long>(StringComparer.Ordinal);
         private readonly ConcurrentDictionary<string, string> _shopSessions = new ConcurrentDictionary<string, string>(StringComparer.Ordinal);
-        private readonly ConcurrentDictionary<string, string> _sessionShopIds = new ConcurrentDictionary<string, string>(StringComparer.Ordinal);
+        private readonly ConcurrentDictionary<string, string> _sessionShopKeys = new ConcurrentDictionary<string, string>(StringComparer.Ordinal);
         private readonly ConcurrentDictionary<string, string> _duplicateShopSessions = new ConcurrentDictionary<string, string>(StringComparer.Ordinal);
         private readonly ConcurrentDictionary<string, WebSocketSession> _liveSessions = new ConcurrentDictionary<string, WebSocketSession>(StringComparer.Ordinal);
         private readonly ConcurrentDictionary<string, DateTime> _sessionLastActivityUtc = new ConcurrentDictionary<string, DateTime>(StringComparer.Ordinal);
@@ -177,11 +177,11 @@ namespace Bot.ChromeNs
                         out activeFocusProofAgeSeconds);
                     lock (_sellerSessionSync)
                     {
-                        var mappedSessionIds = new HashSet<string>(_sessionShopIds.Keys, StringComparer.Ordinal);
+                        var mappedSessionIds = new HashSet<string>(_sessionShopKeys.Keys, StringComparer.Ordinal);
                         var shopRows = new List<object>();
                         foreach (var shopPair in _shopSessions.OrderBy(x => x.Key, StringComparer.Ordinal))
                         {
-                            var shopId = shopPair.Key;
+                            var shopKey = shopPair.Key;
                             var ownerSessionId = shopPair.Value ?? string.Empty;
                             CDPClient ownerClient;
                             var hasOwnerClient = _clients.TryGetValue(ownerSessionId, out ownerClient)
@@ -194,7 +194,7 @@ namespace Bot.ChromeNs
                             var standbys = new List<object>();
                             var recoverableStandbyCount = 0;
                             foreach (var standby in _duplicateShopSessions
-                                .Where(x => string.Equals(x.Value, shopId, StringComparison.Ordinal))
+                                .Where(x => string.Equals(x.Value, shopKey, StringComparison.Ordinal))
                                 .OrderBy(x => x.Key, StringComparer.Ordinal))
                             {
                                 CDPClient standbyClient;
@@ -224,7 +224,7 @@ namespace Bot.ChromeNs
 
                             shopRows.Add(new
                             {
-                                ShopRef = RuntimeAcceptanceDiagnosticRef("shop", shopId),
+                                ShopRef = RuntimeAcceptanceDiagnosticRef("shop", shopKey),
                                 OwnerSessionRef = RuntimeAcceptanceDiagnosticRef("session", ownerSessionId),
                                 OwnerConnected = _connectedSessions.ContainsKey(ownerSessionId),
                                 OwnerInitialized = _initialized.ContainsKey(ownerSessionId),
@@ -307,31 +307,31 @@ namespace Bot.ChromeNs
             }
         }
 
-        private void ScheduleDuplicateSessionClose(string sessionId, string shopId, string reason)
+        private void ScheduleDuplicateSessionClose(string sessionId, string shopKey, string reason)
         {
             if (string.IsNullOrWhiteSpace(sessionId)) return;
             WebSocketSession session;
             if (!_liveSessions.TryGetValue(sessionId, out session) || session == null) return;
             lock (_sellerSessionSync)
             {
-                string duplicateShopId;
-                string mappedShopId;
+                string duplicateShopKey;
+                string mappedShopKey;
                 string currentOwner;
                 // Revalidate the exact standby lease while serialized with promotion.
                 // A stale retirement command must never close a session that has since
-                // become authoritative or changed its verified ShopId.
+                // become authoritative or changed its verified ShopKey.
                 if (!_connectedSessions.ContainsKey(sessionId)
-                    || !_duplicateShopSessions.TryGetValue(sessionId, out duplicateShopId)
-                    || !string.Equals(duplicateShopId, shopId, StringComparison.Ordinal)
-                    || !_sessionShopIds.TryGetValue(sessionId, out mappedShopId)
-                    || !string.Equals(mappedShopId, shopId, StringComparison.Ordinal)
-                    || (_shopSessions.TryGetValue(shopId, out currentOwner)
+                    || !_duplicateShopSessions.TryGetValue(sessionId, out duplicateShopKey)
+                    || !string.Equals(duplicateShopKey, shopKey, StringComparison.Ordinal)
+                    || !_sessionShopKeys.TryGetValue(sessionId, out mappedShopKey)
+                    || !string.Equals(mappedShopKey, shopKey, StringComparison.Ordinal)
+                    || (_shopSessions.TryGetValue(shopKey, out currentOwner)
                         && string.Equals(currentOwner, sessionId, StringComparison.Ordinal))
-                    || !_standbyLoggedSessions.TryAdd(sessionId, shopId))
+                    || !_standbyLoggedSessions.TryAdd(sessionId, shopKey))
                     return;
             }
 
-            // Retire excess duplicate sockets for one ShopId only. Different shops
+            // Retire excess duplicate sockets for one ShopKey only. Different shops
             // with the same seller nickname must retain independent WebSocket owners.
             Task.Run(() =>
             {
@@ -346,25 +346,25 @@ namespace Bot.ChromeNs
                     });
                     lock (_sellerSessionSync)
                     {
-                        string pendingShopId;
-                        string duplicateShopId;
-                        string mappedShopId;
+                        string pendingShopKey;
+                        string duplicateShopKey;
+                        string mappedShopKey;
                         string currentOwner;
                         // Identity can change after scheduling but before this task runs.
                         // Revalidate the exact retirement lease immediately before sending;
                         // an old-shop command must not close the same page after A→B rebinding.
                         if (!_connectedSessions.ContainsKey(sessionId)
-                            || !_standbyLoggedSessions.TryGetValue(sessionId, out pendingShopId)
-                            || !string.Equals(pendingShopId, shopId, StringComparison.Ordinal)
-                            || !_duplicateShopSessions.TryGetValue(sessionId, out duplicateShopId)
-                            || !string.Equals(duplicateShopId, shopId, StringComparison.Ordinal)
-                            || !_sessionShopIds.TryGetValue(sessionId, out mappedShopId)
-                            || !string.Equals(mappedShopId, shopId, StringComparison.Ordinal)
-                            || (_shopSessions.TryGetValue(shopId, out currentOwner)
+                            || !_standbyLoggedSessions.TryGetValue(sessionId, out pendingShopKey)
+                            || !string.Equals(pendingShopKey, shopKey, StringComparison.Ordinal)
+                            || !_duplicateShopSessions.TryGetValue(sessionId, out duplicateShopKey)
+                            || !string.Equals(duplicateShopKey, shopKey, StringComparison.Ordinal)
+                            || !_sessionShopKeys.TryGetValue(sessionId, out mappedShopKey)
+                            || !string.Equals(mappedShopKey, shopKey, StringComparison.Ordinal)
+                            || (_shopSessions.TryGetValue(shopKey, out currentOwner)
                                 && string.Equals(currentOwner, sessionId, StringComparison.Ordinal)))
                         {
-                            if (_standbyLoggedSessions.TryGetValue(sessionId, out pendingShopId)
-                                && string.Equals(pendingShopId, shopId, StringComparison.Ordinal))
+                            if (_standbyLoggedSessions.TryGetValue(sessionId, out pendingShopKey)
+                                && string.Equals(pendingShopKey, shopKey, StringComparison.Ordinal))
                             {
                                 string ignored;
                                 _standbyLoggedSessions.TryRemove(sessionId, out ignored);
@@ -374,7 +374,7 @@ namespace Bot.ChromeNs
                         session.Send(command);
                     }
                     Log.Info("非权威千牛WebSocket页面已降级为可恢复离线standby: shopRef="
-                        + DiagnosticRef("shop", shopId)
+                        + DiagnosticRef("shop", shopKey)
                         + ", sessionRef=" + DiagnosticRef("session", sessionId)
                         + ", reason=" + reason + ", retryAfterMs=" + retryAfterMs);
                 }
@@ -382,9 +382,9 @@ namespace Bot.ChromeNs
                 {
                     lock (_sellerSessionSync)
                     {
-                        string pendingShopId;
-                        if (_standbyLoggedSessions.TryGetValue(sessionId, out pendingShopId)
-                            && string.Equals(pendingShopId, shopId, StringComparison.Ordinal))
+                        string pendingShopKey;
+                        if (_standbyLoggedSessions.TryGetValue(sessionId, out pendingShopKey)
+                            && string.Equals(pendingShopKey, shopKey, StringComparison.Ordinal))
                         {
                             string ignored;
                             _standbyLoggedSessions.TryRemove(sessionId, out ignored);
@@ -395,10 +395,10 @@ namespace Bot.ChromeNs
             });
         }
 
-        private void EnforceDuplicateShopSessionCapLocked(string shopId)
+        private void EnforceDuplicateShopSessionCapLocked(string shopKey)
         {
             var active = _duplicateShopSessions
-                .Where(x => string.Equals(x.Value, shopId, StringComparison.Ordinal)
+                .Where(x => string.Equals(x.Value, shopKey, StringComparison.Ordinal)
                     && !_closingDuplicateSessions.ContainsKey(x.Key))
                 .Select(x => x.Key)
                 .OrderBy(x =>
@@ -414,7 +414,7 @@ namespace Bot.ChromeNs
                 .Where(id => _recoverableStandbySessions.ContainsKey(id))
                 .Take(excess))
             {
-                ScheduleDuplicateSessionClose(victim, shopId, "duplicate_cap_standby");
+                ScheduleDuplicateSessionClose(victim, shopKey, "duplicate_cap_standby");
             }
         }
 
@@ -454,13 +454,13 @@ namespace Bot.ChromeNs
             });
         }
 
-        private bool TryClaimShopSession(string shopId, string sessionId, long? expectedIdentityProbeGeneration = null, Action onClaimed = null)
+        private bool TryClaimShopSession(string shopKey, string sessionId, long? expectedIdentityProbeGeneration = null, Action onClaimed = null)
         {
-            shopId = (shopId ?? string.Empty).Trim();
+            shopKey = (shopKey ?? string.Empty).Trim();
             sessionId = (sessionId ?? string.Empty).Trim();
-            if (shopId.Length == 0 || sessionId.Length == 0) return false;
+            if (shopKey.Length == 0 || sessionId.Length == 0) return false;
 
-            string previousShopId = string.Empty;
+            string previousShopKey = string.Empty;
             var identityChanged = false;
             var releasedPreviousAuthority = false;
             lock (_sellerSessionSync)
@@ -472,34 +472,34 @@ namespace Bot.ChromeNs
                     if (currentIdentityProbeGeneration != expectedIdentityProbeGeneration.Value) return false;
                 }
                 // Async login/status probes may complete after SessionClosed. Never let
-                // their late result resurrect a disconnected socket as the ShopId owner.
+                // their late result resurrect a disconnected socket as the ShopKey owner.
                 if (!_connectedSessions.ContainsKey(sessionId)) return false;
 
-                if (_sessionShopIds.TryGetValue(sessionId, out previousShopId)
-                    && !string.IsNullOrWhiteSpace(previousShopId)
-                    && !string.Equals(previousShopId, shopId, StringComparison.Ordinal))
+                if (_sessionShopKeys.TryGetValue(sessionId, out previousShopKey)
+                    && !string.IsNullOrWhiteSpace(previousShopKey)
+                    && !string.Equals(previousShopKey, shopKey, StringComparison.Ordinal))
                 {
-                    // Mark the source before removing its old ShopId mapping. The
+                    // Mark the source before removing its old ShopKey mapping. The
                     // duplicate-page bridge must stop interpreting any in-flight payload
                     // from this socket under the previous shop during the transition.
                     DuplicateCdpInboundRecoveryBridge.MarkSessionIdentityTransition(sessionId);
                     // Cancel any retirement lease scoped to the previous shop. Its queued
-                    // task revalidates the stored ShopId before sending and cannot affect
+                    // task revalidates the stored ShopKey before sending and cannot affect
                     // a later identity bound to this same physical page.
                     string ignoredRetirementShop;
                     _standbyLoggedSessions.TryRemove(sessionId, out ignoredRetirementShop);
                     // One physical WebSocket must never silently migrate its old QN/CDP
                     // object to a different shop. Detach the previous identity first and
-                    // let the next status event establish a fresh ShopId binding.
+                    // let the next status event establish a fresh ShopKey binding.
                     string ignoredShop;
-                    _sessionShopIds.TryRemove(sessionId, out ignoredShop);
+                    _sessionShopKeys.TryRemove(sessionId, out ignoredShop);
                     string ignoredDuplicate;
                     _duplicateShopSessions.TryRemove(sessionId, out ignoredDuplicate);
                     string previousOwner;
-                    if (_shopSessions.TryGetValue(previousShopId, out previousOwner)
+                    if (_shopSessions.TryGetValue(previousShopKey, out previousOwner)
                         && string.Equals(previousOwner, sessionId, StringComparison.Ordinal))
                     {
-                        _shopSessions.TryRemove(previousShopId, out ignoredShop);
+                        _shopSessions.TryRemove(previousShopKey, out ignoredShop);
                         releasedPreviousAuthority = true;
                     }
                     identityChanged = true;
@@ -510,11 +510,11 @@ namespace Bot.ChromeNs
                 if (!identityChanged)
                 {
                     string owner;
-                    if (_shopSessions.TryGetValue(shopId, out owner))
+                    if (_shopSessions.TryGetValue(shopKey, out owner))
                     {
                         if (string.Equals(owner, sessionId, StringComparison.Ordinal))
                         {
-                            _sessionShopIds[sessionId] = shopId;
+                            _sessionShopKeys[sessionId] = shopKey;
                             string ignoredDuplicate;
                             _duplicateShopSessions.TryRemove(sessionId, out ignoredDuplicate);
                             DuplicateCdpInboundRecoveryBridge.ClearSessionIdentityTransition(sessionId);
@@ -525,30 +525,30 @@ namespace Bot.ChromeNs
 
                         if (!string.IsNullOrWhiteSpace(owner) && _connectedSessions.ContainsKey(owner))
                         {
-                            _duplicateShopSessions[sessionId] = shopId;
-                            _sessionShopIds[sessionId] = shopId;
+                            _duplicateShopSessions[sessionId] = shopKey;
+                            _sessionShopKeys[sessionId] = shopKey;
                             DuplicateCdpInboundRecoveryBridge.ClearSessionIdentityTransition(sessionId);
-                            EnforceDuplicateShopSessionCapLocked(shopId);
+                            EnforceDuplicateShopSessionCapLocked(shopKey);
                             return false;
                         }
 
                         string staleOwner;
-                        _shopSessions.TryRemove(shopId, out staleOwner);
+                        _shopSessions.TryRemove(shopKey, out staleOwner);
                         if (!string.IsNullOrWhiteSpace(staleOwner))
                         {
-                            string staleShopId;
-                            _sessionShopIds.TryRemove(staleOwner, out staleShopId);
+                            string staleShopKey;
+                            _sessionShopKeys.TryRemove(staleOwner, out staleShopKey);
                         }
                     }
 
-                    _shopSessions[shopId] = sessionId;
-                    _sessionShopIds[sessionId] = shopId;
+                    _shopSessions[shopKey] = sessionId;
+                    _sessionShopKeys[sessionId] = shopKey;
                     string ignored;
                     _duplicateShopSessions.TryRemove(sessionId, out ignored);
                     DuplicateCdpInboundRecoveryBridge.ClearSessionIdentityTransition(sessionId);
                     BotConnectionDiagnostics.RecordAuthoritativeCdpSessionCount(_shopSessions.Count);
                     if (onClaimed != null) onClaimed();
-                    Log.Info("已选定ShopId权威千牛CDP会话: shopRef=" + DiagnosticRef("shop", shopId)
+                    Log.Info("已选定ShopKey权威千牛CDP会话: shopRef=" + DiagnosticRef("shop", shopKey)
                         + ", sessionRef=" + DiagnosticRef("session", sessionId));
                     return true;
                 }
@@ -558,7 +558,7 @@ namespace Bot.ChromeNs
             {
                 try
                 {
-                    var previousQn = QN.FindExistingByShopId(previousShopId);
+                    var previousQn = QN.FindExistingByShopKey(previousShopKey);
                     if (previousQn != null && previousQn.CDP != null
                         && string.Equals(previousQn.CDP.SessionId, sessionId, StringComparison.Ordinal))
                     {
@@ -570,16 +570,16 @@ namespace Bot.ChromeNs
                 {
                     Log.Info("千牛WebSocket身份变化时解绑旧QN实例失败: " + ex.Message);
                 }
-                CDPClient.ReleasePreferredRuntimeSession(previousShopId, sessionId);
+                CDPClient.ReleasePreferredRuntimeSession(previousShopKey, sessionId);
                 string ignoredStatusBinding;
                 _lastStatusBindings.TryRemove(sessionId, out ignoredStatusBinding);
                 DateTime ignoredStatusRefresh;
                 _lastStatusBindingRefreshUtc.TryRemove(sessionId, out ignoredStatusRefresh);
                 if (releasedPreviousAuthority)
-                    Task.Run(() => TryPromoteAvailableStandbyAsync(previousShopId, "shop_identity_changed", sessionId));
-                Log.Info("检测到同一WebSocket切换了登录店铺身份，已解绑旧ShopId并等待下一次状态事件重新绑定: oldShopRef="
-                    + DiagnosticRef("shop", previousShopId)
-                    + ", newShopRef=" + DiagnosticRef("shop", shopId)
+                    Task.Run(() => TryPromoteAvailableStandbyAsync(previousShopKey, "shop_identity_changed", sessionId));
+                Log.Info("检测到同一WebSocket切换了登录店铺身份，已解绑旧ShopKey并等待下一次状态事件重新绑定: oldShopRef="
+                    + DiagnosticRef("shop", previousShopKey)
+                    + ", newShopRef=" + DiagnosticRef("shop", shopKey)
                     + ", sessionRef=" + DiagnosticRef("session", sessionId));
                 return false;
             }
@@ -587,11 +587,11 @@ namespace Bot.ChromeNs
         }
 
         private async Task<bool> TryPromoteDuplicateShopSessionAsync(
-            string shopId, WebSocketSession session, string reason, bool requireVacant = false,
+            string shopKey, WebSocketSession session, string reason, bool requireVacant = false,
             long? expectedIdentityProbeGeneration = null)
         {
-            shopId = (shopId ?? string.Empty).Trim();
-            if (session == null || string.IsNullOrWhiteSpace(session.SessionID) || shopId.Length == 0) return false;
+            shopKey = (shopKey ?? string.Empty).Trim();
+            if (session == null || string.IsNullOrWhiteSpace(session.SessionID) || shopKey.Length == 0) return false;
             var sessionId = session.SessionID.Trim();
             // A page already committed to retirement is not a promotion candidate.
             // Avoid spending a CDP identity probe on a lease that cannot be granted.
@@ -616,7 +616,7 @@ namespace Bot.ChromeNs
             catch (Exception ex)
             {
                 Log.Info("standby晋升前无法验证当前千牛登录身份，保持非权威: shopRef="
-                    + DiagnosticRef("shop", shopId)
+                    + DiagnosticRef("shop", shopKey)
                     + ", sessionRef=" + DiagnosticRef("session", sessionId)
                     + ", reason=" + ex.Message);
                 return false;
@@ -632,17 +632,17 @@ namespace Bot.ChromeNs
             {
                 client.IsShopIdentityRetired = true;
                 Log.Info("standby晋升身份解析不唯一，保持fail-closed: expectedShopRef="
-                    + DiagnosticRef("shop", shopId)
+                    + DiagnosticRef("shop", shopKey)
                     + ", sessionRef=" + DiagnosticRef("session", sessionId)
                     + ", reason=" + ex.Message);
                 return false;
             }
 
-            if (verifiedShop == null || string.IsNullOrWhiteSpace(verifiedShop.ShopId))
+            if (verifiedShop == null || string.IsNullOrWhiteSpace(verifiedShop.ShopKey))
             {
                 client.IsShopIdentityRetired = true;
-                Log.Info("standby当前登录身份缺少可验证ShopId，保持非权威: expectedShopRef="
-                    + DiagnosticRef("shop", shopId)
+                Log.Info("standby当前登录身份缺少可验证ShopKey，保持非权威: expectedShopRef="
+                    + DiagnosticRef("shop", shopKey)
                     + ", sessionRef=" + DiagnosticRef("session", sessionId));
                 return false;
             }
@@ -651,15 +651,15 @@ namespace Bot.ChromeNs
                 && !IsCurrentShopIdentityProbe(sessionId, expectedIdentityProbeGeneration.Value))
                 return false;
 
-            if (!string.Equals(verifiedShop.ShopId, shopId, StringComparison.Ordinal))
+            if (!string.Equals(verifiedShop.ShopKey, shopKey, StringComparison.Ordinal))
             {
                 client.IsShopIdentityRetired = true;
                 // This also detaches the stale standby mapping. The next status event
-                // will bind the physical page to its newly verified ShopId.
-                TryClaimShopSession(verifiedShop.ShopId, sessionId, expectedIdentityProbeGeneration);
-                Log.Info("standby登录身份已变化，拒绝按旧ShopId晋升并等待重新绑定: expectedShopRef="
-                    + DiagnosticRef("shop", shopId)
-                    + ", actualShopRef=" + DiagnosticRef("shop", verifiedShop.ShopId)
+                // will bind the physical page to its newly verified ShopKey.
+                TryClaimShopSession(verifiedShop.ShopKey, sessionId, expectedIdentityProbeGeneration);
+                Log.Info("standby登录身份已变化，拒绝按旧ShopKey晋升并等待重新绑定: expectedShopRef="
+                    + DiagnosticRef("shop", shopKey)
+                    + ", actualShopRef=" + DiagnosticRef("shop", verifiedShop.ShopKey)
                     + ", sessionRef=" + DiagnosticRef("session", sessionId));
                 return false;
             }
@@ -669,7 +669,7 @@ namespace Bot.ChromeNs
             catch (Exception ex)
             {
                 Log.Info("standby晋升无法绑定已验证的QN实例: shopRef="
-                    + DiagnosticRef("shop", shopId) + ", reason=" + ex.Message);
+                    + DiagnosticRef("shop", shopKey) + ", reason=" + ex.Message);
                 return false;
             }
             if (qn == null) return false;
@@ -682,15 +682,15 @@ namespace Bot.ChromeNs
                     || (expectedIdentityProbeGeneration.HasValue
                         && !IsCurrentShopIdentityProbeLocked(sessionId, expectedIdentityProbeGeneration.Value)))
                     return false;
-                string duplicateShopId;
-                string mappedShopId;
-                var knownDuplicate = _duplicateShopSessions.TryGetValue(sessionId, out duplicateShopId)
-                    && string.Equals(duplicateShopId, shopId, StringComparison.Ordinal);
-                var knownShopSession = _sessionShopIds.TryGetValue(sessionId, out mappedShopId)
-                    && string.Equals(mappedShopId, shopId, StringComparison.Ordinal);
+                string duplicateShopKey;
+                string mappedShopKey;
+                var knownDuplicate = _duplicateShopSessions.TryGetValue(sessionId, out duplicateShopKey)
+                    && string.Equals(duplicateShopKey, shopKey, StringComparison.Ordinal);
+                var knownShopSession = _sessionShopKeys.TryGetValue(sessionId, out mappedShopKey)
+                    && string.Equals(mappedShopKey, shopKey, StringComparison.Ordinal);
                 if (!knownDuplicate && !knownShopSession) return false;
 
-                _shopSessions.TryGetValue(shopId, out previousOwner);
+                _shopSessions.TryGetValue(shopKey, out previousOwner);
                 if (requireVacant
                     && !string.Equals(previousOwner, sessionId, StringComparison.Ordinal)
                     && !string.IsNullOrWhiteSpace(previousOwner)
@@ -701,26 +701,26 @@ namespace Bot.ChromeNs
                 {
                     if (!string.IsNullOrWhiteSpace(previousOwner) && _connectedSessions.ContainsKey(previousOwner))
                     {
-                        _duplicateShopSessions[previousOwner] = shopId;
-                        _sessionShopIds[previousOwner] = shopId;
+                        _duplicateShopSessions[previousOwner] = shopKey;
+                        _sessionShopKeys[previousOwner] = shopKey;
                     }
                     else if (!string.IsNullOrWhiteSpace(previousOwner))
                     {
                         string ignoredStaleShop;
-                        _sessionShopIds.TryRemove(previousOwner, out ignoredStaleShop);
+                        _sessionShopKeys.TryRemove(previousOwner, out ignoredStaleShop);
                         string ignoredStaleDuplicate;
                         _duplicateShopSessions.TryRemove(previousOwner, out ignoredStaleDuplicate);
                     }
 
-                    _shopSessions[shopId] = sessionId;
+                    _shopSessions[shopKey] = sessionId;
                 }
-                _sessionShopIds[sessionId] = shopId;
+                _sessionShopKeys[sessionId] = shopKey;
                 string ignored;
                 _duplicateShopSessions.TryRemove(sessionId, out ignored);
                 _standbyLoggedSessions.TryRemove(sessionId, out _);
                 _sessionLastActivityUtc[sessionId] = DateTime.UtcNow;
-                EnforceDuplicateShopSessionCapLocked(shopId);
-                client.ShopId = shopId;
+                EnforceDuplicateShopSessionCapLocked(shopKey);
+                client.ShopKey = shopKey;
                 client.IsShopIdentityRetired = false;
                 client.Nick = qn.Seller == null ? user.Result.Nick : qn.Seller.Nick;
                 qn.CDP = client;
@@ -729,11 +729,11 @@ namespace Bot.ChromeNs
                 DateTime ignoredStatusRefresh;
                 _lastStatusBindingRefreshUtc.TryRemove(sessionId, out ignoredStatusRefresh);
                 CDPClient.PreferRuntimeSession(
-                    shopId, client.Nick, sessionId, string.Empty, "standby_promoted");
+                    shopKey, client.Nick, sessionId, string.Empty, "standby_promoted");
                 BotConnectionDiagnostics.RecordAuthoritativeCdpSessionCount(_shopSessions.Count);
             }
 
-            Log.Info("已验证当前CDP登录身份并提升ShopId standby为权威会话: shopRef=" + DiagnosticRef("shop", shopId)
+            Log.Info("已验证当前CDP登录身份并提升ShopKey standby为权威会话: shopRef=" + DiagnosticRef("shop", shopKey)
                 + ", previousSessionRef=" + DiagnosticRef("session", previousOwner)
                 + ", activeSessionRef=" + DiagnosticRef("session", sessionId)
                 + ", reason=" + (reason ?? "foreground"));
@@ -746,26 +746,26 @@ namespace Bot.ChromeNs
             return sessionId.Length > 0 && _connectedSessions.ContainsKey(sessionId);
         }
 
-        internal string GetShopIdForSession(string sessionId)
+        internal string GetShopKeyForSession(string sessionId)
         {
             sessionId = (sessionId ?? string.Empty).Trim();
-            string shopId;
-            return sessionId.Length > 0 && _sessionShopIds.TryGetValue(sessionId, out shopId)
-                ? shopId
+            string shopKey;
+            return sessionId.Length > 0 && _sessionShopKeys.TryGetValue(sessionId, out shopKey)
+                ? shopKey
                 : string.Empty;
         }
 
-        internal bool IsAuthoritativeShopSession(string shopId, string sessionId)
+        internal bool IsAuthoritativeShopSession(string shopKey, string sessionId)
         {
-            shopId = (shopId ?? string.Empty).Trim();
+            shopKey = (shopKey ?? string.Empty).Trim();
             sessionId = (sessionId ?? string.Empty).Trim();
-            if (shopId.Length == 0 || sessionId.Length == 0) return false;
+            if (shopKey.Length == 0 || sessionId.Length == 0) return false;
             string owner;
-            // SessionClosed removes the physical connection before releasing the ShopId
+            // SessionClosed removes the physical connection before releasing the ShopKey
             // owner mapping. Requiring the live socket here closes that race window so a
             // native send cannot pass authority validation on a disconnected WebSocket.
             return _connectedSessions.ContainsKey(sessionId)
-                && _shopSessions.TryGetValue(shopId, out owner)
+                && _shopSessions.TryGetValue(shopKey, out owner)
                 && string.Equals(owner, sessionId, StringComparison.Ordinal);
         }
 
@@ -774,7 +774,7 @@ namespace Bot.ChromeNs
             sessionId = (sessionId ?? string.Empty).Trim();
             if (sessionId.Length == 0) return;
             var releasedAuthority = false;
-            var releasedShopId = string.Empty;
+            var releasedShopKey = string.Empty;
             lock (_sellerSessionSync)
             {
                 string ignoredDuplicate;
@@ -783,24 +783,24 @@ namespace Bot.ChromeNs
                 DateTime ignoredStatusRefresh;
                 _lastStatusBindings.TryRemove(sessionId, out ignoredStatus);
                 _lastStatusBindingRefreshUtc.TryRemove(sessionId, out ignoredStatusRefresh);
-                string shopId;
-                if (!_sessionShopIds.TryRemove(sessionId, out shopId)
-                    || string.IsNullOrWhiteSpace(shopId))
+                string shopKey;
+                if (!_sessionShopKeys.TryRemove(sessionId, out shopKey)
+                    || string.IsNullOrWhiteSpace(shopKey))
                 {
                     BotConnectionDiagnostics.RecordAuthoritativeCdpSessionCount(_shopSessions.Count);
                     return;
                 }
 
                 string owner;
-                if (_shopSessions.TryGetValue(shopId, out owner)
+                if (_shopSessions.TryGetValue(shopKey, out owner)
                     && string.Equals(owner, sessionId, StringComparison.Ordinal))
                 {
                     string removed;
-                    _shopSessions.TryRemove(shopId, out removed);
+                    _shopSessions.TryRemove(shopKey, out removed);
                     releasedAuthority = true;
-                    releasedShopId = shopId;
-                    Log.Info("ShopId权威千牛CDP会话已释放，正在检查在线standby页面: shopRef="
-                        + DiagnosticRef("shop", shopId) + ", sessionRef=" + DiagnosticRef("session", sessionId));
+                    releasedShopKey = shopKey;
+                    Log.Info("ShopKey权威千牛CDP会话已释放，正在检查在线standby页面: shopRef="
+                        + DiagnosticRef("shop", shopKey) + ", sessionRef=" + DiagnosticRef("session", sessionId));
                 }
                 BotConnectionDiagnostics.RecordAuthoritativeCdpSessionCount(_shopSessions.Count);
             }
@@ -810,20 +810,20 @@ namespace Bot.ChromeNs
             // standby immediately instead of waiting for a future onChatDlgActive event.
             if (releasedAuthority && promoteStandby)
                 Task.Run(() => TryPromoteAvailableStandbyAsync(
-                    releasedShopId, "authority_disconnected", sessionId));
+                    releasedShopKey, "authority_disconnected", sessionId));
         }
 
-        private async Task TryPromoteAvailableStandbyAsync(string shopId, string reason, string excludedSessionId = null)
+        private async Task TryPromoteAvailableStandbyAsync(string shopKey, string reason, string excludedSessionId = null)
         {
-            shopId = (shopId ?? string.Empty).Trim();
+            shopKey = (shopKey ?? string.Empty).Trim();
             excludedSessionId = (excludedSessionId ?? string.Empty).Trim();
-            if (shopId.Length == 0) return;
+            if (shopKey.Length == 0) return;
 
             List<string> candidates;
             lock (_sellerSessionSync)
             {
                 candidates = _duplicateShopSessions
-                    .Where(x => string.Equals(x.Value, shopId, StringComparison.Ordinal)
+                    .Where(x => string.Equals(x.Value, shopKey, StringComparison.Ordinal)
                         && !string.Equals(x.Key, excludedSessionId, StringComparison.Ordinal)
                         && !_closingDuplicateSessions.ContainsKey(x.Key)
                         && !_standbyLoggedSessions.ContainsKey(x.Key)
@@ -848,12 +848,12 @@ namespace Bot.ChromeNs
                     _shopIdentityProbeGenerations.TryGetValue(candidateId, out identityProbeGeneration);
                 }
                 if (await TryPromoteDuplicateShopSessionAsync(
-                    shopId, candidate, reason, requireVacant: true,
+                    shopKey, candidate, reason, requireVacant: true,
                     expectedIdentityProbeGeneration: identityProbeGeneration).ConfigureAwait(false)) return;
             }
 
-            Log.Info("ShopId权威千牛CDP会话已释放，但当前没有可提升的在线standby: shopRef="
-                + DiagnosticRef("shop", shopId) + ", reason=" + (reason ?? string.Empty));
+            Log.Info("ShopKey权威千牛CDP会话已释放，但当前没有可提升的在线standby: shopRef="
+                + DiagnosticRef("shop", shopKey) + ", reason=" + (reason ?? string.Empty));
         }
 
         private bool TryReserveStatusBindingRefresh(string sessionId, DateTime now, bool force)
@@ -985,7 +985,7 @@ namespace Bot.ChromeNs
                     _shopIdentityProbeGenerations.TryGetValue(pair.Key, out bindingGeneration);
                 }
 
-                // Exact CDP TargetId/ShopId verification; a newer qnbotStatus event
+                // Exact CDP TargetId/ShopKey verification; a newer qnbotStatus event
                 // increments this generation and invalidates any older asynchronous read.
                 Task.Run(() => TryRevalidateShopIdentity(session, bindingGeneration));
             }
@@ -1006,37 +1006,37 @@ namespace Bot.ChromeNs
                     return;
 
                 var shop = ShopContextLocator.ResolveRuntimeBySellerIdentity(user.Result);
-                var shopId = shop.ShopId;
+                var shopKey = shop.ShopKey;
                 var qn = QN.GetByShopIdentity(user.Result);
                 if (qn == null || qn.Seller == null) return;
                 var sellerNick = qn.Seller.Nick ?? user.Result.Nick;
 
-                // Claiming the ShopId and installing its CDP runtime binding must be
+                // Claiming the ShopKey and installing its CDP runtime binding must be
                 // one atomic operation. A newer qnbotStatus event cannot land between them.
-                if (TryClaimShopSession(shopId, session.SessionID, bindingGeneration, () =>
+                if (TryClaimShopSession(shopKey, session.SessionID, bindingGeneration, () =>
                 {
-                    cdp.ShopId = shopId;
+                    cdp.ShopKey = shopKey;
                     cdp.IsShopIdentityRetired = false;
                     cdp.Nick = sellerNick;
                     qn.CDP = cdp;
                     CDPClient.PreferRuntimeSession(
-                        shopId, sellerNick, session.SessionID, string.Empty,
+                        shopKey, sellerNick, session.SessionID, string.Empty,
                         "periodic_shop_identity_revalidation");
                     _initialized[session.SessionID] = true;
                 }))
                     return;
 
-                // A verified duplicate/standby may retain only its exact ShopId mapping.
+                // A verified duplicate/standby may retain only its exact ShopKey mapping.
                 // A late result must not restore even that mapping after a newer status event.
                 lock (_sellerSessionSync)
                 {
-                    string mappedShopId;
+                    string mappedShopKey;
                     if (!IsCurrentShopIdentityProbeLocked(session.SessionID, bindingGeneration)
-                        || !_sessionShopIds.TryGetValue(session.SessionID, out mappedShopId)
-                        || !string.Equals(mappedShopId, shopId, StringComparison.Ordinal))
+                        || !_sessionShopKeys.TryGetValue(session.SessionID, out mappedShopKey)
+                        || !string.Equals(mappedShopKey, shopKey, StringComparison.Ordinal))
                         return;
 
-                    cdp.ShopId = shopId;
+                    cdp.ShopKey = shopKey;
                     cdp.IsShopIdentityRetired = false;
                     cdp.Nick = sellerNick;
                     _initialized[session.SessionID] = true;
@@ -1044,7 +1044,7 @@ namespace Bot.ChromeNs
             }
             catch (Exception ex)
             {
-                Log.Info("千牛WebSocket周期性ShopId身份复核失败: sessionRef="
+                Log.Info("千牛WebSocket周期性ShopKey身份复核失败: sessionRef="
                     + DiagnosticRef("session", session.SessionID) + ", error=" + ex.Message);
             }
         }
@@ -1074,10 +1074,10 @@ namespace Bot.ChromeNs
                 }
 
                 var shop = ShopContextLocator.ResolveRuntimeBySellerIdentity(user.Result);
-                var shopId = shop.ShopId;
+                var shopKey = shop.ShopKey;
                 var qn = QN.GetByShopIdentity(user.Result);
                 var claimed = false;
-                var duplicateShopId = string.Empty;
+                var duplicateShopKey = string.Empty;
                 var sellerNick = qn.Seller == null ? user.Result.Nick : qn.Seller.Nick;
                 lock (_sellerSessionSync)
                 {
@@ -1093,15 +1093,15 @@ namespace Bot.ChromeNs
                         return;
                     }
 
-                    claimed = TryClaimShopSession(shopId, session.SessionID, identityProbeGeneration);
+                    claimed = TryClaimShopSession(shopKey, session.SessionID, identityProbeGeneration);
                     if (claimed
                         && _connectedSessions.ContainsKey(session.SessionID)
                         && !cdp.IsInvalidated
                         && IsCurrentStatusBindingGenerationLocked(session.SessionID, bindingGeneration)
                         && IsCurrentShopIdentityProbeLocked(session.SessionID, identityProbeGeneration)
-                        && IsAuthoritativeShopSession(shopId, session.SessionID))
+                        && IsAuthoritativeShopSession(shopKey, session.SessionID))
                     {
-                        cdp.ShopId = shopId;
+                        cdp.ShopKey = shopKey;
                         cdp.IsShopIdentityRetired = false;
                         cdp.Nick = sellerNick;
                         qn.CDP = cdp;
@@ -1111,7 +1111,7 @@ namespace Bot.ChromeNs
                     else if (!claimed && IsCurrentShopIdentityProbeLocked(session.SessionID, identityProbeGeneration))
                     {
                         _initialized[session.SessionID] = true;
-                        _duplicateShopSessions.TryGetValue(session.SessionID, out duplicateShopId);
+                        _duplicateShopSessions.TryGetValue(session.SessionID, out duplicateShopKey);
                     }
                     else if (qn.CDP == cdp)
                     {
@@ -1123,27 +1123,27 @@ namespace Bot.ChromeNs
 
                 if (!claimed)
                 {
-                    if (!string.IsNullOrWhiteSpace(duplicateShopId))
-                        Log.Info("已忽略同一ShopId的重复千牛CDP状态会话: shopRef="
-                            + DiagnosticRef("shop", duplicateShopId)
+                    if (!string.IsNullOrWhiteSpace(duplicateShopKey))
+                        Log.Info("已忽略同一ShopKey的重复千牛CDP状态会话: shopRef="
+                            + DiagnosticRef("shop", duplicateShopKey)
                             + ", sessionRef=" + DiagnosticRef("session", session.SessionID));
                     else
-                        Log.Info("千牛WebSocket登录ShopId发生变化，旧绑定已释放，等待下一次状态事件重新绑定: shopRef="
-                            + DiagnosticRef("shop", shopId)
+                        Log.Info("千牛WebSocket登录ShopKey发生变化，旧绑定已释放，等待下一次状态事件重新绑定: shopRef="
+                            + DiagnosticRef("shop", shopKey)
                             + ", sessionRef=" + DiagnosticRef("session", session.SessionID));
                     return;
                 }
 
                 if (loginNick.Length > 0 && !string.Equals(loginNick, sellerNick, StringComparison.Ordinal))
-                    Log.Info("状态事件loginNick与CDP登录身份昵称不同，已以TargetId/ShopId为准: shopRef="
-                        + DiagnosticRef("shop", shopId)
+                    Log.Info("状态事件loginNick与CDP登录身份昵称不同，已以TargetId/ShopKey为准: shopRef="
+                        + DiagnosticRef("shop", shopKey)
                         + ", sellerRef=" + DiagnosticRef("seller", sellerNick));
                 BotConnectionDiagnostics.RecordCdpStatus(true, "已获取", sellerNick, conversationNick);
                 var connectionSnapshot = BotConnectionDiagnostics.GetSnapshot();
                 if (!string.Equals(connectionSnapshot.AccessibilityStatus, "可用", StringComparison.Ordinal)
                     || !connectionSnapshot.ButtonStatus.StartsWith("已识别发送按钮", StringComparison.Ordinal))
                 {
-                    _ = RefreshRpaAfterAuthoritativeSessionAsync(qn, shopId, session.SessionID);
+                    _ = RefreshRpaAfterAuthoritativeSessionAsync(qn, shopKey, session.SessionID);
                 }
             }
             catch (Exception ex)
@@ -1179,15 +1179,15 @@ namespace Bot.ChromeNs
 
                 var sellerNick = (user.Result.Nick ?? string.Empty).Trim();
                 var shop = ShopContextLocator.ResolveRuntimeBySellerIdentity(user.Result);
-                var shopId = shop.ShopId;
+                var shopKey = shop.ShopKey;
                 QN qn = QN.GetByShopIdentity(user.Result);
                 if (qn == null || qn.Seller == null) return;
-                // Claiming the ShopId and installing the CDP runtime binding must be
+                // Claiming the ShopKey and installing the CDP runtime binding must be
                 // one atomic operation. A newer qnbotStatus event cannot land between them.
-                var claimed = TryClaimShopSession(shopId, session.SessionID, identityProbeGeneration, () =>
+                var claimed = TryClaimShopSession(shopKey, session.SessionID, identityProbeGeneration, () =>
                 {
                     qn.QnVersion = ver != null ? ver.version : string.Empty;
-                    cdp.ShopId = shopId;
+                    cdp.ShopKey = shopKey;
                     cdp.IsShopIdentityRetired = false;
                     cdp.Nick = sellerNick;
                     qn.CDP = cdp;
@@ -1199,20 +1199,20 @@ namespace Bot.ChromeNs
                     {
                         if (!IsCurrentShopIdentityProbeLocked(session.SessionID, identityProbeGeneration)) return;
                         _initialized[session.SessionID] = true;
-                        string duplicateShopId;
-                        if (_duplicateShopSessions.TryGetValue(session.SessionID, out duplicateShopId))
-                            Log.Info("重复千牛CDP会话已完成识别但不接管该ShopId运行通道: shopRef="
-                                + DiagnosticRef("shop", duplicateShopId)
+                        string duplicateShopKey;
+                        if (_duplicateShopSessions.TryGetValue(session.SessionID, out duplicateShopKey))
+                            Log.Info("重复千牛CDP会话已完成识别但不接管该ShopKey运行通道: shopRef="
+                                + DiagnosticRef("shop", duplicateShopKey)
                                 + ", sessionRef=" + DiagnosticRef("session", session.SessionID));
                         else
-                            Log.Info("千牛WebSocket登录ShopId发生变化，旧绑定已释放，等待下一次状态事件重新绑定: shopRef="
-                                + DiagnosticRef("shop", shopId)
+                            Log.Info("千牛WebSocket登录ShopKey发生变化，旧绑定已释放，等待下一次状态事件重新绑定: shopRef="
+                                + DiagnosticRef("shop", shopKey)
                                 + ", sessionRef=" + DiagnosticRef("session", session.SessionID));
                     }
                     return;
                 }
 
-                Log.Info("千牛登录身份已绑定独立ShopId运行通道: shopRef=" + DiagnosticRef("shop", shopId)
+                Log.Info("千牛登录身份已绑定独立ShopKey运行通道: shopRef=" + DiagnosticRef("shop", shopKey)
                     + ", sellerRef=" + DiagnosticRef("seller", sellerNick));
 
                 var buyerNick = string.Empty;
@@ -1221,7 +1221,7 @@ namespace Bot.ChromeNs
                     var conv = await cdp.GetCurrentConversationID().ConfigureAwait(false);
                     if (conv != null && conv.Result != null && !string.IsNullOrWhiteSpace(conv.Result.Nick)
                         && IsCurrentShopIdentityProbe(session.SessionID, identityProbeGeneration)
-                        && IsAuthoritativeShopSession(shopId, session.SessionID))
+                        && IsAuthoritativeShopSession(shopKey, session.SessionID))
                     {
                         buyerNick = conv.Result.Nick;
                         qn.SetActiveConversationByNick(qn.Seller.Nick, buyerNick, "initConversation");
@@ -1237,7 +1237,7 @@ namespace Bot.ChromeNs
                 Log.Info("千牛CDP初始化成功, sellerRef=" + DiagnosticRef("seller", qn.Seller.Nick)
                     + ", buyerRef=" + DiagnosticRef("buyer", buyerNick)
                     + ", version=" + qn.QnVersion + ", sessionRef=" + DiagnosticRef("session", session.SessionID));
-                _ = RefreshRpaAfterAuthoritativeSessionAsync(qn, shopId, session.SessionID);
+                _ = RefreshRpaAfterAuthoritativeSessionAsync(qn, shopKey, session.SessionID);
             }
             catch (Exception ex)
             {
@@ -1312,7 +1312,7 @@ namespace Bot.ChromeNs
             lock (_sellerSessionSync)
             {
                 _shopSessions.Clear();
-                _sessionShopIds.Clear();
+                _sessionShopKeys.Clear();
                 _duplicateShopSessions.Clear();
                 BotConnectionDiagnostics.RecordAuthoritativeCdpSessionCount(0);
             }
@@ -1438,18 +1438,18 @@ namespace Bot.ChromeNs
                                     if (hasLoginId || hasImsdk)
                                     {
                                         var wasInitialized = _initialized.ContainsKey(session.SessionID);
-                                        string sessionShopId;
-                                        var hasShopId = _sessionShopIds.TryGetValue(session.SessionID, out sessionShopId)
-                                            && !string.IsNullOrWhiteSpace(sessionShopId);
-                                        var wasAuthoritative = hasShopId
-                                            && IsAuthoritativeShopSession(sessionShopId, session.SessionID);
+                                        string sessionShopKey;
+                                        var hasShopKey = _sessionShopKeys.TryGetValue(session.SessionID, out sessionShopKey)
+                                            && !string.IsNullOrWhiteSpace(sessionShopKey);
+                                        var wasAuthoritative = hasShopKey
+                                            && IsAuthoritativeShopSession(sessionShopKey, session.SessionID);
                                         if (!wasInitialized)
                                         {
-                                            // Obtain exact TargetId/ShopId from this CDP session;
+                                            // Obtain exact TargetId/ShopKey from this CDP session;
                                             // loginNick is display/diagnostic data, not an owner key.
                                             Task.Run(() => TryInitSession(session, "status", identityProbeGeneration));
                                         }
-                                        else if (!hasShopId)
+                                        else if (!hasShopKey)
                                         {
                                             var bindingGeneration = ShouldRefreshStatusBinding(
                                                 session.SessionID, loginNick, conversationNick);
@@ -1460,7 +1460,7 @@ namespace Bot.ChromeNs
                                         else if (!wasAuthoritative)
                                         {
                                             _initialized[session.SessionID] = true;
-                                            // Duplicate pages also need periodic exact ShopId
+                                            // Duplicate pages also need periodic exact ShopKey
                                             // verification; display nicknames can be identical
                                             // across different shops.
                                             var bindingGeneration = ShouldRefreshStatusBinding(
@@ -1468,8 +1468,8 @@ namespace Bot.ChromeNs
                                             if (bindingGeneration > 0)
                                                 Task.Run(() => TryBindStatusConversation(
                                                     session, loginNick, conversationNick, bindingGeneration, identityProbeGeneration));
-                                            Log.Info("检测到同一ShopId的重复千牛WebSocket页面，保留为可恢复standby: shopRef="
-                                                + DiagnosticRef("shop", sessionShopId)
+                                            Log.Info("检测到同一ShopKey的重复千牛WebSocket页面，保留为可恢复standby: shopRef="
+                                                + DiagnosticRef("shop", sessionShopKey)
                                                 + ", ignoredSessionRef=" + DiagnosticRef("session", session.SessionID));
                                         }
                                         else if (!string.IsNullOrWhiteSpace(loginNick) || !string.IsNullOrWhiteSpace(conversationNick))
@@ -1504,13 +1504,13 @@ namespace Bot.ChromeNs
                             else if (wMsg.Type == "onChatDlgActive")
                             {
                                 var identityProbeGeneration = BeginShopIdentityProbe(session.SessionID);
-                                string duplicateShopId;
-                                if (_duplicateShopSessions.TryGetValue(session.SessionID, out duplicateShopId))
+                                string duplicateShopKey;
+                                if (_duplicateShopSessions.TryGetValue(session.SessionID, out duplicateShopKey))
                                 {
                                     Task.Run(async () =>
                                     {
                                         if (await TryPromoteDuplicateShopSessionAsync(
-                                            duplicateShopId, session, "onChatDlgActive",
+                                            duplicateShopKey, session, "onChatDlgActive",
                                             expectedIdentityProbeGeneration: identityProbeGeneration).ConfigureAwait(false))
                                         {
                                             var activeBuyer = string.Empty;
@@ -1671,24 +1671,24 @@ namespace Bot.ChromeNs
             }
         }
 
-        private async Task RefreshRpaAfterAuthoritativeSessionAsync(QN qn, string shopId, string sessionId)
+        private async Task RefreshRpaAfterAuthoritativeSessionAsync(QN qn, string shopKey, string sessionId)
         {
             try
             {
                 await Task.Delay(200).ConfigureAwait(false);
-                if (!IsAuthoritativeShopSession(shopId, sessionId)) return;
+                if (!IsAuthoritativeShopSession(shopKey, sessionId)) return;
                 var rpa = qn == null ? null : qn.Rpa;
                 if (rpa == null)
                 {
                     Log.Info("权威CDP重连后跳过UIA刷新：客服RPA尚未初始化, shopRef="
-                        + DiagnosticRef("shop", shopId));
+                        + DiagnosticRef("shop", shopKey));
                     return;
                 }
 
                 var inputReady = await rpa.RefreshChatControlsAsync(true).ConfigureAwait(false);
-                if (!IsAuthoritativeShopSession(shopId, sessionId)) return;
+                if (!IsAuthoritativeShopSession(shopKey, sessionId)) return;
                 Log.Info("权威CDP重连后已刷新UIA控件诊断: shopRef="
-                    + DiagnosticRef("shop", shopId)
+                    + DiagnosticRef("shop", shopKey)
                     + ", sellerRef=" + DiagnosticRef("seller", qn.Seller == null ? string.Empty : qn.Seller.Nick)
                     + ", sessionRef=" + DiagnosticRef("session", sessionId)
                     + ", inputReady=" + inputReady);
@@ -2011,17 +2011,17 @@ namespace Bot.ChromeNs
 
         private static async Task RecoverAsync(string reason)
         {
-            var shopId = string.Empty;
+            var shopKey = string.Empty;
             var lastBuyer = string.Empty;
             var previous = QN.CurQN;
             var previousClient = previous == null ? null : previous.CDP;
             if (previousClient != null)
             {
-                var candidateShopId = previousClient.ShopId;
-                if (ReferenceEquals(ShopContextLocator.FindConnectedQnByShopId(
-                    candidateShopId, previousClient.SessionId), previous))
+                var candidateShopKey = previousClient.ShopKey;
+                if (ReferenceEquals(ShopContextLocator.FindConnectedQnByShopKey(
+                    candidateShopKey, previousClient.SessionId), previous))
                 {
-                    shopId = candidateShopId;
+                    shopKey = candidateShopKey;
                     var buyer = previous.Buyer;
                     lastBuyer = buyer == null ? string.Empty : buyer.Nick;
                 }
@@ -2061,7 +2061,7 @@ namespace Bot.ChromeNs
             }
 
             Log.Info("千牛进程已启动，等待接待窗口和客服参数恢复...");
-            await WaitForChatDeskAndOpenLastBuyerAsync(shopId, lastBuyer, 75);
+            await WaitForChatDeskAndOpenLastBuyerAsync(shopKey, lastBuyer, 75);
         }
 
         private static void KillQianniuProcesses()
@@ -2099,34 +2099,34 @@ namespace Bot.ChromeNs
             return false;
         }
 
-        private static async Task WaitForChatDeskAndOpenLastBuyerAsync(string shopId, string lastBuyer, int seconds)
+        private static async Task WaitForChatDeskAndOpenLastBuyerAsync(string shopKey, string lastBuyer, int seconds)
         {
             var end = DateTime.Now.AddSeconds(seconds);
             while (DateTime.Now < end)
             {
                 try
                 {
-                    var qn = string.IsNullOrWhiteSpace(shopId)
+                    var qn = string.IsNullOrWhiteSpace(shopKey)
                         ? QN.CurQN
-                        : ShopContextLocator.FindConnectedQnByShopId(shopId);
+                        : ShopContextLocator.FindConnectedQnByShopKey(shopKey);
                     var client = qn == null ? null : qn.CDP;
                     var server = MyWebSocketServer.WSocketSvrInst;
                     if (client != null && qn.Seller != null
                         && !client.IsInvalidated && !client.IsShopIdentityRetired
-                        && server != null && server.IsAuthoritativeShopSession(client.ShopId, client.SessionId))
+                        && server != null && server.IsAuthoritativeShopSession(client.ShopKey, client.SessionId))
                     {
                         Log.Info("千牛自动恢复成功: sellerRef=" + MyWebSocketServer.DiagnosticRef("seller", qn.Seller.Nick));
-                        var desk = DeskSellerBindingRegistry.FindSellerDesk(qn.Seller.Nick, client.ShopId);
+                        var desk = DeskSellerBindingRegistry.FindSellerDesk(qn.Seller.Nick, client.ShopKey);
                         if (desk != null)
                         {
                             desk.Show();
                             desk.BringTop();
                         }
 
-                        if (!string.IsNullOrWhiteSpace(shopId) && !string.IsNullOrWhiteSpace(lastBuyer)
-                            && qn.Rpa != null && await qn.Rpa.VerifyShopIdentityBeforeSendAsync(shopId)
+                        if (!string.IsNullOrWhiteSpace(shopKey) && !string.IsNullOrWhiteSpace(lastBuyer)
+                            && qn.Rpa != null && await qn.Rpa.VerifyShopIdentityBeforeSendAsync(shopKey)
                             && ReferenceEquals(qn.CDP, client)
-                            && server.IsAuthoritativeShopSession(shopId, client.SessionId))
+                            && server.IsAuthoritativeShopSession(shopKey, client.SessionId))
                         {
                             client.OpenChat(lastBuyer);
                             Log.Info("已尝试恢复打开最近买家会话: buyerRef=" + MyWebSocketServer.DiagnosticRef("buyer", lastBuyer));
