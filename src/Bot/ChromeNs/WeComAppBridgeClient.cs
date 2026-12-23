@@ -296,6 +296,7 @@ namespace Bot.ChromeNs
                 request.Headers.TryAddWithoutValidation("Accept", "application/json");
                 request.Headers.TryAddWithoutValidation("User-Agent", "qianniu-bot-wecom-bridge/2.0");
                 request.Headers.TryAddWithoutValidation("X-Shop-Id", shop.ShopId);
+                request.Headers.TryAddWithoutValidation("X-Shop-Key", shop.ShopKey);
                 if (payload != null)
                     request.Content = new StringContent(payload.ToString(Formatting.None), Encoding.UTF8, "application/json");
                 using (var response = await http.SendAsync(request))
