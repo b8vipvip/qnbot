@@ -307,12 +307,12 @@ namespace Bot.Automation.ChatDeskNs
                     {
                         if (!allowRebind || !desk.IsForeground)
                         {
-                            Log.ErrorWithMaxCount("店铺窗口绑定被拒绝：同一ShopKey不能绑定两个Desk: shopRef="
+                            Log.ErrorWithMaxCount("店铺窗口绑定被拒绝：同一ShopId不能绑定两个Desk: shopRef="
                                 + MyWebSocketServer.DiagnosticRef("shop", shopKey)
                                 + ", existingHwnd=" + existingHwnd + ", requestedHwnd=" + hwnd, 20);
                             return null;
                         }
-                        Log.Info("依据唯一聚焦WebView证据迁移ShopKey窗口绑定: shopRef="
+                        Log.Info("依据唯一聚焦WebView证据迁移ShopId窗口绑定: shopRef="
                             + MyWebSocketServer.DiagnosticRef("shop", shopKey)
                             + ", previousHwnd=" + existingHwnd + ", currentHwnd=" + hwnd);
                     }
@@ -326,7 +326,7 @@ namespace Bot.Automation.ChatDeskNs
                         || string.Equals(activeShopKey, shopKey, StringComparison.Ordinal)))
                     MarkActiveSeller(desk, seller, evidence, shopKey);
 
-                Log.Info("已登记ShopKey与千牛窗口: shopRef="
+                Log.Info("已登记ShopId与千牛窗口: shopRef="
                     + MyWebSocketServer.DiagnosticRef("shop", shopKey)
                     + ", seller=" + seller + ", pid=" + desk.ProcessId
                     + ", hwnd=" + hwnd + ", activeShopRef="
@@ -386,7 +386,7 @@ namespace Bot.Automation.ChatDeskNs
                 ActiveShopByHwnd[hwnd] = shopKey;
                 if (!string.Equals(previousShopKey, shopKey, StringComparison.Ordinal))
                 {
-                    Log.Info("共享千牛窗口活动ShopKey已切换: hwnd=" + hwnd
+                    Log.Info("共享千牛窗口活动ShopId已切换: hwnd=" + hwnd
                         + ", previousShopRef=" + MyWebSocketServer.DiagnosticRef("shop", previousShopKey)
                         + ", currentShopRef=" + MyWebSocketServer.DiagnosticRef("shop", shopKey)
                         + ", seller=" + seller + ", previousSeller=" + NormalizeSeller(previousSeller)
