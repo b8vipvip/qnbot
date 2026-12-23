@@ -147,22 +147,22 @@ namespace Bot.ChromeNs
                     ?? new List<object>()).OfType<SendDeliveryWatchdogPendingRow>().ToList();
         }
 
-        internal static List<SendDeliveryWatchdogPendingRow> ReadUnuploadedReplies(string shopKey, string seller, int limit)
+        internal static List<SendDeliveryWatchdogPendingRow> ReadUnuploadedReplies(string shopId, string seller, int limit)
         {
             EnsureStoreInitialized();
             lock (StoreSync)
                 return (DbHelper.Db.Select(typeof(SendDeliveryWatchdogPendingRow),
                     "where ShopKey=? and Seller=? and Terminal<>0 and Delivered<>0 and ReplyTraceUploaded=0 and PhysicalAttemptStarted<>0 order by UpdatedAtTicks,Id limit ?",
-                    shopKey, seller, Math.Max(1, Math.Min(100, limit))) ?? new List<object>())
+                    shopId, seller, Math.Max(1, Math.Min(100, limit))) ?? new List<object>())
                     .OfType<SendDeliveryWatchdogPendingRow>().ToList();
         }
 
-        internal static void AcknowledgeReplyTraces(string shopKey, IEnumerable<string> ids)
+        internal static void AcknowledgeReplyTraces(string shopId, IEnumerable<string> ids)
         {
             EnsureStoreInitialized();
             lock (StoreSync)
                 foreach (var id in ids)
-                    DbHelper.Db.Execute("update SendDeliveryWatchdogPendingRow set ReplyTraceUploaded=1 where ShopKey=? and Id=? and Terminal<>0 and Delivered<>0", shopKey, id);
+                    DbHelper.Db.Execute("update SendDeliveryWatchdogPendingRow set ReplyTraceUploaded=1 where ShopKey=? and Id=? and Terminal<>0 and Delivered<>0", shopId, id);
         }
 
         private static DateTime SafeTicks(long ticks)
@@ -183,7 +183,7 @@ namespace Bot.ChromeNs
                     var row = new SendDeliveryWatchdogPendingRow
                     {
                         Id = pending.Id,
-                        ShopKey = pending.ShopKey ?? (pending.Shop == null ? string.Empty : pending.Shop.ShopKey),
+                        ShopKey = pending.ShopKey ?? (pending.Shop == null ? string.Empty : pending.Shop.ShopId),
                         Seller = pending.Seller ?? string.Empty,
                         Buyer = pending.Buyer ?? string.Empty,
                         Question = pending.Question ?? string.Empty,
@@ -440,7 +440,7 @@ namespace Bot.ChromeNs
             DateTime detectedAt,
             DateTime answerReadyAt,
             bool force = false,
-            string shopKey = null)
+            string shopId = null)
         {
             EnsureRecovered();
             answer = (answer ?? string.Empty).Trim();
@@ -449,7 +449,7 @@ namespace Bot.ChromeNs
             seller = (seller ?? string.Empty).Trim();
             buyer = (buyer ?? string.Empty).Trim();
             if (seller.Length == 0 || buyer.Length == 0) return false;
-            var shop = ResolveShop(seller, shopKey);
+            var shop = ResolveShop(seller, shopId);
             if (shop == null) return false;
 
             bool botEnabledForShop;
@@ -474,7 +474,7 @@ namespace Bot.ChromeNs
                             || !ReferenceEquals(current, existing)
                             || Interlocked.CompareExchange(ref existing.Started, 0, 0) != 0)
                             return false;
-                        var outbound = MessageProcessingTraceService.ResolveOutboundSource(shop.ShopKey, seller, buyer);
+                        var outbound = MessageProcessingTraceService.ResolveOutboundSource(shop.ShopId, seller, buyer);
                         existing.Question = outbound == null ? (question ?? existing.Question) : outbound.Question;
                         existing.Source = outbound == null ? (source ?? existing.Source) : outbound.Source;
                         return PersistPending(existing);
@@ -482,11 +482,11 @@ namespace Bot.ChromeNs
                 }
 
                 var readyAt = answerReadyAt == DateTime.MinValue ? DateTime.Now : answerReadyAt;
-                var outboundSource = MessageProcessingTraceService.ResolveOutboundSource(shop.ShopKey, seller, buyer);
+                var outboundSource = MessageProcessingTraceService.ResolveOutboundSource(shop.ShopId, seller, buyer);
                 var pending = new PendingDelivery
                 {
-                    Id = shop.ShopKey + "-" + Guid.NewGuid().ToString("N"),
-                    ShopKey = shop.ShopKey,
+                    Id = shop.ShopId + "-" + Guid.NewGuid().ToString("N"),
+                    ShopKey = shop.ShopId,
                     Shop = shop,
                     Seller = seller,
                     Buyer = buyer,
@@ -508,21 +508,21 @@ namespace Bot.ChromeNs
                     Pending.TryRemove(pending.Id, out ignored);
                     return false;
                 }
-                Log.Info("已准备本店真实发送回显监控（等待物理发送标记）: shop=" + shop.ShopKey
+                Log.Info("已准备本店真实发送回显监控（等待物理发送标记）: shop=" + shop.ShopId
                     + ", seller=" + pending.Seller + ", buyer=" + pending.Buyer
                     + ", watchdogId=" + pending.Id + ", force=" + force);
                 return true;
             }
         }
 
-        public static string EnsurePending(string seller, string buyer, string answer, string shopKey = null)
+        public static string EnsurePending(string seller, string buyer, string answer, string shopId = null)
         {
             EnsureRecovered();
             seller = (seller ?? string.Empty).Trim();
             buyer = (buyer ?? string.Empty).Trim();
             answer = (answer ?? string.Empty).Trim();
             if (seller.Length == 0 || buyer.Length == 0 || answer.Length == 0) return string.Empty;
-            var shop = ResolveShop(seller, shopKey);
+            var shop = ResolveShop(seller, shopId);
             if (shop == null) return string.Empty;
 
             PendingDelivery pending;
@@ -541,7 +541,7 @@ namespace Bot.ChromeNs
                             || !ReferenceEquals(current, pending)
                             || pending.Started != 0)
                             return string.Empty;
-                        var outbound = MessageProcessingTraceService.ResolveOutboundSource(shop.ShopKey, seller, buyer);
+                        var outbound = MessageProcessingTraceService.ResolveOutboundSource(shop.ShopId, seller, buyer);
                         if (outbound != null)
                         {
                             pending.Question = outbound.Question;
@@ -560,11 +560,11 @@ namespace Bot.ChromeNs
                 else
                 {
                     var now = DateTime.Now;
-                    var outbound = MessageProcessingTraceService.ResolveOutboundSource(shop.ShopKey, seller, buyer);
+                    var outbound = MessageProcessingTraceService.ResolveOutboundSource(shop.ShopId, seller, buyer);
                     pending = new PendingDelivery
                     {
-                        Id = shop.ShopKey + "-" + Guid.NewGuid().ToString("N"),
-                        ShopKey = shop.ShopKey,
+                        Id = shop.ShopId + "-" + Guid.NewGuid().ToString("N"),
+                        ShopKey = shop.ShopId,
                         Shop = shop,
                         Seller = seller,
                         Buyer = buyer,
@@ -621,35 +621,35 @@ namespace Bot.ChromeNs
         }
 
         public static bool MarkPhysicalSendStarted(
-            string seller, string buyer, string answer, string shopKey = null)
+            string seller, string buyer, string answer, string shopId = null)
         {
             CapturedPhysicalSend ignored;
-            return MarkPhysicalSendStartedCore(seller, buyer, answer, shopKey, null, out ignored);
+            return MarkPhysicalSendStartedCore(seller, buyer, answer, shopId, null, out ignored);
         }
 
         internal static bool TryCapturePhysicalSendStarted(string seller, string buyer, string answer,
-            string shopKey, string expectedWatchdogId, out CapturedPhysicalSend attempt)
+            string shopId, string expectedWatchdogId, out CapturedPhysicalSend attempt)
         {
             attempt = null;
-            if (string.IsNullOrWhiteSpace(shopKey) || string.IsNullOrWhiteSpace(expectedWatchdogId))
+            if (string.IsNullOrWhiteSpace(shopId) || string.IsNullOrWhiteSpace(expectedWatchdogId))
                 return false;
-            return MarkPhysicalSendStartedCore(seller, buyer, answer, shopKey, expectedWatchdogId, out attempt);
+            return MarkPhysicalSendStartedCore(seller, buyer, answer, shopId, expectedWatchdogId, out attempt);
         }
 
         private static bool MarkPhysicalSendStartedCore(string seller, string buyer, string answer,
-            string shopKey, string expectedWatchdogId, out CapturedPhysicalSend attempt)
+            string shopId, string expectedWatchdogId, out CapturedPhysicalSend attempt)
         {
             attempt = null;
             EnsureRecovered();
             seller = (seller ?? string.Empty).Trim();
             buyer = (buyer ?? string.Empty).Trim();
             var normalized = Normalize(answer);
-            shopKey = ScopeKey(seller, shopKey);
-            if (seller.Length == 0 || buyer.Length == 0 || normalized.Length == 0 || shopKey.Length == 0)
+            shopId = ScopeKey(seller, shopId);
+            if (seller.Length == 0 || buyer.Length == 0 || normalized.Length == 0 || shopId.Length == 0)
                 return false;
 
             var matches = Pending.Values.Where(x => x != null
-                && string.Equals(x.ShopKey, shopKey, StringComparison.Ordinal)
+                && string.Equals(x.ShopKey, shopId, StringComparison.Ordinal)
                 && string.Equals(x.Seller, seller, StringComparison.Ordinal)
                 && string.Equals(x.Buyer, buyer, StringComparison.Ordinal)
                 && Normalize(x.Answer) == normalized
@@ -695,17 +695,17 @@ namespace Bot.ChromeNs
         // present after post-action verification). Partial/ambiguous dispatches must never
         // call this method; a failed durable reset must stop every fallback path.
         public static bool MarkPhysicalSendRejected(
-            string seller, string buyer, string answer, string shopKey = null)
+            string seller, string buyer, string answer, string shopId = null)
         {
             EnsureRecovered();
             seller = (seller ?? string.Empty).Trim();
             buyer = (buyer ?? string.Empty).Trim();
             var normalized = Normalize(answer);
-            shopKey = ScopeKey(seller, shopKey);
-            if (seller.Length == 0 || buyer.Length == 0 || normalized.Length == 0 || shopKey.Length == 0)
+            shopId = ScopeKey(seller, shopId);
+            if (seller.Length == 0 || buyer.Length == 0 || normalized.Length == 0 || shopId.Length == 0)
                 return false;
             var matches = Pending.Values.Where(x => x != null
-                && string.Equals(x.ShopKey, shopKey, StringComparison.Ordinal)
+                && string.Equals(x.ShopKey, shopId, StringComparison.Ordinal)
                 && string.Equals(x.Seller, seller, StringComparison.Ordinal)
                 && string.Equals(x.Buyer, buyer, StringComparison.Ordinal)
                 && Normalize(x.Answer) == normalized
@@ -794,7 +794,7 @@ namespace Bot.ChromeNs
         }
 
         public static bool MarkSubmissionAccepted(
-            string seller, string buyer, string answer, string evidence, string shopKey = null)
+            string seller, string buyer, string answer, string evidence, string shopId = null)
         {
             EnsureRecovered();
             seller = (seller ?? string.Empty).Trim();
@@ -804,10 +804,10 @@ namespace Bot.ChromeNs
             var normalized = Normalize(answer);
             if (seller.Length == 0 || buyer.Length == 0 || normalized.Length == 0) return false;
 
-            shopKey = ScopeKey(seller, shopKey);
+            shopId = ScopeKey(seller, shopId);
             var matches = Pending
                 .Where(pair => pair.Value != null
-                    && string.Equals(pair.Value.ShopKey, shopKey, StringComparison.Ordinal)
+                    && string.Equals(pair.Value.ShopKey, shopId, StringComparison.Ordinal)
                     && pair.Value.Terminal == 0
                     && pair.Value.Started != 0
                     && pair.Value.PhysicalAttemptStarted != 0
@@ -846,10 +846,10 @@ namespace Bot.ChromeNs
             // Submission proof and timeout terminalization share the same per-delivery lock.
             // Whichever transition wins first defines the outcome; a late proof cannot mutate
             // a watchdog that has already been terminalized as failed/cancelled.
-            KnownBotAnswers[AnswerKey(seller, buyer, answer, shopKey)] = now.AddMinutes(2);
+            KnownBotAnswers[AnswerKey(seller, buyer, answer, shopId)] = now.AddMinutes(2);
             CleanupKnownAnswers();
             Log.Info("发送回显监控已记录千牛提交证据，继续等待真实卖家回显但禁止据此判失败/重发: shop="
-                + shopKey + ", seller=" + seller + ", buyer=" + buyer
+                + shopId + ", seller=" + seller + ", buyer=" + buyer
                 + ", matchedWatchdogs=1, evidence=" + evidence);
             return true;
         }
@@ -896,15 +896,15 @@ namespace Bot.ChromeNs
             return true;
         }
 
-        public static int CancelPending(string seller, string buyer, string answer, string reason, string shopKey = null,
+        public static int CancelPending(string seller, string buyer, string answer, string reason, string shopId = null,
             string watchdogId = null)
         {
             EnsureRecovered();
-            shopKey = ScopeKey(seller, shopKey);
+            shopId = ScopeKey(seller, shopId);
             var normalized = Normalize(answer);
             var matches = Pending
                 .Where(pair => pair.Value != null
-                    && string.Equals(pair.Value.ShopKey, shopKey, StringComparison.Ordinal)
+                    && string.Equals(pair.Value.ShopKey, shopId, StringComparison.Ordinal)
                     && string.Equals(pair.Value.Seller, (seller ?? string.Empty).Trim(), StringComparison.Ordinal)
                     && string.Equals(pair.Value.Buyer, (buyer ?? string.Empty).Trim(), StringComparison.Ordinal)
                     && pair.Value.PhysicalAttemptStarted == 0
@@ -934,7 +934,7 @@ namespace Bot.ChromeNs
             }
             if (removedCount > 0)
             {
-                Log.Info("已取消本店未开始/不再有效的发送回显监控: shop=" + shopKey
+                Log.Info("已取消本店未开始/不再有效的发送回显监控: shop=" + shopId
                     + ", seller=" + seller + ", buyer=" + buyer + ", count=" + removedCount
                     + ", reason=" + (reason ?? string.Empty));
             }
@@ -942,15 +942,15 @@ namespace Bot.ChromeNs
         }
 
         public static int MarkManualTakeover(
-            string seller, string buyer, string answer, string shopKey = null)
+            string seller, string buyer, string answer, string shopId = null)
         {
             EnsureRecovered();
-            shopKey = ScopeKey(seller, shopKey);
+            shopId = ScopeKey(seller, shopId);
             var normalized = Normalize(answer);
-            if (shopKey.Length == 0 || normalized.Length == 0) return 0;
+            if (shopId.Length == 0 || normalized.Length == 0) return 0;
             var matches = Pending.Values
                 .Where(x => x != null
-                    && string.Equals(x.ShopKey, shopKey, StringComparison.Ordinal)
+                    && string.Equals(x.ShopKey, shopId, StringComparison.Ordinal)
                     && string.Equals(x.Seller, (seller ?? string.Empty).Trim(), StringComparison.Ordinal)
                     && string.Equals(x.Buyer, (buyer ?? string.Empty).Trim(), StringComparison.Ordinal)
                     && Normalize(x.Answer) == normalized)
@@ -991,17 +991,17 @@ namespace Bot.ChromeNs
             }
             if (markedCount > 0)
                 Log.Info("本店发送回显监控已标记人工接管；后续仅核验是否已有提交证据，不产生重复发送失败告警: shop="
-                    + shopKey + ", seller=" + seller + ", buyer=" + buyer + ", count=" + markedCount);
+                    + shopId + ", seller=" + seller + ", buyer=" + buyer + ", count=" + markedCount);
             return markedCount;
         }
 
-        public static int CancelConversation(string seller, string buyer, string reason, string shopKey = null)
+        public static int CancelConversation(string seller, string buyer, string reason, string shopId = null)
         {
             EnsureRecovered();
-            shopKey = ScopeKey(seller, shopKey);
+            shopId = ScopeKey(seller, shopId);
             var matches = Pending
                 .Where(pair => pair.Value != null
-                    && string.Equals(pair.Value.ShopKey, shopKey, StringComparison.Ordinal)
+                    && string.Equals(pair.Value.ShopKey, shopId, StringComparison.Ordinal)
                     && string.Equals(pair.Value.Seller, (seller ?? string.Empty).Trim(), StringComparison.Ordinal)
                     && string.Equals(pair.Value.Buyer, (buyer ?? string.Empty).Trim(), StringComparison.Ordinal))
                 .ToList();
@@ -1027,7 +1027,7 @@ namespace Bot.ChromeNs
             }
             if (removedCount > 0)
             {
-                Log.Info("人工介入后已取消本店发送回显监控: shop=" + shopKey
+                Log.Info("人工介入后已取消本店发送回显监控: shop=" + shopId
                     + ", seller=" + seller + ", buyer=" + buyer + ", count=" + removedCount
                     + ", reason=" + (reason ?? string.Empty));
             }
@@ -1039,7 +1039,7 @@ namespace Bot.ChromeNs
         internal static IDisposable BeginSegmentTraceSource(ShopContext shop, string seller, string buyer, string answer)
         {
             if (shop == null) return null;
-            var current = MessageProcessingTraceService.ResolveOutboundSource(shop.ShopKey, seller, buyer);
+            var current = MessageProcessingTraceService.ResolveOutboundSource(shop.ShopId, seller, buyer);
             if (current != null) return null;
             var pending = FindPending(shop, seller, buyer, answer);
             if (pending == null) return null;
@@ -1047,7 +1047,7 @@ namespace Bot.ChromeNs
             {
                 if (pending.Terminal != 0) return null;
                 return MessageProcessingTraceService.BeginOutboundSource(
-                    shop.ShopKey, seller, buyer, pending.Question, pending.Source);
+                    shop.ShopId, seller, buyer, pending.Question, pending.Source);
             }
         }
 
@@ -1055,28 +1055,28 @@ namespace Bot.ChromeNs
         // after its local watchdog has already timed out. Reconcile that attempt's
         // ledger, not all same-text sends or an already-satisfied template segment.
         internal static void ReconcileVerifiedOrderDelivery(string seller, string buyer, string answer,
-            string shopKey, DateTime notBefore)
+            string shopId, DateTime notBefore)
         {
             try
             {
-                shopKey = (shopKey ?? string.Empty).Trim();
-                if (shopKey.Length == 0 || notBefore == DateTime.MinValue) return;
+                shopId = (shopId ?? string.Empty).Trim();
+                if (shopId.Length == 0 || notBefore == DateTime.MinValue) return;
                 EnsureStoreInitialized();
                 var normalized = Normalize(answer);
                 if (normalized.Length == 0
-                    || ResolveShop(seller, shopKey) == null) return;
-                if (ConfirmDeliveryCore(seller, buyer, answer, shopKey, notBefore)) return;
+                    || ResolveShop(seller, shopId) == null) return;
+                if (ConfirmDeliveryCore(seller, buyer, answer, shopId, notBefore)) return;
                 lock (StoreSync)
                 {
                     var matches = (DbHelper.Db.Select(typeof(SendDeliveryWatchdogPendingRow),
                         "where ShopKey=? and Seller=? and Buyer=? and Terminal<>0 and PhysicalAttemptStarted<>0 and WatchStartedAtTicks>=?",
-                        shopKey, seller, buyer, notBefore.Ticks) ?? new List<object>())
+                        shopId, seller, buyer, notBefore.Ticks) ?? new List<object>())
                         .OfType<SendDeliveryWatchdogPendingRow>()
                         .Where(row => Normalize(row.Answer) == normalized).ToList();
                     if (matches.Count != 1 || matches[0].Delivered != 0
                         || MessageProcessingTraceService.IsOperatorSource(matches[0].Source)) return;
                     DbHelper.Db.Execute("update SendDeliveryWatchdogPendingRow set Delivered=1,ReplyTraceUploaded=0,SubmissionEvidence=?,UpdatedAtTicks=? where ShopKey=? and Id=? and Terminal<>0 and Delivered=0 and PhysicalAttemptStarted<>0",
-                        "远端卖家历史精确回显确认", DateTime.Now.Ticks, shopKey, matches[0].Id);
+                        "远端卖家历史精确回显确认", DateTime.Now.Ticks, shopId, matches[0].Id);
                 }
             }
             catch (Exception ex)
@@ -1090,7 +1090,7 @@ namespace Bot.ChromeNs
         {
             var normalized = Normalize(answer);
             return Pending.Values.FirstOrDefault(value => value != null
-                && string.Equals(value.ShopKey, shop.ShopKey, StringComparison.Ordinal)
+                && string.Equals(value.ShopKey, shop.ShopId, StringComparison.Ordinal)
                 && string.Equals(value.Seller, seller, StringComparison.Ordinal)
                 && string.Equals(value.Buyer, buyer, StringComparison.Ordinal)
                 && Normalize(value.Answer) == normalized);
@@ -1125,7 +1125,7 @@ namespace Bot.ChromeNs
             }
             else if (Interlocked.CompareExchange(ref pending.Started, 0, 0) == 0) return false;
             if (Interlocked.CompareExchange(ref pending.VerificationScheduled, 1, 0) != 0) return true;
-            Log.Info("已启动本店真实发送回显监控: shop=" + pending.Shop.ShopKey
+            Log.Info("已启动本店真实发送回显监控: shop=" + pending.Shop.ShopId
                 + ", seller=" + pending.Seller + ", buyer=" + pending.Buyer
                 + ", watchdogId=" + pending.Id);
 
@@ -1281,9 +1281,9 @@ namespace Bot.ChromeNs
                             pending.Buyer,
                             pending.Answer,
                             "千牛已接收发送提交；实时卖家回显缺失，未据此判失败",
-                            pending.Shop.ShopKey,
+                            pending.Shop.ShopId,
                             pending.DetectedAt);
-                        Log.Info("[本店发送回显缺失但提交已确认] shop=" + pending.Shop.ShopKey
+                        Log.Info("[本店发送回显缺失但提交已确认] shop=" + pending.Shop.ShopId
                             + ", seller=" + pending.Seller + ", buyer=" + pending.Buyer
                             + ", watchdogId=" + pending.Id + ", submissionAcceptedAt="
                             + new DateTime(submissionTicks).ToString("HH:mm:ss.fff")
@@ -1295,7 +1295,7 @@ namespace Bot.ChromeNs
                     if (supersededByManual)
                     {
                         Log.Info("人工客服已接管当前会话；未观察到Bot提交证据，已抑制本次候选答案的发送失败告警: shop="
-                            + pending.Shop.ShopKey + ", seller=" + pending.Seller + ", buyer=" + pending.Buyer
+                            + pending.Shop.ShopId + ", seller=" + pending.Seller + ", buyer=" + pending.Buyer
                             + ", watchdogId=" + pending.Id);
                         return;
                     }
@@ -1317,9 +1317,9 @@ namespace Bot.ChromeNs
                         + "也没有取得输入框稳定清空等千牛提交证据。"
                         + "可能是输入框/发送按钮操作未真正送达、回显事件缺失，或发送结果无法证明。";
                     ResponseProgressTracker.MarkDeliveryTimedOut(
-                        pending.Seller, pending.Buyer, pending.Answer, reason, pending.Shop.ShopKey,
+                        pending.Seller, pending.Buyer, pending.Answer, reason, pending.Shop.ShopId,
                         pending.DetectedAt);
-                    Log.Error("[本店发送异常] shop=" + pending.Shop.ShopKey
+                    Log.Error("[本店发送异常] shop=" + pending.Shop.ShopId
                         + ", seller=" + pending.Seller + ", buyer=" + pending.Buyer
                         + ", watchdogId=" + pending.Id + ", reason=" + reason);
                     SendFailureAnomalyService.Queue(
@@ -1341,18 +1341,18 @@ namespace Bot.ChromeNs
                 && Interlocked.CompareExchange(ref pending.PhysicalAttemptStarted, 0, 0) != 0;
         }
 
-        public static bool ConfirmDelivery(string seller, string buyer, string answer, string shopKey = null)
+        public static bool ConfirmDelivery(string seller, string buyer, string answer, string shopId = null)
         {
-            return ConfirmDeliveryCore(seller, buyer, answer, shopKey, null);
+            return ConfirmDeliveryCore(seller, buyer, answer, shopId, null);
         }
 
         internal static bool ConfirmObservedSellerEcho(string seller, string buyer, string answer,
-            string shopKey, QNChatMessage message, DateTime receivedAt)
+            string shopId, QNChatMessage message, DateTime receivedAt)
         {
             DateTime sourceUpperBound;
             if (!IncomingMessageSafety.TryGetMessageTimeUpperBound(message, out sourceUpperBound))
                 return false;
-            return ConfirmDeliveryCore(seller, buyer, answer, shopKey, null,
+            return ConfirmDeliveryCore(seller, buyer, answer, shopId, null,
                 new ObservedSellerEcho(sourceUpperBound, receivedAt));
         }
 
@@ -1375,17 +1375,17 @@ namespace Bot.ChromeNs
             }
         }
 
-        private static bool ConfirmDeliveryCore(string seller, string buyer, string answer, string shopKey,
+        private static bool ConfirmDeliveryCore(string seller, string buyer, string answer, string shopId,
             DateTime? minimumPhysicalStart, ObservedSellerEcho rawEcho = null)
         {
             EnsureRecovered();
-            shopKey = ScopeKey(seller, shopKey);
+            shopId = ScopeKey(seller, shopId);
             var normalized = Normalize(answer);
             if (normalized.Length == 0) return false;
 
             var matched = Pending
                 .Where(pair => pair.Value != null
-                    && string.Equals(pair.Value.ShopKey, shopKey, StringComparison.Ordinal)
+                    && string.Equals(pair.Value.ShopKey, shopId, StringComparison.Ordinal)
                     && CanConfirmPendingEcho(pair.Value)
                     && string.Equals(pair.Value.Seller, (seller ?? string.Empty).Trim(), StringComparison.Ordinal)
                     && string.Equals(pair.Value.Buyer, (buyer ?? string.Empty).Trim(), StringComparison.Ordinal)
@@ -1442,9 +1442,9 @@ namespace Bot.ChromeNs
             }
             if (confirmed)
             {
-                KnownBotAnswers[AnswerKey(seller, buyer, answer, shopKey)] = DateTime.Now.AddMinutes(2);
+                KnownBotAnswers[AnswerKey(seller, buyer, answer, shopId)] = DateTime.Now.AddMinutes(2);
                 CleanupKnownAnswers();
-                Log.Info("通过本店卖家消息回显确认Bot真实发送: shop=" + shopKey
+                Log.Info("通过本店卖家消息回显确认Bot真实发送: shop=" + shopId
                     + ", seller=" + seller + ", buyer=" + buyer
                     + ", matchedWatchdogs=" + confirmedCount);
                 return true;
@@ -1455,11 +1455,11 @@ namespace Bot.ChromeNs
             if (rawEcho != null) return false;
             if (minimumPhysicalStart.HasValue) return false;
             DateTime expiresAt;
-            return KnownBotAnswers.TryGetValue(AnswerKey(seller, buyer, answer, shopKey), out expiresAt)
+            return KnownBotAnswers.TryGetValue(AnswerKey(seller, buyer, answer, shopId), out expiresAt)
                 && expiresAt >= DateTime.Now;
         }
 
-        internal static bool TryGetPhysicalEvidenceSince(string shopKey, string seller, string buyer, long physicalAttemptSinceTicks, out bool physicalEvidence)
+        internal static bool TryGetPhysicalEvidenceSince(string shopId, string seller, string buyer, long physicalAttemptSinceTicks, out bool physicalEvidence)
         {
             physicalEvidence = true;
             try
@@ -1470,7 +1470,7 @@ namespace Bot.ChromeNs
                     physicalEvidence = DbHelper.Db.ExecuteScalar<int>(
                         "select exists(select 1 from " + nameof(SendDeliveryWatchdogPendingRow) +
                         " where ShopKey=? and Seller=? and Buyer=? and (WatchStartedAtTicks>=? or WatchStartedAtTicks<=0) and (PhysicalAttemptStarted<>0 or Delivered<>0 or SubmissionAcceptedTicks>0))",
-                        shopKey, seller, buyer, physicalAttemptSinceTicks) != 0;
+                        shopId, seller, buyer, physicalAttemptSinceTicks) != 0;
                 return true;
             }
             catch (Exception ex)
@@ -1480,18 +1480,18 @@ namespace Bot.ChromeNs
             }
         }
 
-        public static bool IsKnownBotAnswer(string seller, string buyer, string answer, string shopKey = null)
+        public static bool IsKnownBotAnswer(string seller, string buyer, string answer, string shopId = null)
         {
             EnsureRecovered();
             DateTime expiresAt;
-            return KnownBotAnswers.TryGetValue(AnswerKey(seller, buyer, answer, shopKey), out expiresAt)
+            return KnownBotAnswers.TryGetValue(AnswerKey(seller, buyer, answer, shopId), out expiresAt)
                 && expiresAt >= DateTime.Now;
         }
 
         private static QN FindQn(ShopContext shop, string seller)
         {
             if (shop == null) return null;
-            var qn = ShopContextLocator.FindConnectedQnByShopKey(shop.ShopKey);
+            var qn = ShopContextLocator.FindConnectedQnByShopKey(shop.ShopId);
             if (qn == null || qn.Seller == null || qn.CDP == null || qn.CDP.IsShopIdentityRetired) return null;
             return string.Equals((qn.Seller.Nick ?? string.Empty).Trim(),
                 (seller ?? string.Empty).Trim(), StringComparison.Ordinal)
@@ -1499,15 +1499,15 @@ namespace Bot.ChromeNs
                 : null;
         }
 
-        private static ShopContext ResolveShop(string seller, string shopKey = null)
+        private static ShopContext ResolveShop(string seller, string shopId = null)
         {
             seller = (seller ?? string.Empty).Trim();
-            shopKey = (shopKey ?? string.Empty).Trim();
-            if (shopKey.Length > 0)
+            shopId = (shopId ?? string.Empty).Trim();
+            if (shopId.Length > 0)
             {
                 try
                 {
-                    var exact = ShopContextLocator.ResolveRuntimeByShopKey(shopKey);
+                    var exact = ShopContextLocator.ResolveRuntimeByShopId(shopId);
                     return string.Equals((exact.SellerNick ?? string.Empty).Trim(),
                         seller, StringComparison.Ordinal) ? exact : null;
                 }
@@ -1526,14 +1526,14 @@ namespace Bot.ChromeNs
             catch { return null; }
         }
 
-        private static string ScopeKey(string seller, string shopKey = null)
+        private static string ScopeKey(string seller, string shopId = null)
         {
-            shopKey = (shopKey ?? string.Empty).Trim();
-            if (shopKey.Length > 0) return shopKey;
+            shopId = (shopId ?? string.Empty).Trim();
+            if (shopId.Length > 0) return shopId;
             var shop = ResolveShop(seller);
             return shop == null
                 ? "unresolved:" + Guid.NewGuid().ToString("N")
-                : shop.ShopKey;
+                : shop.ShopId;
         }
 
         private static void CleanupKnownAnswers()
@@ -1548,15 +1548,15 @@ namespace Bot.ChromeNs
             }
         }
 
-        private static string ConversationKey(string seller, string buyer, string shopKey = null)
+        private static string ConversationKey(string seller, string buyer, string shopId = null)
         {
-            return ScopeKey(seller, shopKey) + "#" + (seller ?? string.Empty).Trim()
+            return ScopeKey(seller, shopId) + "#" + (seller ?? string.Empty).Trim()
                 + "#" + (buyer ?? string.Empty).Trim();
         }
 
-        private static string AnswerKey(string seller, string buyer, string answer, string shopKey = null)
+        private static string AnswerKey(string seller, string buyer, string answer, string shopId = null)
         {
-            return ConversationKey(seller, buyer, shopKey) + "#" + Normalize(answer);
+            return ConversationKey(seller, buyer, shopId) + "#" + Normalize(answer);
         }
 
         private static string Normalize(string value)
