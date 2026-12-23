@@ -37,7 +37,7 @@ def test_conversation_change_recovers_active_seller_from_authoritative_or_duplic
 def test_settings_click_uses_exact_shop_scope_without_promoting_runtime_active_seller():
     source = text(SETTINGS)
     assert "var seller = DeskSellerBindingRegistry.GetSeller(desk)" in source
-    assert "QnAccountFinder.ResolveShopKeyForWindow(" in source
+    assert "QnAccountFinder.ResolveShopIdForWindow(" in source
     assert "DeskSellerBindingRegistry.IsMappedToDeskForReadOnlyUi(desk, shopContext)" in source
     assert "WndOption.MyShow(shopContext, Wnd)" in source
     assert "ActiveShopSessionRegistry.ActivateFromFocusedWebView(" not in source

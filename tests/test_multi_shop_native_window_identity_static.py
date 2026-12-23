@@ -23,12 +23,12 @@ def test_shared_hwnd_registry_allows_multiple_sellers_but_one_active_seller():
     rpa = read("src/Bot/ChromeNs/QNRpa.MultiShopDeskBinding.cs")
     assert "ShopToHwnd" in registry
     assert "ActiveSellerByHwnd" in registry
-    assert "同一ShopKey不能绑定两个Desk" in registry
+    assert "同一ShopId不能绑定两个Desk" in registry
     assert "同一Desk不能绑定两个seller" not in registry
     assert "Desk.Create(new QnChatWnd(seller, hwnd, pid))" not in registry
     assert "BindForegroundSeller" in registry
     assert "MarkActiveSeller" in registry
-    assert "共享千牛窗口活动ShopKey已切换" in registry
+    assert "共享千牛窗口活动ShopId已切换" in registry
     assert "DeskSellerBindingRegistry.FindSellerDesk(seller, shopKey)" in rpa
     assert "desks.Count == 1 && RuntimeShopCount() <= 1" in rpa
     assert "ActiveShopSessionRegistry.ValidateNativeSend(_qn" in rpa
@@ -63,7 +63,7 @@ def test_focused_webview_not_background_buyer_switch_owns_shared_desk():
     assert "EnsureVisibleForMultiShopAttachedMode" in scanner
     assert "DeskSellerBindingRegistry.GetSeller(desk)" in settings
     assert "尚未能唯一确认对应的店铺身份" in settings
-    assert "稳定 TargetId/ShopKey 身份映射" in settings
+    assert "稳定 TargetId/ShopId 身份映射" in settings
     assert "不能仅凭昵称猜测" in settings
 
 
@@ -177,14 +177,14 @@ def test_desk_scanner_and_settings_entry_keep_exact_shopkey_end_to_end():
     assert "public readonly string ShopKey" in qn_window
     assert "new QnChatWnd(" in finder and "candidate.ShopKey" in finder
     assert '"native-window-shopkey-identity", chatWnd.ShopKey' in scanner
-    assert "DeskSellerBindingRegistry.GetShopKey(desk)" in settings
+    assert "DeskSellerBindingRegistry.GetShopId(desk)" in settings
     assert "QN.FindExistingBySellerNick(seller)" not in settings
     assert "WndOption.MyShow(shopContext, Wnd)" in settings
     assert "WndOption.MyShow(seller, Wnd)" not in settings
 
 def test_settings_entry_uses_exact_read_only_desk_scope_without_fabricating_focus_proof():
     settings = read("src/Bot/AssistWindow/Widget/RightPanel.SettingsEntry.cs")
-    assert "ShopContextLocator.ResolveRuntimeByShopKey(shopKey)" in settings
+    assert "ShopContextLocator.ResolveRuntimeByShopId(shopId)" in settings
     assert "DeskSellerBindingRegistry.IsMappedToDeskForReadOnlyUi(desk, shopContext)" in settings
     assert "WndOption.MyShow(shopContext, Wnd)" in settings
     assert "ActivateFromFocusedWebView(" not in settings
@@ -201,8 +201,8 @@ def test_read_only_settings_mapping_requires_authenticated_exact_shopkey_and_sam
     )[1].split("internal static bool IsSellerForDesk", 1)[0]
     assert "desk == null || !desk.IsAlive || desk.Hwnd == null" in method
     assert "string.IsNullOrWhiteSpace(shop.ShopKey)" in method
-    assert "IsAuthenticatedShop(shop.SellerNick, shop.ShopKey)" in method
-    assert "ShopToHwnd.TryGetValue(shop.ShopKey, out mappedHwnd)" in method
+    assert "IsAuthenticatedShop(shop.SellerNick, shop.ShopId)" in method
+    assert "ShopToHwnd.TryGetValue(shop.ShopId, out mappedHwnd)" in method
     assert "mappedHwnd == desk.Hwnd.Handle" in method
 
 
@@ -241,6 +241,6 @@ def test_physical_page_identity_probe_is_read_only_and_does_not_weaken_send_gate
 
     assert "EvaluateExpressionAsync" not in method
     assert "allowRetiredIdentityRead: true" in method
-    assert "OwnsAuthoritativeSession(qn, shopKey, sessionId)" in validate
+    assert "OwnsAuthoritativeSession(qn, shopId, sessionId)" in validate
     assert "HasFreshFocusProofLocked()" in validate
     assert "foregroundDeskProvesSeller" in validate

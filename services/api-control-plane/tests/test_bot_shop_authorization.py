@@ -78,7 +78,7 @@ def provision(cp, secret="qns_" + "A" * 48):
              enabled,source,created_at,updated_at)
             VALUES(?,?,?,?,?,?,1,'admin','2026-12-01','2026-12-01')
         """, (
-            auth._shop_key_hash(secret), secret[:12], "qn_deterministic12",
+            auth._shop_access_key_hash(secret), secret[:12], "qn_deterministic12",
             1, "Seller A", "Seller A",
         ))
     return secret
@@ -134,7 +134,7 @@ def test_shopkey_maps_to_one_shop_and_one_runtime_principal(tmp_path):
                 (shop_key_hash,key_prefix,shop_identity_key,runtime_client_id,shop_name,seller,
                  enabled,source,created_at,updated_at)
                 VALUES(?,?,?,?,?,?,1,'admin','2026-12-01','2026-12-01')
-            """, (auth._shop_key_hash("qns_" + "B" * 48), "qns_BBBBBBB",
+            """, (auth._shop_access_key_hash("qns_" + "B" * 48), "qns_BBBBBBB",
                   "qn_anotherid12", 1, "Other", "Other"))
     assert auth.resolve_shop_access_key(secret)["shop_key"] == "qn_deterministic12"
 
@@ -191,7 +191,7 @@ def test_admin_issues_one_time_shopkey_for_existing_candidate_and_never_stores_p
         row = conn.execute(
             "SELECT shop_key_hash,key_prefix FROM bot_shop_authorizations"
         ).fetchone()
-    assert row["shop_key_hash"] == auth._shop_key_hash(result["shop_key"])
+    assert row["shop_key_hash"] == auth._shop_access_key_hash(result["shop_key"])
     assert result["shop_key"] not in row["shop_key_hash"]
     assert row["key_prefix"] == result["shop_key"][:12]
 
@@ -503,7 +503,7 @@ def test_concurrent_shopkey_rotation_leaves_exactly_one_credential_active(tmp_pa
             "SELECT shop_key_hash,auth_version FROM bot_shop_authorizations WHERE runtime_client_id=?",
             (runtime_id,),
         ).fetchone()
-    assert row["shop_key_hash"] == auth._shop_key_hash(valid[0])
+    assert row["shop_key_hash"] == auth._shop_access_key_hash(valid[0])
     assert row["auth_version"] == workers + 1
 
 
@@ -567,7 +567,7 @@ def test_admin_delete_revokes_shop_access_key_with_tombstone_and_preserves_shop_
             (runtime_id,),
         ).fetchone()
     assert tombstone is not None
-    assert tombstone["shop_key_hash"] != auth._shop_key_hash(secret)
+    assert tombstone["shop_key_hash"] != auth._shop_access_key_hash(secret)
     assert tombstone["key_prefix"] == ""
     assert tombstone["enabled"] == 0
     assert tombstone["auth_version"] == 2
@@ -616,7 +616,7 @@ def test_one_canonical_shop_id_has_one_authorization_and_one_runtime_principal(t
     with cp.db() as conn:
         row = conn.execute(
             "SELECT shop_identity_key,runtime_client_id FROM bot_shop_authorizations WHERE shop_key_hash=?",
-            (auth._shop_key_hash(secret),),
+            (auth._shop_access_key_hash(secret),),
         ).fetchone()
         assert row["shop_identity_key"] == "qn_deterministic12"
         with pytest.raises(sqlite3.IntegrityError):
@@ -625,7 +625,7 @@ def test_one_canonical_shop_id_has_one_authorization_and_one_runtime_principal(t
                 (shop_key_hash,key_prefix,shop_identity_key,runtime_client_id,shop_name,seller,
                  enabled,source,created_at,updated_at)
                 VALUES(?,?,?,?,?,?,1,'admin','2026-12-01','2026-12-01')
-            """, (auth._shop_key_hash("qns_" + "C" * 48), "qns_CCCCCCC",
+            """, (auth._shop_access_key_hash("qns_" + "C" * 48), "qns_CCCCCCC",
                   "qn_deterministic12", 99, "Duplicate shop", "Seller A"))
         with pytest.raises(sqlite3.IntegrityError):
             conn.execute("""
@@ -633,7 +633,7 @@ def test_one_canonical_shop_id_has_one_authorization_and_one_runtime_principal(t
                 (shop_key_hash,key_prefix,shop_identity_key,runtime_client_id,shop_name,seller,
                  enabled,source,created_at,updated_at)
                 VALUES(?,?,?,?,?,?,1,'admin','2026-12-01','2026-12-01')
-            """, (auth._shop_key_hash("qns_" + "D" * 48), "qns_DDDDDDD",
+            """, (auth._shop_access_key_hash("qns_" + "D" * 48), "qns_DDDDDDD",
                   "qn_otheridentity12", row["runtime_client_id"], "Other shop", "Seller B"))
 
 def test_admin_identity_audit_is_read_only_and_reports_shop_and_runtime_principal_rows(tmp_path):
@@ -813,7 +813,7 @@ def test_runtime_client_enforces_shop_access_key_and_shop_id_pair_without_cross_
         with pytest.raises(HTTPException) as mismatch:
             core._runtime_client(request(secret, wrong_identity))
         assert mismatch.value.status_code == 403
-        assert mismatch.value.detail == "ShopKey 与当前店铺身份不匹配"
+        assert mismatch.value.detail == "ShopId 与当前店铺身份不匹配"
 
     # Revoking one shop must not revoke or grant access to the other shop.
     with cp.db() as conn:

@@ -17,7 +17,7 @@ def test_active_shop_uses_focused_webview_and_stable_identity():
     assert "ActiveShopWebViewProbe" in source
     assert "document.hasFocus" in source
     assert "visibilityState" in source
-    assert "ShopIdentityResolver.Resolve(qn.Seller).ShopKey" in source
+    assert "ShopIdentityResolver.Resolve(qn.Seller).ShopId" in source
     assert "qn.Seller.TargetId" in source
     assert "CDP会话不一致" in source
     assert "TotalMilliseconds < 2500" in source
@@ -58,7 +58,7 @@ def test_each_shop_uses_its_own_server_issued_shopkey_without_a_global_client_to
     assert "ProgramTokenStore.Save(token)" not in connection
     assert "客户端配置" in tray
     assert "服务端配置" in tray
-    assert "店铺授权由各店铺 ShopKey 独立完成" in tray
+    assert "店铺授权由各店铺 ShopAccessKey 独立完成" in tray
 
 
 
@@ -68,12 +68,12 @@ def test_expired_webview_focus_can_only_fall_back_to_exact_foreground_desk_bindi
         coordinator.index("internal static bool ValidateNativeSend"):
         coordinator.index("internal static void ReassertCurrent")
     ]
-    assert "DeskSellerBindingRegistry.FindSellerDesk(seller, shopKey)" in native
-    assert "DeskSellerBindingRegistry.IsSellerForDesk(desk, seller, shopKey)" in native
+    assert "DeskSellerBindingRegistry.FindSellerDesk(seller, shopId)" in native
+    assert "DeskSellerBindingRegistry.IsSellerForDesk(desk, seller, shopId)" in native
     assert "foregroundDeskProvesSeller" in native
     assert "if (!HasFreshFocusProofLocked() && !foregroundDeskProvesSeller)" in native
     assert "_activeTargetId" in native
-    assert "OwnsAuthoritativeSession(qn, shopKey, sessionId)" in native
+    assert "OwnsAuthoritativeSession(qn, shopId, sessionId)" in native
 
 def test_settings_header_uses_canonical_shop_id_not_legacy_shopkey_label():
     source = text(OPTIONS)
@@ -81,3 +81,17 @@ def test_settings_header_uses_canonical_shop_id_not_legacy_shopkey_label():
     assert '"保存到本店独立配置（ShopId）：" + _shop.ShopId' in source
     assert '" · ShopKey：" + _shop.ShopKey' not in source
     assert '"保存到本店独立配置：" + _shop.ShopKey' not in source
+
+
+def test_shop_context_locator_exposes_canonical_shop_id_resolvers_with_legacy_aliases():
+    locator = text(ROOT / "src" / "Bot" / "ShopScope" / "ShopContextLocator.cs")
+    context = text(ROOT / "src" / "Bot" / "ShopScope" / "ShopContext.cs")
+    sessions = text(ROOT / "src" / "Bot" / "ChromeNs" / "MultiShopRuntimeSessionCoordinator.cs")
+    assert "string shopId" in context
+    assert "ShopId = Require(shopId, nameof(shopId))" in context
+    assert "ResolveRuntimeByShopId(string shopId)" in locator
+    assert "FindConnectedQnByShopId(string shopId" in locator
+    assert "return ResolveRuntimeByShopId(shopKey)" in locator
+    assert "return FindConnectedQnByShopId(shopId, sessionId)" in locator
+    assert "GetActiveShopId()" in sessions
+    assert "return GetActiveShopId()" in sessions

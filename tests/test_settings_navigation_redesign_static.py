@@ -19,7 +19,7 @@ def test_toolbar_settings_button_opens_window_directly_without_visible_dropdown_
     entry = read(RIGHT_PANEL_ENTRY)
 
     assert 'Click="btnOpenSettings_Click"' in xaml
-    assert "ResolveShopKeyForWindow" in entry
+    assert "ResolveShopIdForWindow" in entry
     assert "WndOption.MyShow(shopContext, Wnd);" in entry
     assert "WndOption.MyShow(Wnd.Desk.WndTitle, Wnd);" not in entry
     assert 'Name="btnDataDesk"' in xaml
@@ -81,7 +81,7 @@ def test_feature_pages_are_embedded_and_obsolete_license_page_is_removed():
     assert "ReplaceKnowledgePageWithEmbeddedLauncher" not in code
     assert 'KnowledgeCenterHelpWindow.MyShow(Window.GetWindow(this), Seller);' in code
     window = read(SETTINGS_CS)
-    assert "KnowledgeCenterWindow.ShowForSeller(this, Seller, _shop.ShopKey)" in window
+    assert "KnowledgeCenterWindow.ShowForSeller(this, Seller, _shop.ShopId)" in window
 
 
 def test_feature_business_data_cannot_be_cleared_by_restore_default():

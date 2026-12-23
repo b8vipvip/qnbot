@@ -29,16 +29,16 @@ namespace Bot.ShopScope
         public string GetShopRoot(ShopContext shop)
         {
             RequireShop(shop);
-            return GetShopRoot(shop.ShopKey);
+            return GetShopRoot(shop.ShopId);
         }
 
-        // Resolve the durable ShopKey directory even when the shop is offline and
+        // Resolve the durable ShopId directory even when the shop is offline and
         // no live ShopContext can be reconstructed (for withdrawal cleanup).
-        public string GetShopRoot(string shopKey)
+        public string GetShopRoot(string shopId)
         {
-            shopKey = (shopKey ?? string.Empty).Trim();
-            ValidateShopKey(shopKey);
-            return EnsureDirectory(Path.Combine(ShopsRoot, shopKey));
+            shopId = (shopId ?? string.Empty).Trim();
+            ValidateShopId(shopId);
+            return EnsureDirectory(Path.Combine(ShopsRoot, shopId));
         }
 
         public string GetProfilePath(ShopContext shop)
@@ -117,14 +117,14 @@ namespace Bot.ShopScope
             if (shop == null) throw new ArgumentNullException(nameof(shop));
         }
 
-        private static void ValidateShopKey(string shopKey)
+        private static void ValidateShopId(string shopId)
         {
-            if (string.IsNullOrWhiteSpace(shopKey) || shopKey.Length > 64)
-                throw new ArgumentException("ShopKey is missing or too long.", nameof(shopKey));
-            foreach (var ch in shopKey)
+            if (string.IsNullOrWhiteSpace(shopId) || shopId.Length > 64)
+                throw new ArgumentException("ShopId is missing or too long.", nameof(shopId));
+            foreach (var ch in shopId)
             {
                 if (!(char.IsLetterOrDigit(ch) || ch == '_' || ch == '-'))
-                    throw new ArgumentException("ShopKey contains unsafe path characters.", nameof(shopKey));
+                    throw new ArgumentException("ShopId contains unsafe path characters.", nameof(shopId));
             }
         }
 

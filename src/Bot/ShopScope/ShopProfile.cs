@@ -20,16 +20,13 @@ namespace Bot.ShopScope
         }
 
         [JsonProperty("shop_key")]
+        public string LegacyShopKey { get; set; }
+
+        [JsonIgnore]
         public string ShopKey
         {
             get { return ShopId; }
-            set
-            {
-                // Old profile.json / shops.json files only contain shop_key.
-                // Do not let the compatibility alias overwrite an explicit shop_id.
-                if (string.IsNullOrWhiteSpace(ShopId))
-                    ShopId = value;
-            }
+            set { if (string.IsNullOrWhiteSpace(ShopId)) ShopId = value; }
         }
 
         [JsonProperty("platform")]

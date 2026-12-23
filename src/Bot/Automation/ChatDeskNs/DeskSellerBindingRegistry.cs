@@ -88,6 +88,12 @@ namespace Bot.Automation.ChatDeskNs
                 : string.Empty;
         }
 
+        internal static string GetShopId(Desk desk)
+        {
+            // Canonical name; the legacy getter below returns the same non-secret ShopId.
+            return GetShopKey(desk);
+        }
+
         internal static string GetShopKey(Desk desk)
         {
             if (desk == null || !desk.IsAlive || desk.Hwnd == null) return string.Empty;
@@ -150,45 +156,51 @@ namespace Bot.Automation.ChatDeskNs
         /// focused CDP session probe to have completed; it still requires an authenticated
         /// ShopId-to-HWND mapping and never falls back to seller nickname.
         /// </summary>
-        internal static string ResolveMappedShopKeyForReadOnlyUi(Desk desk)
+        internal static string ResolveMappedShopIdForReadOnlyUi(Desk desk)
         {
             if (desk == null || !desk.IsAlive || desk.Hwnd == null) return string.Empty;
 
-            var activeShopKey = NormalizeSeller(ActiveShopSessionRegistry.GetActiveShopKey());
-            if (activeShopKey.Length > 0)
+            var activeShopId = NormalizeSeller(ActiveShopSessionRegistry.GetActiveShopId());
+            if (activeShopId.Length > 0)
             {
                 int activeHwnd;
-                if (ShopToHwnd.TryGetValue(activeShopKey, out activeHwnd)
+                if (ShopToHwnd.TryGetValue(activeShopId, out activeHwnd)
                     && activeHwnd == desk.Hwnd.Handle
-                    && IsAuthenticatedShopForReadOnlyDesk(activeShopKey))
-                    return activeShopKey;
+                    && IsAuthenticatedShopForReadOnlyDesk(activeShopId))
+                    return activeShopId;
             }
 
-            string cachedShopKey;
-            if (ActiveShopByHwnd.TryGetValue(desk.Hwnd.Handle, out cachedShopKey))
+            string cachedShopId;
+            if (ActiveShopByHwnd.TryGetValue(desk.Hwnd.Handle, out cachedShopId))
             {
-                cachedShopKey = NormalizeSeller(cachedShopKey);
+                cachedShopId = NormalizeSeller(cachedShopId);
                 int mappedHwnd;
-                if (cachedShopKey.Length > 0
-                    && ShopToHwnd.TryGetValue(cachedShopKey, out mappedHwnd)
+                if (cachedShopId.Length > 0
+                    && ShopToHwnd.TryGetValue(cachedShopId, out mappedHwnd)
                     && mappedHwnd == desk.Hwnd.Handle
-                    && IsAuthenticatedShopForReadOnlyDesk(cachedShopKey))
-                    return cachedShopKey;
+                    && IsAuthenticatedShopForReadOnlyDesk(cachedShopId))
+                    return cachedShopId;
             }
 
             return string.Empty;
         }
 
-        private static bool IsAuthenticatedShopForReadOnlyDesk(string shopKey)
+        internal static string ResolveMappedShopKeyForReadOnlyUi(Desk desk)
+        {
+            // Compatibility alias; the resolved value is the non-secret ShopId.
+            return ResolveMappedShopIdForReadOnlyUi(desk);
+        }
+
+        private static bool IsAuthenticatedShopForReadOnlyDesk(string shopId)
         {
             try
             {
-                var context = ShopContextLocator.ResolveRuntimeByShopKey(shopKey);
+                var context = ShopContextLocator.ResolveRuntimeByShopId(shopId);
                 return context != null
-                    && !string.IsNullOrWhiteSpace(context.ShopKey)
-                    && string.Equals(NormalizeSeller(context.ShopKey), shopKey, StringComparison.Ordinal)
+                    && !string.IsNullOrWhiteSpace(context.ShopId)
+                    && string.Equals(NormalizeSeller(context.ShopId), shopId, StringComparison.Ordinal)
                     && !string.IsNullOrWhiteSpace(context.SellerNick)
-                    && IsAuthenticatedShop(context.SellerNick, shopKey);
+                    && IsAuthenticatedShop(context.SellerNick, shopId);
             }
             catch
             {
@@ -201,9 +213,9 @@ namespace Bot.Automation.ChatDeskNs
             if (desk == null || !desk.IsAlive || desk.Hwnd == null || shop == null
                 || string.IsNullOrWhiteSpace(shop.ShopKey)
                 || string.IsNullOrWhiteSpace(shop.SellerNick)) return false;
-            if (!IsAuthenticatedShop(shop.SellerNick, shop.ShopKey)) return false;
+            if (!IsAuthenticatedShop(shop.SellerNick, shop.ShopId)) return false;
             int mappedHwnd;
-            return ShopToHwnd.TryGetValue(shop.ShopKey, out mappedHwnd)
+            return ShopToHwnd.TryGetValue(shop.ShopId, out mappedHwnd)
                 && mappedHwnd == desk.Hwnd.Handle;
         }
 
@@ -295,12 +307,12 @@ namespace Bot.Automation.ChatDeskNs
                     {
                         if (!allowRebind || !desk.IsForeground)
                         {
-                            Log.ErrorWithMaxCount("店铺窗口绑定被拒绝：同一ShopKey不能绑定两个Desk: shopRef="
+                            Log.ErrorWithMaxCount("店铺窗口绑定被拒绝：同一ShopId不能绑定两个Desk: shopRef="
                                 + MyWebSocketServer.DiagnosticRef("shop", shopKey)
                                 + ", existingHwnd=" + existingHwnd + ", requestedHwnd=" + hwnd, 20);
                             return null;
                         }
-                        Log.Info("依据唯一聚焦WebView证据迁移ShopKey窗口绑定: shopRef="
+                        Log.Info("依据唯一聚焦WebView证据迁移ShopId窗口绑定: shopRef="
                             + MyWebSocketServer.DiagnosticRef("shop", shopKey)
                             + ", previousHwnd=" + existingHwnd + ", currentHwnd=" + hwnd);
                     }
@@ -314,7 +326,7 @@ namespace Bot.Automation.ChatDeskNs
                         || string.Equals(activeShopKey, shopKey, StringComparison.Ordinal)))
                     MarkActiveSeller(desk, seller, evidence, shopKey);
 
-                Log.Info("已登记ShopKey与千牛窗口: shopRef="
+                Log.Info("已登记ShopId与千牛窗口: shopRef="
                     + MyWebSocketServer.DiagnosticRef("shop", shopKey)
                     + ", seller=" + seller + ", pid=" + desk.ProcessId
                     + ", hwnd=" + hwnd + ", activeShopRef="
@@ -374,7 +386,7 @@ namespace Bot.Automation.ChatDeskNs
                 ActiveShopByHwnd[hwnd] = shopKey;
                 if (!string.Equals(previousShopKey, shopKey, StringComparison.Ordinal))
                 {
-                    Log.Info("共享千牛窗口活动ShopKey已切换: hwnd=" + hwnd
+                    Log.Info("共享千牛窗口活动ShopId已切换: hwnd=" + hwnd
                         + ", previousShopRef=" + MyWebSocketServer.DiagnosticRef("shop", previousShopKey)
                         + ", currentShopRef=" + MyWebSocketServer.DiagnosticRef("shop", shopKey)
                         + ", seller=" + seller + ", previousSeller=" + NormalizeSeller(previousSeller)

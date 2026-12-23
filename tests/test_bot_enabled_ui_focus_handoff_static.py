@@ -13,11 +13,11 @@ def test_panel_settings_can_resolve_authenticated_shopkey_during_focus_handoff()
     resolver = panel.split("internal ShopContext ResolvePanelShopContext()", 1)[1].split(
         "internal void RefreshSwitches()", 1
     )[0]
-    assert "DeskSellerBindingRegistry.GetShopKey(desk)" in resolver
-    assert "ShopContextLocator.ResolveRuntimeByShopKey(boundShopKey)" in resolver
+    assert "DeskSellerBindingRegistry.GetShopId(desk)" in resolver
+    assert "ShopContextLocator.ResolveRuntimeByShopId(boundShopId)" in resolver
     assert "DeskSellerBindingRegistry.IsMappedToDeskForReadOnlyUi(desk, boundShop)" in resolver
     assert "var seller = (DeskSellerBindingRegistry.GetSeller(desk) ?? string.Empty).Trim();" in resolver
-    assert resolver.index("GetShopKey(desk)") < resolver.index("GetSeller(desk)")
+    assert resolver.index("GetShopId(desk)") < resolver.index("GetSeller(desk)")
     assert "if (seller.Length == 0) return null;" not in resolver
 
 

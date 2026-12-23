@@ -37,7 +37,9 @@ def test_shop_authorization_uses_server_issued_random_secret_and_keeps_legacy_id
     assert "shop_key_hash TEXT PRIMARY KEY" in server
     assert "shop_identity_key TEXT NOT NULL UNIQUE" in server
     assert "runtime_client_id INTEGER NOT NULL UNIQUE" in server
-    assert 'shop_key = "qns_" + secrets.token_urlsafe(32)' in server
+    assert 'shop_access_key = "qns_" + secrets.token_urlsafe(32)' in server
+    assert 'shop_key = "qns_" + secrets.token_urlsafe(32)' not in server
+    assert 'def _shop_access_key_hash(shop_access_key: str)' in server
     assert "hashlib.sha256" in server
     assert "resolve_shop_identity" in server
     assert "bot_shop_authorization_candidates" in server
@@ -86,7 +88,7 @@ def test_runtime_auth_uses_shopkey_bearer_and_checks_legacy_shop_identity():
     assert 'client["shop_id"] != shop_identity' in auth
     assert "authenticate_client_token(credential)" in auth
     assert "sync_legacy_binding" in auth
-    assert "缺少店铺授权 ShopKey" in auth
+    assert "缺少店铺授权凭据（ShopAccessKey）" in auth
 
 
 def test_streaming_and_wecom_runtime_paths_share_the_shopkey_auth_boundary():
@@ -163,10 +165,10 @@ def test_tray_shop_manager_lists_logged_in_shops_and_verifies_shopkey_before_dpa
     tray = read("src/Bot/AssistWindow/NotifyIcon/MenuCreator/HelpMenuCreator.cs")
     assert "QN.QNSet" in tray
     assert "ShopContextLocator.ResolveRuntimeBySeller(qn)" in tray
-    assert "ShopTokenBindingService.ClaimAsync(row.Shop, key.Trim(), false)" in tray
-    assert "SaveToken(key.Trim())" in tray
+    assert "ShopTokenBindingService.ClaimAsync(row.Shop, shopAccessKey.Trim(), false)" in tray
+    assert "SaveToken(shopAccessKey.Trim())" in tray
     assert "ShopBindingManagementService.UnbindAsync(row.Shop)" in tray
-    assert "Clipboard.SetText(row.Shop.ShopKey)" in tray
+    assert "Clipboard.SetText(row.Shop.ShopId)" in tray
     assert "不会停用服务端授权，也不会删除店铺数据" in tray
 
 
@@ -182,14 +184,14 @@ def test_web_console_login_uses_shopkey_and_session_is_scoped_to_one_shop():
     service = read("services/api-control-plane/bot_web_console.py")
     login = service.split('@router.post("/api/bot-web/login")', 1)[1].split('@router.post("/api/bot-web/logout")', 1)[0]
     web_client = service.split("def _web_client(request: Request)", 1)[1].split("@router", 1)[0]
-    assert "resolve_shop_access_key(shop_key)" in login
+    assert "resolve_shop_access_key(shop_access_key)" in login
     assert 'request.session["bot_web_client_id"]' in login
     assert "resolve_shop_identity(shop_identity)" in web_client
     assert "当前店铺与 Web 登录授权不一致" in web_client
     script = read("services/api-control-plane/static/bot-web-v2.js")
     page = read("services/api-control-plane/static/bot-web.html")
     assert "qianniuBotWebShopCredential" in script
-    assert "使用服务端分配给当前店铺的 ShopKey 登录" in page
+    assert "使用服务端分配给当前店铺的 ShopAccessKey 登录" in page
     assert "qns_..." in page
 
 
@@ -198,7 +200,7 @@ def test_global_ai_endpoint_export_never_contains_shopkey_credentials():
     config = read("src/Bot/Options/CtlRobotOptions.ControlPlane.cs")
     assert '["clientToken"]' not in portability
     assert 'obj["clientToken"]' not in portability
-    assert "ShopKey 不包含在导出文件中" in portability
+    assert "ShopAccessKey 不包含在导出文件中" in portability
     assert "ShopSettingsScope.Current" in config
     assert "endpoint.ApiKey = string.Empty;" in config
     assert "SaveControlPlaneValue(ControlPlaneTokenKey" not in config
@@ -229,7 +231,7 @@ def test_shop_manager_surfaces_distinct_shopkey_authorization_failures_per_shop(
     assert "row.AuthorizationDetail" in tray
     assert "服务端授权状态" in tray
     assert "该店铺专属的新授权密钥" in tray
-    assert "服务端店铺授权中使用此身份 ID 登记" in tray
+    assert "服务端店铺授权中使用此 ShopId 登记" in tray
 
 
 def test_shop_authorization_status_does_not_fallback_to_other_shop_credentials():
@@ -305,3 +307,42 @@ def test_runtime_auth_prefers_versioned_shop_id_header_with_legacy_fallback():
     assert 'request.headers.get("x-shop-id")' in helper
     assert 'request.headers.get("x-shop-key")' in helper
     assert "canonical != legacy" in helper
+
+
+def test_shop_binding_settings_labels_canonical_identity_and_secret_separately():
+    source = read("src/Bot/Options/ShopBindingOptionsControl.cs")
+    assert '"\\nShopId：" + shop.ShopId' in source
+    assert 'Title = "管理本店 ShopAccessKey"' in source
+    assert 'ShopAccessKey 仅保存在当前店铺的 DPAPI 加密文件中' in source
+    assert '内部身份 ID' not in source
+    assert '生成 qns_ 开头的新 ShopKey' not in source
+
+
+def test_shop_authorization_status_uses_shop_id_and_classifies_current_server_errors():
+    source = read("src/Bot/ShopScope/ShopBindingManagementService.cs")
+    assert "public string ShopId { get; set; }" in source
+    assert "public string ShopKey" in source
+    assert "GetBoundShopIdsAsync" in source
+    assert "return GetBoundShopIdsAsync(ignored, tokenOverride)" in source
+    assert 'detail.IndexOf("ShopAccessKey 不存在或未授权"' in source
+    assert 'detail.IndexOf("ShopId 与当前店铺身份不匹配"' in source
+    assert 'detail.IndexOf("ShopKey 不存在或未授权"' in source
+
+
+def test_tray_authorization_status_uses_canonical_shop_ids():
+    tray = read("src/Bot/AssistWindow/NotifyIcon/WndNotifyIcon.xaml.cs")
+    menu = read("src/Bot/AssistWindow/NotifyIcon/MenuCreator/HelpMenuCreator.cs")
+    assert "GetBoundShopIdsAsync" in tray
+    assert "x.ShopId, x => x" in tray
+    assert "contexts.Any(x => string.Equals(x.ShopId, shop.ShopId" in tray
+    assert "x.ShopId" in menu
+    assert "row.Shop.ShopId" in menu
+
+
+def test_shop_token_document_rejects_conflicting_shop_id_and_legacy_shop_key():
+    source = read("src/Bot/ShopScope/ShopTokenStore.cs")
+    assert 'JsonProperty("shop_id")' in source
+    assert 'JsonProperty("shop_key")' in source
+    assert "LegacyShopKey" in source
+    assert "NormalizeDocumentShopId(document)" in source
+    assert "return false;" in source

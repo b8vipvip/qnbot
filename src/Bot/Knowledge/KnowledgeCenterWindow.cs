@@ -218,8 +218,8 @@ namespace Bot.Knowledge
                 var window = Window.GetWindow(this) as KnowledgeCenterWindow;
                 var seller = window == null ? string.Empty : (window.RequestedSeller ?? string.Empty).Trim();
                 if (seller.Length == 0) seller = KnowledgeCenterV2Context.ResolveSeller(window);
-                var shopKey = KnowledgeCenterV2Context.ResolveShopKey(window, seller);
-                if (seller.Length == 0 || shopKey.Length == 0)
+                var shopId = KnowledgeCenterV2Context.ResolveShopKey(window, seller);
+                if (seller.Length == 0 || shopId.Length == 0)
                 {
                     _grid.ItemsSource = null;
                     _detail.Text = "无法确认当前店铺ShopKey，已阻止读取未隔离的AI优化记录。";
@@ -227,7 +227,7 @@ namespace Bot.Knowledge
                     return;
                 }
 
-                var shop = ShopContextLocator.ResolveRuntimeByShopKey(shopKey);
+                var shop = ShopContextLocator.ResolveRuntimeByShopKey(shopId);
                 var sellerMatches = string.Equals(shop.SellerNick, seller, StringComparison.Ordinal)
                     || (shop.HasStableSellerId && string.IsNullOrWhiteSpace(shop.SellerNick));
                 if (!sellerMatches && !shop.HasStableSellerId
@@ -242,7 +242,7 @@ namespace Bot.Knowledge
                 var rows = new List<Row>();
                 using (ShopSettingsScope.Enter(shop))
                 {
-                    rows.AddRange(AiManualReplyOptimizationService.GetRecords(shopKey, seller, 500).Select(x => new Row
+                    rows.AddRange(AiManualReplyOptimizationService.GetRecords(shopId, seller, 500).Select(x => new Row
                     {
                         SortTime = x.CreatedAt,
                         Time = x.CreatedAtText,
@@ -257,7 +257,7 @@ namespace Bot.Knowledge
                     // Filter by the verified shop in SQL before applying the
                     // per-shop limit; a global 500-row cap can hide this shop's
                     // older history when other shops are more active.
-                    rows.AddRange(ConversationSessionLearningService.GetReportsForShop(shopKey, seller, 500)
+                    rows.AddRange(ConversationSessionLearningService.GetReportsForShop(shopId, seller, 500)
                         .Where(x => x != null)
                         .Select(x => new Row
                         {
@@ -274,7 +274,7 @@ namespace Bot.Knowledge
                 }
                 rows = rows.OrderByDescending(x => x.SortTime).Take(1000).ToList();
                 _grid.ItemsSource = rows;
-                _summary.Text = "当前店铺AI优化记录：共 " + rows.Count + " 条；ShopKey：" + shopKey;
+                _summary.Text = "当前店铺AI优化记录：共 " + rows.Count + " 条；ShopKey：" + shopId;
                 if (rows.Count > 0) _grid.SelectedIndex = 0;
                 else _detail.Text = "当前店铺暂无AI优化记录。";
             }
@@ -383,7 +383,7 @@ namespace Bot.ChromeNs
         public static event Action RecordsChanged;
 
         public static void StartForManualReply(
-            string seller, string buyer, string humanAnswer, DateTime manualAt, string shopKey = "")
+            string seller, string buyer, string humanAnswer, DateTime manualAt, string shopId = "")
         {
             seller = (seller ?? string.Empty).Trim();
             buyer = (buyer ?? string.Empty).Trim();
@@ -396,23 +396,23 @@ namespace Bot.ChromeNs
                 return;
             }
 
-            shopKey = (shopKey ?? string.Empty).Trim();
+            shopId = (shopId ?? string.Empty).Trim();
             try
             {
                 var scopedShop = ShopSettingsScope.Current;
-                var shop = shopKey.Length > 0
-                    ? ShopContextLocator.ResolveRuntimeByShopKey(shopKey)
+                var shop = shopId.Length > 0
+                    ? ShopContextLocator.ResolveRuntimeByShopKey(shopId)
                     : scopedShop ?? ShopContextLocator.ResolveRuntimeBySellerNick(seller);
                 if (shop == null) return;
                 if (scopedShop != null
                     && !string.Equals(scopedShop.ShopKey, shop.ShopKey, StringComparison.Ordinal))
                     return;
-                shopKey = shop.ShopKey;
+                shopId = shop.ShopKey;
 
                 var expectedSeller = (shop.SellerNick ?? string.Empty).Trim();
                 if (expectedSeller.Length == 0)
                 {
-                    var exactQn = ShopContextLocator.FindConnectedQnByShopKey(shopKey);
+                    var exactQn = ShopContextLocator.FindConnectedQnByShopKey(shopId);
                     expectedSeller = exactQn == null || exactQn.Seller == null
                         ? string.Empty : (exactQn.Seller.Nick ?? string.Empty).Trim();
                 }
@@ -429,20 +429,20 @@ namespace Bot.ChromeNs
                 // Manual-reply optimization is optional; never guess an ambiguous shop.
                 return;
             }
-            if (string.IsNullOrWhiteSpace(shopKey)) return;
+            if (string.IsNullOrWhiteSpace(shopId)) return;
 
             Task.Run(async () =>
             {
-                try { await RunAsync(seller, buyer, humanAnswer, manualAt, shopKey).ConfigureAwait(false); }
-                catch (Exception ex) { Log.ErrorWithMaxCount("人工接管AI即时优化失败: shopKey="
-                    + shopKey + ", seller=" + seller + ", buyer=" + buyer + ", error=" + ex.Message, 20); }
+                try { await RunAsync(seller, buyer, humanAnswer, manualAt, shopId).ConfigureAwait(false); }
+                catch (Exception ex) { Log.ErrorWithMaxCount("人工接管AI即时优化失败: shopId="
+                    + shopId + ", seller=" + seller + ", buyer=" + buyer + ", error=" + ex.Message, 20); }
             });
         }
 
         private static string BuildManualTurnKey(
-            string shopKey, string seller, string buyer, string question)
+            string shopId, string seller, string buyer, string question)
         {
-            return (shopKey ?? string.Empty).Trim()
+            return (shopId ?? string.Empty).Trim()
                 + "#" + (seller ?? string.Empty).Trim().ToLowerInvariant()
                 + "#" + (buyer ?? string.Empty).Trim().ToLowerInvariant()
                 + "#" + Normalize(question);
@@ -465,14 +465,14 @@ namespace Bot.ChromeNs
         }
 
         public static List<AiOptimizationRecordView> GetRecords(
-            string shopKey, string seller, int maxCount)
+            string shopId, string seller, int maxCount)
         {
-            shopKey = (shopKey ?? string.Empty).Trim();
+            shopId = (shopId ?? string.Empty).Trim();
             seller = (seller ?? string.Empty).Trim();
-            if (shopKey.Length == 0 || seller.Length == 0)
+            if (shopId.Length == 0 || seller.Length == 0)
                 return new List<AiOptimizationRecordView>();
             EnsureSchema();
-            BackfillLegacyShopRows(shopKey, seller);
+            BackfillLegacyShopRows(shopId, seller);
             var take = Math.Max(1, Math.Min(MaxRecords, maxCount <= 0 ? 300 : maxCount));
             try
             {
@@ -481,10 +481,10 @@ namespace Bot.ChromeNs
                     return (DbHelper.Db.Select(
                         typeof(AiOptimizationRecordEntity),
                         "where ShopKey = ? and Seller = ? order by UpdatedAtTicks desc limit " + take,
-                        shopKey, seller) ?? new List<object>())
+                        shopId, seller) ?? new List<object>())
                         .OfType<AiOptimizationRecordEntity>()
                         .Where(x => x != null
-                            && string.Equals(x.ShopKey, shopKey, StringComparison.Ordinal)
+                            && string.Equals(x.ShopKey, shopId, StringComparison.Ordinal)
                             && string.Equals(x.Seller, seller, StringComparison.Ordinal))
                         .Select(ToView)
                         .ToList();
@@ -497,20 +497,20 @@ namespace Bot.ChromeNs
             }
         }
 
-        private static void BackfillLegacyShopRows(string shopKey, string seller)
+        private static void BackfillLegacyShopRows(string shopId, string seller)
         {
             try
             {
                 var resolved = ShopContextLocator.ResolveRuntimeBySellerNick(seller);
                 if (resolved == null
-                    || !string.Equals(resolved.ShopKey, shopKey, StringComparison.Ordinal))
+                    || !string.Equals(resolved.ShopKey, shopId, StringComparison.Ordinal))
                     return;
                 lock (DbSync)
                 {
                     DbHelper.Db.Execute(
                         "update AiOptimizationRecordEntity set ShopKey = ? "
                         + "where Seller = ? and (ShopKey is null or ShopKey = '')",
-                        shopKey, seller);
+                        shopId, seller);
                 }
             }
             catch (AmbiguousShopIdentityException)
@@ -551,15 +551,15 @@ namespace Bot.ChromeNs
         }
 
         private static async Task RunAsync(
-            string seller, string buyer, string humanAnswer, DateTime manualAt, string shopKey)
+            string seller, string buyer, string humanAnswer, DateTime manualAt, string shopId)
         {
-            var shop = ShopContextLocator.ResolveRuntimeByShopKey(shopKey);
+            var shop = ShopContextLocator.ResolveRuntimeByShopKey(shopId);
             using (ShopSettingsScope.Enter(shop))
-                await RunScopedAsync(seller, buyer, humanAnswer, manualAt, shopKey).ConfigureAwait(false);
+                await RunScopedAsync(seller, buyer, humanAnswer, manualAt, shopId).ConfigureAwait(false);
         }
 
         private static async Task RunScopedAsync(
-            string seller, string buyer, string humanAnswer, DateTime manualAt, string shopKey)
+            string seller, string buyer, string humanAnswer, DateTime manualAt, string shopId)
         {
             if (manualAt == DateTime.MinValue) manualAt = DateTime.Now;
             await Task.Delay(120).ConfigureAwait(false);
@@ -568,7 +568,7 @@ namespace Bot.ChromeNs
             var cards = BotConversationHistoryStore.LoadRange(seller, buyer, from, manualAt.AddSeconds(1), 100);
             var question = BuildRecentBuyerQuestion(turns, cards, manualAt);
             if (string.IsNullOrWhiteSpace(question)) return;
-            var key = BuildManualTurnKey(shopKey, seller, buyer, question);
+            var key = BuildManualTurnKey(shopId, seller, buyer, question);
             if (!TryReserveManualTurn(key, DateTime.Now)) return;
             var transcript = BuildTranscriptBeforeHuman(turns, cards, humanAnswer, manualAt);
 
@@ -586,7 +586,7 @@ namespace Bot.ChromeNs
                     seller, buyer, "failed",
                     "后台AI对照请求异常：问题=" + Redact(question)
                         + "；错误=" + Redact(Clean(ex.Message, 600)),
-                    true, shopKey);
+                    true, shopId);
                 throw;
             }
             var aiAnswer = StripAi(Clean(rawAiAnswer, 2400));
@@ -597,20 +597,20 @@ namespace Bot.ChromeNs
                     seller, buyer, "failed",
                     "后台AI对照未生成有效答案：问题=" + Redact(question)
                         + "；失败原因=" + Redact(failure),
-                    true, shopKey);
+                    true, shopId);
                 return;
             }
-            ShowCompareOnlyAnswer(seller, buyer, question, aiAnswer, shopKey);
+            ShowCompareOnlyAnswer(seller, buyer, question, aiAnswer, shopId);
             MessageProcessingTraceService.RecordLearningComparison(
                 seller, buyer, "generated_only",
                 "后台AI对照答案已生成（仅用于学习，不可发送）：问题=" + Redact(question)
                     + "；AI对照答案=" + Redact(aiAnswer)
                     + "；人工实际回复=" + Redact(humanAnswer),
-                false, shopKey);
+                false, shopId);
 
             var entity = new AiOptimizationRecordEntity
             {
-                EntityId = Guid.NewGuid().ToString("N"), ShopKey = shopKey, Seller = seller, Buyer = buyer,
+                EntityId = Guid.NewGuid().ToString("N"), ShopKey = shopId, Seller = seller, Buyer = buyer,
                 Question = Redact(question), AiAnswer = Redact(aiAnswer), HumanAnswer = Redact(humanAnswer),
                 Status = "正在分析", CreatedAtTicks = DateTime.Now.Ticks, UpdatedAtTicks = DateTime.Now.Ticks
             };
@@ -689,7 +689,7 @@ namespace Bot.ChromeNs
                     "后台AI对照分析完成：问题=" + Redact(question)
                         + "；准确度=" + entity.AccuracyScore.ToString("0")
                         + "；知识新增/更新=" + applied + "；跳过=" + skipped,
-                    true, shopKey);
+                    true, shopId);
                 Log.Info("人工接管AI即时优化完成: seller=" + seller + ", buyer=" + buyer
                     + ", accuracy=" + entity.AccuracyScore.ToString("0") + ", applied=" + applied + ", skipped=" + skipped);
             }
@@ -701,7 +701,7 @@ namespace Bot.ChromeNs
                     seller, buyer, "failed",
                     "后台AI对照分析失败：问题=" + Redact(question)
                         + "；错误=" + Redact(Clean(ex.Message, 600)),
-                    true, shopKey);
+                    true, shopId);
                 throw;
             }
         }
@@ -781,11 +781,11 @@ namespace Bot.ChromeNs
         }
 
         private static void ShowCompareOnlyAnswer(
-            string seller, string buyer, string question, string answer, string shopKey)
+            string seller, string buyer, string question, string answer, string shopId)
         {
-            if (Application.Current == null || string.IsNullOrWhiteSpace(shopKey)) return;
+            if (Application.Current == null || string.IsNullOrWhiteSpace(shopId)) return;
             ShopContext shop;
-            try { shop = ShopContextLocator.ResolveRuntimeByShopKey(shopKey); }
+            try { shop = ShopContextLocator.ResolveRuntimeByShopKey(shopId); }
             catch { return; }
             try
             {
@@ -795,7 +795,7 @@ namespace Bot.ChromeNs
                     {
                         using (ShopSettingsScope.Enter(shop))
                         {
-                            var qn = ShopContextLocator.FindConnectedQnByShopKey(shopKey);
+                            var qn = ShopContextLocator.FindConnectedQnByShopKey(shopId);
                             if (qn == null || qn.Seller == null
                                 || !string.Equals((qn.Seller.Nick ?? string.Empty).Trim(),
                                     seller, StringComparison.Ordinal)
@@ -1047,7 +1047,7 @@ namespace Bot.ChromeNs
         }
 
         private static bool MatchesRecentBotAnswer(
-            string shopKey, string seller, string buyer, IEnumerable<string> variants,
+            string shopId, string seller, string buyer, IEnumerable<string> variants,
             QNChatMessage message, DateTime receivedAt)
         {
             var sourceVariants = (variants ?? Enumerable.Empty<string>())
@@ -1059,11 +1059,11 @@ namespace Bot.ChromeNs
             // races cannot promote our own fallback into a "manual" seller reply.
             foreach (var variant in sourceVariants)
             {
-                if (SendDeliveryWatchdog.ConfirmObservedSellerEcho(seller, buyer, variant, shopKey, message, receivedAt))
+                if (SendDeliveryWatchdog.ConfirmObservedSellerEcho(seller, buyer, variant, shopId, message, receivedAt))
                     return true;
                 var canonical = BotOutboundMessageFormatter.EnsureAiMarker(StripAi(variant));
                 if (!string.Equals(canonical, variant, StringComparison.Ordinal)
-                    && SendDeliveryWatchdog.ConfirmObservedSellerEcho(seller, buyer, canonical, shopKey, message, receivedAt))
+                    && SendDeliveryWatchdog.ConfirmObservedSellerEcho(seller, buyer, canonical, shopId, message, receivedAt))
                     return true;
             }
 
@@ -1073,7 +1073,7 @@ namespace Bot.ChromeNs
             try
             {
                 List<BotConversationHistoryEntity> recent;
-                if (!BotConversationHistoryStore.TryLoadRecent(shopKey, seller, buyer, 30, out recent))
+                if (!BotConversationHistoryStore.TryLoadRecent(shopId, seller, buyer, 30, out recent))
                     return true; // Unknown history is not proof that this was a human-authored reply.
                 return recent.Any(x => x != null && values.Contains(Normalize(StripAi(x.Answer))));
             }

@@ -16,46 +16,46 @@ namespace Bot.AssistWindow.Widget
             if (desk == null || desk.Hwnd == null) return;
 
             var seller = DeskSellerBindingRegistry.GetSeller(desk);
-            var shopKey = DeskSellerBindingRegistry.GetShopKey(desk);
+            var shopId = DeskSellerBindingRegistry.GetShopId(desk);
             // Settings are read-only: when the exact authenticated ShopId->HWND mapping
             // already exists, do not block on a transient CDP focus-probe gap.
             // Native send authorization continues to require the focused WebView proof.
-            if (string.IsNullOrWhiteSpace(shopKey))
-                shopKey = DeskSellerBindingRegistry.ResolveMappedShopKeyForReadOnlyUi(desk);
-            if (string.IsNullOrWhiteSpace(shopKey))
+            if (string.IsNullOrWhiteSpace(shopId))
+                shopId = DeskSellerBindingRegistry.ResolveMappedShopIdForReadOnlyUi(desk);
+            if (string.IsNullOrWhiteSpace(shopId))
             {
-                shopKey = QnAccountFinder.ResolveShopKeyForWindow(
+                shopId = QnAccountFinder.ResolveShopIdForWindow(
                     desk.ProcessId, desk.Hwnd.Handle, desk.WndTitle);
-                if (!string.IsNullOrWhiteSpace(shopKey))
+                if (!string.IsNullOrWhiteSpace(shopId))
                 {
                     try
                     {
-                        var context = ShopContextLocator.ResolveRuntimeByShopKey(shopKey);
+                        var context = ShopContextLocator.ResolveRuntimeByShopId(shopId);
                         seller = (context.SellerNick ?? string.Empty).Trim();
                         if (DeskSellerBindingRegistry.BindResolvedSeller(
-                            desk, seller, "settings-window-shopkey-identity", shopKey) == null)
+                            desk, seller, "settings-window-shopid-identity", shopId) == null)
                         {
                             seller = string.Empty;
-                            shopKey = string.Empty;
+                            shopId = string.Empty;
                         }
                     }
                     catch
                     {
                         seller = string.Empty;
-                        shopKey = string.Empty;
+                        shopId = string.Empty;
                     }
                 }
             }
             else if (string.IsNullOrWhiteSpace(seller))
             {
-                try { seller = (ShopContextLocator.ResolveRuntimeByShopKey(shopKey).SellerNick ?? string.Empty).Trim(); }
+                try { seller = (ShopContextLocator.ResolveRuntimeByShopId(shopId).SellerNick ?? string.Empty).Trim(); }
                 catch { seller = string.Empty; }
             }
 
-            if (string.IsNullOrWhiteSpace(seller) || string.IsNullOrWhiteSpace(shopKey)
+            if (string.IsNullOrWhiteSpace(seller) || string.IsNullOrWhiteSpace(shopId)
                 || QnAccountFinder.IsGenericReceptionTitle(seller))
             {
-                var identityReason = string.IsNullOrWhiteSpace(shopKey)
+                var identityReason = string.IsNullOrWhiteSpace(shopId)
                     ? "shop_id_unresolved"
                     : (string.IsNullOrWhiteSpace(seller) || QnAccountFinder.IsGenericReceptionTitle(seller)
                         ? "seller_display_unresolved"
@@ -67,12 +67,12 @@ namespace Bot.AssistWindow.Widget
                     + ", titleClass=" + (QnAccountFinder.IsGenericReceptionTitle(desk.WndTitle) ? "generic" : "specific")
                     + ", shopRef=none");
                 var guidance = identityReason == "shop_id_unresolved"
-                    ? "当前窗口没有提供可唯一映射的 ShopKey。请在该千牛接待窗口切换到对应店铺会话，或确认系统能通过稳定 TargetId/ShopKey 身份证据解析出对应店铺。"
+                    ? "当前窗口没有提供可唯一映射的 ShopId。请在该千牛接待窗口切换到对应店铺会话，或确认系统能通过稳定 TargetId/ShopId 身份证据解析出对应店铺。"
                     : "当前窗口的卖家显示身份不完整。请确认千牛账号已登录，并在对应接待窗口切换一次店铺会话。";
                 MessageBox.Show(
                     "当前千牛接待窗口已经检测到，但尚未能唯一确认对应的店铺身份。\n\n"
                     + guidance + "\n"
-                    + "若多个店铺使用相同昵称，系统必须依靠稳定 TargetId/ShopKey 身份映射区分，不能仅凭昵称猜测。"
+                    + "若多个店铺使用相同昵称，系统必须依靠稳定 TargetId/ShopId 身份映射区分，不能仅凭昵称猜测。"
                     + "在身份确认前，Bot 不会打开可能属于其他店铺的设置，也不会放宽跨店安全校验。",
                     "店铺身份尚未唯一确认",
                     MessageBoxButton.OK,
@@ -83,11 +83,11 @@ namespace Bot.AssistWindow.Widget
             // Settings are scoped by the exact ShopContext and Desk mapping. Opening a
             // settings dialog is not evidence that the embedded WebView is focused and must
             // not manufacture a fresh runtime focus proof or steal the active seller from
-            // another ShopKey.
+            // another ShopId.
             ShopContext shopContext;
             try
             {
-                shopContext = ShopContextLocator.ResolveRuntimeByShopKey(shopKey);
+                shopContext = ShopContextLocator.ResolveRuntimeByShopId(shopId);
             }
             catch
             {
@@ -101,8 +101,8 @@ namespace Bot.AssistWindow.Widget
 
             if (!DeskSellerBindingRegistry.IsMappedToDeskForReadOnlyUi(desk, shopContext))
             {
-                Log.Info("店铺设置入口拒绝：当前Desk未绑定到所选ShopKey: status=settings_scope_desk_mapping_missing"
-                    + ", shopRef=" + MyWebSocketServer.DiagnosticRef("shop", shopKey)
+                Log.Info("店铺设置入口拒绝：当前Desk未绑定到所选ShopId: status=settings_scope_desk_mapping_missing"
+                    + ", shopRef=" + MyWebSocketServer.DiagnosticRef("shop", shopId)
                     + ", processId=" + desk.ProcessId
                     + ", hwnd=" + desk.Hwnd.Handle);
                 MessageBox.Show(

@@ -206,7 +206,7 @@ def _client_by_token(
 
 
 def _shop_identity_for_runtime_client(conn, client_id: int) -> str:
-    # Prefer the new one-to-one ShopKey registry; keep the old binding lookup
+    # Prefer the one-to-one ShopId authorization registry; keep the old binding lookup
     # only for runtime principals that have not completed the rolling migration.
     tables = conn.execute(
         "SELECT 1 FROM sqlite_master WHERE type='table' AND name='bot_shop_authorizations'"
@@ -248,14 +248,14 @@ def _runtime_client(request: Request) -> Dict[str, Any]:
         try:
             client = shop_authorization.resolve_shop_access_key(credential)
             if client["shop_id"] != shop_identity:
-                raise HTTPException(status_code=403, detail="ShopKey 与当前店铺身份不匹配")
+                raise HTTPException(status_code=403, detail="ShopId 与当前店铺身份不匹配")
             return client
         except HTTPException as auth_error:
-            if auth_error.detail != "店铺授权 ShopKey 不存在或未授权":
+            if auth_error.detail != "店铺授权 ShopAccessKey 不存在或未授权":
                 raise
     legacy = _client_by_token(credential, capture_cipher=True, request_path=request.url.path)
     if not legacy:
-        raise HTTPException(status_code=403, detail="店铺授权 ShopKey 不存在或未授权")
+        raise HTTPException(status_code=403, detail="店铺授权 ShopAccessKey 不存在或未授权")
     import bot_client_shop_binding as shop_binding
     if getattr(shop_authorization, "_cp", None) is not None:
         # Legacy compatibility is read-only and cannot reclaim migrated identities.
@@ -286,7 +286,7 @@ def _web_shops(client_id: int, shop_identity: str = "") -> List[Dict[str, Any]]:
 def _web_client(request: Request) -> Dict[str, Any]:
     session_client_id = int(request.session.get("bot_web_client_id") or 0)
     if session_client_id < 1:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="请先使用店铺 ShopKey 登录")
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="请先使用店铺 ShopAccessKey 登录")
     import bot_shop_authorization as shop_authorization
     shop_identity = shop_authorization.request_shop_id(request)
     if not shop_identity:
@@ -296,7 +296,7 @@ def _web_client(request: Request) -> Dict[str, Any]:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="当前店铺与 Web 登录授权不一致")
     session_version = int(request.session.get("bot_web_auth_version") or 0)
     if session_version != int(client.get("auth_version") or 1):
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="本店 ShopKey 已更新，请使用新 ShopKey 重新登录")
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="本店 ShopAccessKey 已更新，请使用新 ShopAccessKey 重新登录")
     return client
 
 
@@ -691,9 +691,9 @@ def bot_web_page() -> FileResponse:
 @router.post("/api/bot-web/login")
 def bot_web_login(data: TokenLoginInput, request: Request) -> Dict[str, Any]:
     _rate_limit_login(request)
-    shop_key = data.token.strip()
+    shop_access_key = data.token.strip()
     import bot_shop_authorization as shop_authorization
-    client = shop_authorization.resolve_shop_access_key(shop_key)
+    client = shop_authorization.resolve_shop_access_key(shop_access_key)
     _clear_login_attempts(request)
     request.session["bot_web_client_id"] = int(client["id"])
     request.session["bot_web_client_name"] = str(client["name"])
@@ -923,14 +923,14 @@ def runtime_bot_web_sync(
     client_id = int(client["id"])
     requested_shop_key = _safe(data.shop_key, 64)
     if not requested_shop_key:
-        raise HTTPException(status_code=400, detail="缺少有效的 ShopKey")
+        raise HTTPException(status_code=400, detail="缺少有效的 ShopId（X-Shop-Id）")
     # The middleware also enforces this binding from X-Shop-Key. Repeat the
     # check at the data boundary so direct route invocation or a missing header
     # cannot persist another shop's messages under this token.
     with _cp.db() as conn:
         bound_shop_key = _shop_identity_for_runtime_client(conn, client_id)
     if not bound_shop_key or bound_shop_key != requested_shop_key:
-        raise HTTPException(status_code=403, detail="当前 ShopKey 授权主体与请求店铺不匹配")
+        raise HTTPException(status_code=403, detail="当前 ShopId 授权主体与请求店铺不匹配")
     _ensure_state(client_id)
     status_data = dict(data.status or {})
     current_settings = dict(data.current_settings or {})
@@ -954,7 +954,7 @@ def runtime_bot_web_sync(
             bound_shop_key = _shop_identity_for_runtime_client(conn, client_id)
             if bound_shop_key and bound_shop_key == data.shop_key:
                 # Keep the legacy per-token row for rolling-upgrade compatibility,
-                # but register the physical device in the ShopKey tenant directory.
+                # but register the physical device in the ShopId tenant directory.
                 conn.execute("""INSERT INTO bot_knowledge_v2_devices(client_id,shop_key,device_id,last_seen_at)
                     VALUES(?,?,?,?) ON CONFLICT(client_id,shop_key,device_id) DO UPDATE SET last_seen_at=excluded.last_seen_at""",
                     (client_id,data.shop_key,device_id,_now()))
@@ -1042,7 +1042,7 @@ def admin_bot_web_create_client(
 ) -> Dict[str, Any]:
     raise HTTPException(
         status_code=410,
-        detail="独立客户端令牌已取消。请使用【店铺授权】为每个店铺签发 ShopKey。",
+        detail="独立客户端令牌已取消。请使用【店铺授权】为每个店铺签发 ShopAccessKey。",
     )
 
 
@@ -1053,7 +1053,7 @@ def admin_bot_web_reveal_token(
 ) -> Dict[str, Any]:
     raise HTTPException(
         status_code=410,
-        detail="不再提供客户端令牌。请在【店铺授权】中为对应店铺签发 ShopKey。",
+        detail="不再提供客户端令牌。请在【店铺授权】中为对应店铺签发 ShopAccessKey。",
     )
 
 
@@ -1064,5 +1064,5 @@ def admin_bot_web_rotate_token(
 ) -> Dict[str, Any]:
     raise HTTPException(
         status_code=410,
-        detail="不再轮换客户端令牌。请在【店铺授权】中为对应店铺重新签发 ShopKey。",
+        detail="不再轮换客户端令牌。请在【店铺授权】中为对应店铺重新签发 ShopAccessKey。",
     )

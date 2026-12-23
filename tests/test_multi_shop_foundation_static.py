@@ -48,9 +48,9 @@ def test_scoped_path_provider_creates_global_shop_and_compatibility_boundaries()
         'Path.Combine(UserDataRoot, "global")',
         'Path.Combine(UserDataRoot, "shops")',
         'Path.Combine(GlobalRoot, "shops.json")',
-        'Path.Combine(ShopsRoot, shopKey)',
-        'GetShopRoot(shop.ShopKey)',
-        'ValidateShopKey(shopKey)',
+        'Path.Combine(ShopsRoot, shopId)',
+        'GetShopRoot(shop.ShopId)',
+        'ValidateShopId(shopId)',
         'GetShopDirectory(shop, "config")',
         'GetShopDirectory(shop, "knowledge")',
         'GetShopDirectory(shop, "rules")',
@@ -112,7 +112,7 @@ def test_shop_context_exposes_one_canonical_shop_id_and_legacy_name_is_same_valu
     source = read("src/Bot/ShopScope/ShopContext.cs")
     assert "public string ShopId { get; private set; }" in source
     assert "public string ShopKey { get { return ShopId; } }" in source
-    assert "ShopId = Require(shopKey, nameof(shopKey));" in source
+    assert "ShopId = Require(shopId, nameof(shopId));" in source
     assert "the exact same value" in source
     assert "must never be treated as an authentication secret" in source
 
@@ -141,3 +141,22 @@ def test_canonical_shop_identity_migration_contract_forbids_nickname_based_auto_
     assert "must never be shown to users" in doc
     assert "never merge on display name/nickname alone" in doc
     assert "rollback journal" in doc
+
+
+def test_shop_settings_document_dual_writes_canonical_shop_id_and_legacy_alias():
+    source = read("src/Bot/ShopScope/ShopScopedSettingsStore.cs")
+    assert 'JsonProperty("shop_id")' in source
+    assert 'JsonProperty("shop_key")' in source
+    assert "ShopId = _shop.ShopId" in source
+    assert "LegacyShopKey = _shop.ShopId" in source
+    assert '"qianniu" + "-ai-bot|shop-settings|" + _shop.ShopId' in source
+    assert "document.ShopId, _shop.ShopId" in source
+
+
+def test_shop_profile_registry_rejects_conflicting_legacy_shop_key_alias():
+    profile = read("src/Bot/ShopScope/ShopProfile.cs")
+    store = read("src/Bot/ShopScope/ShopProfileStore.cs")
+    assert 'JsonProperty("shop_id")' in profile
+    assert 'JsonProperty("shop_key")' in profile
+    assert "LegacyShopKey" in profile
+    assert "Shop registry shop_id conflicts with legacy shop_key." in store

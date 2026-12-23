@@ -18,7 +18,8 @@ def test_bidirectional_configuration_modules_follow_the_consistency_standard():
     assert "def _reconcile_desired(" in ai_server
     assert "conflicts_json" in ai_server
     assert 'conn.execute("BEGIN IMMEDIATE")' in ai_server
-    assert "_require_shop_scope(conn, client_id, x_shop_key)" in ai_server
+    assert "bot_shop_authorization.request_shop_id(request)" in ai_server
+    assert "_require_shop_scope(conn, client_id, shop_id)" in ai_server
     assert 'request.Headers.TryAddWithoutValidation("X-Shop-Key", state.Shop.ShopKey)' in ai_client
     assert 'ApplyDesiredSettings(desired, payload["current_settings"] as JObject)' in ai_client
     assert "WasUnchanged(live, sent," in ai_client
@@ -32,7 +33,8 @@ def test_bidirectional_configuration_modules_follow_the_consistency_standard():
     assert "conflicts_json" in store_server
     assert "expected_revision: int" in store_server
     assert 'conn.execute("BEGIN IMMEDIATE")' in store_server
-    assert "_require_shop_scope(conn, client_id, x_shop_key)" in store_server
+    assert "bot_shop_authorization.request_shop_id(request)" in store_server
+    assert "_require_shop_scope(conn, client_id, shop_id)" in store_server
     assert "latestLocalHash" in store_client
     assert "跳过旧响应" in store_client
     assert 'request.Headers.TryAddWithoutValidation("X-Shop-Key", shop.ShopKey)' in store_client

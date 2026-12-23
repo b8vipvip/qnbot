@@ -64,8 +64,8 @@ namespace Bot.AssistWindow.NotifyIcon.MenuCreator
                     try
                     {
                         var shop = ShopContextLocator.ResolveRuntimeBySeller(qn);
-                        if (shop == null || string.IsNullOrWhiteSpace(shop.ShopKey)
-                            || rows.Any(x => string.Equals(x.Shop.ShopKey, shop.ShopKey, StringComparison.Ordinal)))
+                        if (shop == null || string.IsNullOrWhiteSpace(shop.ShopId)
+                            || rows.Any(x => string.Equals(x.Shop.ShopId, shop.ShopId, StringComparison.Ordinal)))
                             continue;
                         rows.Add(new LocalShopManagementRow
                         {
@@ -136,7 +136,7 @@ namespace Bot.AssistWindow.NotifyIcon.MenuCreator
                         {
                             var index = grid.Rows.Add(
                                 row.DisplayName,
-                                row.Shop.ShopKey,
+                                row.Shop.ShopId,
                                 string.IsNullOrWhiteSpace(row.AuthorizationStatus)
                                     ? (row.Bound ? "已授权" : "尚未验证")
                                     : row.AuthorizationStatus);
@@ -163,11 +163,11 @@ namespace Bot.AssistWindow.NotifyIcon.MenuCreator
                     {
                         var row = selected();
                         if (row == null) return;
-                        var key = PromptShopKey(dialog, row.DisplayName);
-                        if (string.IsNullOrWhiteSpace(key)) return;
+                        var shopAccessKey = PromptShopAccessKey(dialog, row.DisplayName);
+                        if (string.IsNullOrWhiteSpace(shopAccessKey)) return;
                         try
                         {
-                            var result = await ShopTokenBindingService.ClaimAsync(row.Shop, key.Trim(), false);
+                            var result = await ShopTokenBindingService.ClaimAsync(row.Shop, shopAccessKey.Trim(), false);
                             if (result == null || !result.Success)
                             {
                                 MessageBox.Show(dialog, "授权密钥验证失败，未保存：\\n" + (result == null ? "无验证结果" : result.Error)
@@ -175,12 +175,12 @@ namespace Bot.AssistWindow.NotifyIcon.MenuCreator
                                     "绑定失败", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                                 return;
                             }
-                            new ShopControlPlaneConnectionStore(row.Shop, paths).SaveToken(key.Trim());
+                            new ShopControlPlaneConnectionStore(row.Shop, paths).SaveToken(shopAccessKey.Trim());
                             row.Bound = true;
                             row.AuthorizationStatus = "已授权";
                             row.AuthorizationDetail = "本店服务端授权密钥验证成功。";
                             render();
-                            MessageBox.Show(dialog, "当前店铺授权密钥验证成功并已使用 DPAPI 安全保存。其他店铺及其数据不受影响。",
+                            MessageBox.Show(dialog, "当前ShopAccessKey验证成功并已使用 DPAPI 安全保存。其他店铺及其数据不受影响。",
                                 "绑定成功", MessageBoxButtons.OK, MessageBoxIcon.Information);
                             try { await WndNotifyIcon.Inst.RefreshBoundSellerMenuAsync(); } catch { }
                         }
@@ -216,12 +216,12 @@ namespace Bot.AssistWindow.NotifyIcon.MenuCreator
                     copyIdentity.Click += (s, args) =>
                     {
                         var row = selected();
-                        if (row == null || string.IsNullOrWhiteSpace(row.Shop.ShopKey)) return;
+                        if (row == null || string.IsNullOrWhiteSpace(row.Shop.ShopId)) return;
                         try
                         {
-                            Clipboard.SetText(row.Shop.ShopKey);
+                            Clipboard.SetText(row.Shop.ShopId);
                             MessageBox.Show(dialog,
-                                "店铺内部身份 ID 已复制。若状态为“服务端尚未登记该店铺身份 ID 或当前授权密钥无效”，请在服务端店铺授权中使用此身份 ID 登记并签发该店铺专属授权密钥。",
+                                "店铺身份 ID（ShopId） 已复制。若状态为“服务端尚未登记该店铺身份 ID 或当前授权密钥无效”，请在服务端店铺授权中使用此 ShopId 登记并签发该店铺专属授权密钥。",
                                 "复制成功", MessageBoxButtons.OK, MessageBoxIcon.Information);
                         }
                         catch (Exception ex) { MessageBox.Show(dialog, "复制身份 ID 失败：" + ex.Message, "店铺管理", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
@@ -244,14 +244,14 @@ namespace Bot.AssistWindow.NotifyIcon.MenuCreator
         {
             if (rows == null) return;
             var byShop = (statuses ?? new List<ShopAuthorizationStatus>())
-                .Where(x => x != null && !string.IsNullOrWhiteSpace(x.ShopKey))
-                .GroupBy(x => x.ShopKey, StringComparer.Ordinal)
+                .Where(x => x != null && !string.IsNullOrWhiteSpace(x.ShopId))
+                .GroupBy(x => x.ShopId, StringComparer.Ordinal)
                 .ToDictionary(x => x.Key, x => x.First(), StringComparer.Ordinal);
             foreach (var row in rows)
             {
                 ShopAuthorizationStatus status;
                 if (row == null || row.Shop == null) continue;
-                if (byShop.TryGetValue(row.Shop.ShopKey, out status))
+                if (byShop.TryGetValue(row.Shop.ShopId, out status))
                 {
                     row.Bound = status.Bound;
                     row.AuthorizationStatus = status.Status;
@@ -266,7 +266,7 @@ namespace Bot.AssistWindow.NotifyIcon.MenuCreator
             }
         }
 
-        private static string PromptShopKey(IWin32Window owner, string shopName)
+        private static string PromptShopAccessKey(IWin32Window owner, string shopName)
         {
             using (var dialog = new Form())
             using (var input = new TextBox())
@@ -274,13 +274,13 @@ namespace Bot.AssistWindow.NotifyIcon.MenuCreator
             using (var ok = new Button())
             using (var cancel = new Button())
             {
-                dialog.Text = "绑定店铺授权密钥";
+                dialog.Text = "绑定ShopAccessKey";
                 dialog.StartPosition = FormStartPosition.CenterParent;
                 dialog.ClientSize = new Size(520, 150);
                 dialog.FormBorderStyle = FormBorderStyle.FixedDialog;
                 dialog.MaximizeBox = false;
                 dialog.MinimizeBox = false;
-                label.Text = "店铺：" + shopName + "\n请输入服务端为该店铺签发的授权密钥（qns_ 开头）：";
+                label.Text = "店铺：" + shopName + "\n请输入服务端为该店铺签发的 ShopAccessKey（qns_ 开头）：";
                 label.SetBounds(16, 14, 488, 38);
                 input.SetBounds(16, 58, 488, 24);
                 input.UseSystemPasswordChar = true;
@@ -350,7 +350,7 @@ namespace Bot.AssistWindow.NotifyIcon.MenuCreator
                     };
                     var hint = new Label
                     {
-                        Text = "这里仅配置服务端地址。店铺授权由各店铺 ShopKey 独立完成；请在【客户端配置 → 店铺管理】中单独绑定每个店铺的服务端授权密钥，同一店铺可在多台设备使用。",
+                        Text = "这里仅配置服务端地址。店铺授权由各店铺 ShopAccessKey 独立完成；请在【客户端配置 → 店铺管理】中单独绑定每个店铺的服务端授权密钥，同一店铺可在多台设备使用。",
                         AutoSize = false,
                         Location = new Point(18, 82),
                         Size = new Size(464, 48)

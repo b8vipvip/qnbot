@@ -50,7 +50,7 @@ namespace Bot.Options
                     BuildControlPlaneExportJson().ToString(Formatting.Indented),
                     new UTF8Encoding(true));
                 txtControlPlaneStatus.Text = "统一 API 配置已导出：" + dlg.FileName
-                    + "\nShopKey 不包含在导出文件中，仍由各店铺独立保存。";
+                    + "\nShopAccessKey 不包含在导出文件中，仍由各店铺独立保存。";
                 Log.Info("统一API配置已导出：" + dlg.FileName);
             }
             catch (Exception ex)
@@ -80,7 +80,7 @@ namespace Bot.Options
                 }
 
                 txtControlPlaneUrl.Text = (obj["serverUrl"] ?? obj["url"] ?? string.Empty).ToString();
-                // Legacy clientToken/token fields are intentionally ignored. ShopKey remains per-shop DPAPI state.
+                // Legacy clientToken/token fields are intentionally ignored. ShopAccessKey remains per-shop DPAPI state.
                 txtControlPlaneTextRoute.Text = (obj["textRoute"] ?? "text-default").ToString();
                 txtControlPlaneVisionRoute.Text = (obj["visionRoute"] ?? "vision-default").ToString();
                 bool visionEnabled;
@@ -94,7 +94,7 @@ namespace Bot.Options
                 var endpoint = BuildControlPlaneEndpoint(out error);
                 if (endpoint == null) throw new Exception(error);
                 SaveControlPlaneConfiguration(endpoint);
-                txtControlPlaneStatus.Text = "统一 API 配置已导入并保存。店铺 ShopKey 不会从旧配置文件导入，请在本店设置中单独授权。建议立即点击【测试连接与文本调用】。";
+                txtControlPlaneStatus.Text = "统一 API 配置已导入并保存。店铺 ShopAccessKey 不会从旧配置文件导入，请在本店设置中单独授权。建议立即点击【测试连接与文本调用】。";
                 Log.Info("统一API配置已导入：" + dlg.FileName);
             }
             catch (Exception ex)

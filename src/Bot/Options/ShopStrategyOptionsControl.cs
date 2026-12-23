@@ -128,7 +128,7 @@ namespace Bot.Options
             layout.Children.Add(_items);
             Content = layout;
             Reload();
-            // The QN lifecycle owns the single ShopKey-keyed scheduler. The settings
+            // The QN lifecycle owns the single ShopId-keyed scheduler. The settings
             // page must not create a second timer keyed by a different identity string.
         }
 

@@ -204,11 +204,11 @@ def _beijing_time(value: str) -> str:
 def runtime_trace_batch(data: TraceBatchInput, request: Request) -> Dict[str, Any]:
     client = core._runtime_client(request)
     client_id = int(client["id"])
-    shop_key = _safe(bot_shop_authorization.request_shop_id(request), 160)
-    if not shop_key:
+    shop_id = _safe(bot_shop_authorization.request_shop_id(request), 160)
+    if not shop_id:
         raise HTTPException(status_code=400, detail="缺少 ShopId（X-Shop-Id）")
-    if shop_key != str(client.get("shop_key") or ""):
-        raise HTTPException(status_code=403, detail="消息追踪请求的 ShopKey 与授权店铺不匹配")
+    if shop_id != str(client.get("shop_id") or client.get("shop_key") or ""):
+        raise HTTPException(status_code=403, detail="消息追踪请求的 ShopId 与授权店铺不匹配")
 
     saved = 0
     now = _cp.iso_now()
@@ -228,7 +228,7 @@ def runtime_trace_batch(data: TraceBatchInput, request: Request) -> Dict[str, An
                 """,
                 (
                     client_id,
-                    shop_key,
+                    shop_id,
                     event_id,
                     trace_id,
                     _safe(event.seller, 160),
@@ -249,7 +249,7 @@ def runtime_trace_batch(data: TraceBatchInput, request: Request) -> Dict[str, An
             if cursor.rowcount > 0:
                 saved += 1
     _cleanup(client_id)
-    return {"ok": True, "saved": saved, "shop_key": shop_key}
+    return {"ok": True, "saved": saved, "shop_id": shop_id, "shop_key": shop_id}
 
 
 @router.get("/api/admin/message-processing-traces")

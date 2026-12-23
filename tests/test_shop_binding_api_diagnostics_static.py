@@ -15,7 +15,7 @@ def test_shop_binding_exposes_api_and_ai_answer_chain_diagnostics():
     assert "RunDiagnosticAsync(false)" in ui
     assert "RunDiagnosticAsync(true)" in ui
     assert "GetSavedTokenForDiagnostics" in ui
-    assert "管理本店 ShopKey" in ui
+    assert "本店配置已保存。当前 ShopId" in ui
     assert "_manageToken.Click += ManageToken_Click" in ui
     assert "客户端不会向服务端提交可伪造的身份认领请求" in ui
     assert "需要管理员登记店铺" in ui
@@ -43,7 +43,7 @@ def test_diagnostics_use_shop_auth_and_the_real_text_default_gateway():
 
 def test_ai_chain_diagnostic_sends_to_current_buyer_through_production_path():
     service = read("src/Bot/ShopScope/ShopApiDiagnosticsService.cs")
-    assert "ShopContextLocator.FindConnectedQnByShopKey(shop.ShopId)" in service
+    assert "ShopContextLocator.FindConnectedQnByShopId(shop.ShopId)" in service
     assert "ShopIdentityResolver.Resolve(qn.Seller).ShopId" in service
     assert "resolvedShopId, shop.ShopId" in service
     assert "qn.GetCurrentConversationID()" in service

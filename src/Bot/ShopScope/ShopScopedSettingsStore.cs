@@ -36,7 +36,7 @@ namespace Bot.ShopScope
         public bool TryGetString(string key, out string value)
         {
             key = RequireKey(key);
-            using (Locks.Enter(_shop.ShopKey))
+            using (Locks.Enter(_shop.ShopId))
             {
                 var document = Load();
                 return document.Values.TryGetValue(key, out value);
@@ -46,7 +46,7 @@ namespace Bot.ShopScope
         public void SetString(string key, string value)
         {
             key = RequireKey(key);
-            using (Locks.Enter(_shop.ShopKey))
+            using (Locks.Enter(_shop.ShopId))
             {
                 var document = Load();
                 document.Values[key] = value ?? string.Empty;
@@ -58,7 +58,7 @@ namespace Bot.ShopScope
         public bool Remove(string key)
         {
             key = RequireKey(key);
-            using (Locks.Enter(_shop.ShopKey))
+            using (Locks.Enter(_shop.ShopId))
             {
                 var document = Load();
                 if (!document.Values.Remove(key)) return false;
@@ -70,7 +70,7 @@ namespace Bot.ShopScope
 
         public IDictionary<string, string> ExportValues()
         {
-            using (Locks.Enter(_shop.ShopKey))
+            using (Locks.Enter(_shop.ShopId))
             {
                 return new Dictionary<string, string>(Load().Values, StringComparer.Ordinal);
             }
@@ -78,7 +78,7 @@ namespace Bot.ShopScope
 
         public void ReplaceValues(IDictionary<string, string> values)
         {
-            using (Locks.Enter(_shop.ShopKey))
+            using (Locks.Enter(_shop.ShopId))
             {
                 var document = NewDocument();
                 document.Values = NormalizeValues(values);
@@ -90,7 +90,7 @@ namespace Bot.ShopScope
         public void MergeValues(IDictionary<string, string> values, bool overwrite)
         {
             if (values == null) return;
-            using (Locks.Enter(_shop.ShopKey))
+            using (Locks.Enter(_shop.ShopId))
             {
                 var document = Load();
                 foreach (var pair in NormalizeValues(values))
@@ -127,8 +127,8 @@ namespace Bot.ShopScope
                     var recovered = ReadAndValidate(backupPath);
                     PromoteVerifiedBackup(backupPath);
                     Log.ErrorWithMaxCount(
-                        "本店设置主文件不可读取，已从经过 DPAPI/ShopKey 校验的原子备份恢复: shopKey="
-                        + _shop.ShopKey + ", primary=" + SafeError(primaryFailure == null ? string.Empty : primaryFailure.Message),
+                        "本店设置主文件不可读取，已从经过 DPAPI/ShopId 校验的原子备份恢复: shopId="
+                        + _shop.ShopId + ", primary=" + SafeError(primaryFailure == null ? string.Empty : primaryFailure.Message),
                         5);
                     return recovered;
                 }
@@ -200,7 +200,8 @@ namespace Bot.ShopScope
             {
                 Schema = Schema,
                 SchemaVersion = SchemaVersion,
-                ShopKey = _shop.ShopKey,
+                ShopId = _shop.ShopId,
+                LegacyShopKey = _shop.ShopId,
                 Algorithm = Algorithm,
                 UpdatedAtUtc = DateTime.UtcNow,
                 ProtectedValues = string.Empty,
@@ -213,7 +214,8 @@ namespace Bot.ShopScope
         {
             document.Schema = Schema;
             document.SchemaVersion = SchemaVersion;
-            document.ShopKey = _shop.ShopKey;
+            document.ShopId = _shop.ShopId;
+            document.LegacyShopKey = _shop.ShopId;
             document.Algorithm = Algorithm;
             document.Values = document.Values ?? new Dictionary<string, string>(StringComparer.Ordinal);
             document.ValueCount = document.Values.Count;
@@ -271,7 +273,7 @@ namespace Bot.ShopScope
 
         private byte[] Entropy()
         {
-            return Encoding.UTF8.GetBytes("qianniu" + "-ai-bot|shop-settings|" + _shop.ShopKey);
+            return Encoding.UTF8.GetBytes("qianniu" + "-ai-bot|shop-settings|" + _shop.ShopId);
         }
 
         private void Validate(SettingsDocument document)
@@ -280,12 +282,25 @@ namespace Bot.ShopScope
                 || (!string.Equals(document.Schema, Schema, StringComparison.Ordinal)
                     && !string.Equals(document.Schema, LegacySchema, StringComparison.Ordinal))
                 || document.SchemaVersion != SchemaVersion
-                || !string.Equals(document.ShopKey, _shop.ShopKey, StringComparison.Ordinal)
+                || !NormalizeDocumentShopId(document)
+                || !string.Equals(document.ShopId, _shop.ShopId, StringComparison.Ordinal)
                 || !string.Equals(document.Algorithm, Algorithm, StringComparison.Ordinal)
                 || document.ValueCount < 0)
             {
-                throw new InvalidDataException("Shop settings file has an invalid schema or ShopKey.");
+                throw new InvalidDataException("Shop settings file has an invalid schema or ShopId.");
             }
+        }
+
+        private static bool NormalizeDocumentShopId(SettingsDocument document)
+        {
+            var legacyShopId = (document.LegacyShopKey ?? string.Empty).Trim();
+            if (string.IsNullOrWhiteSpace(document.ShopId))
+                document.ShopId = legacyShopId;
+            else if (!string.IsNullOrWhiteSpace(legacyShopId)
+                && !string.Equals(document.ShopId, legacyShopId, StringComparison.Ordinal))
+                return false;
+            document.LegacyShopKey = document.ShopId;
+            return !string.IsNullOrWhiteSpace(document.ShopId);
         }
 
         private static Dictionary<string, string> NormalizeValues(IDictionary<string, string> values)
@@ -324,8 +339,18 @@ namespace Bot.ShopScope
             [JsonProperty("schema_version")]
             public int SchemaVersion { get; set; }
 
+            [JsonProperty("shop_id")]
+            public string ShopId { get; set; }
+
             [JsonProperty("shop_key")]
-            public string ShopKey { get; set; }
+            public string LegacyShopKey { get; set; }
+
+            [JsonIgnore]
+            public string ShopKey
+            {
+                get { return ShopId; }
+                set { if (string.IsNullOrWhiteSpace(ShopId)) ShopId = value; }
+            }
 
             [JsonProperty("algorithm")]
             public string Algorithm { get; set; }
@@ -344,7 +369,7 @@ namespace Bot.ShopScope
         }
     }
     /// <summary>
-    /// Per-ShopKey operation locks whose entries are removed when the last holder
+    /// Per-ShopId operation locks whose entries are removed when the last holder
     /// exits. This preserves same-shop serialization without retaining one monitor
     /// forever for every shop that has ever been opened.
     /// </summary>
@@ -359,20 +384,20 @@ namespace Bot.ShopScope
         private sealed class Lease : IDisposable
         {
             private readonly ShopKeyLockRegistry _owner;
-            private readonly string _shopKey;
+            private readonly string _shopId;
             private Entry _entry;
 
-            public Lease(ShopKeyLockRegistry owner, string shopKey, Entry entry)
+            public Lease(ShopKeyLockRegistry owner, string shopId, Entry entry)
             {
                 _owner = owner;
-                _shopKey = shopKey;
+                _shopId = shopId;
                 _entry = entry;
             }
 
             public void Dispose()
             {
                 var entry = Interlocked.Exchange(ref _entry, null);
-                if (entry != null) _owner.Exit(_shopKey, entry);
+                if (entry != null) _owner.Exit(_shopId, entry);
             }
         }
 
@@ -381,18 +406,18 @@ namespace Bot.ShopScope
 
         internal int Count { get { return _entries.Count; } }
 
-        internal IDisposable Enter(string shopKey)
+        internal IDisposable Enter(string shopId)
         {
-            shopKey = (shopKey ?? string.Empty).Trim();
-            if (shopKey.Length == 0) throw new ArgumentException("A ShopKey is required.", nameof(shopKey));
+            shopId = (shopId ?? string.Empty).Trim();
+            if (shopId.Length == 0) throw new ArgumentException("A ShopId is required.", nameof(shopId));
             while (true)
             {
-                var entry = _entries.GetOrAdd(shopKey, _ => new Entry());
+                var entry = _entries.GetOrAdd(shopId, _ => new Entry());
                 Interlocked.Increment(ref entry.RefCount);
                 Entry current;
-                if (!_entries.TryGetValue(shopKey, out current) || !ReferenceEquals(current, entry))
+                if (!_entries.TryGetValue(shopId, out current) || !ReferenceEquals(current, entry))
                 {
-                    ReleaseReference(shopKey, entry);
+                    ReleaseReference(shopId, entry);
                     continue;
                 }
 
@@ -400,28 +425,28 @@ namespace Bot.ShopScope
                 try
                 {
                     Monitor.Enter(entry.SyncRoot, ref entered);
-                    return new Lease(this, shopKey, entry);
+                    return new Lease(this, shopId, entry);
                 }
                 catch
                 {
                     if (entered) Monitor.Exit(entry.SyncRoot);
-                    ReleaseReference(shopKey, entry);
+                    ReleaseReference(shopId, entry);
                     throw;
                 }
             }
         }
 
-        private void Exit(string shopKey, Entry entry)
+        private void Exit(string shopId, Entry entry)
         {
             Monitor.Exit(entry.SyncRoot);
-            ReleaseReference(shopKey, entry);
+            ReleaseReference(shopId, entry);
         }
 
-        private void ReleaseReference(string shopKey, Entry entry)
+        private void ReleaseReference(string shopId, Entry entry)
         {
             if (Interlocked.Decrement(ref entry.RefCount) != 0) return;
             ((ICollection<KeyValuePair<string, Entry>>)_entries).Remove(
-                new KeyValuePair<string, Entry>(shopKey, entry));
+                new KeyValuePair<string, Entry>(shopId, entry));
         }
     }
 

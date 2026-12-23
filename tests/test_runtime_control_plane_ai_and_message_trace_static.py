@@ -22,9 +22,9 @@ def test_shop_ai_falls_back_to_control_plane_without_persisting_token():
 
 def test_shop_ai_proxy_enforces_shop_binding_and_reuses_control_plane_dispatch():
     text = read("services/api-control-plane/runtime_shop_ai_proxy.py")
-    assert '/api/runtime/v1/ai-proxy/{shop_key}/chat/completions' in text
+    assert '/api/runtime/v1/ai-proxy/{shop_id}/chat/completions' in text
     assert 'core._runtime_client(request)' in text
-    assert 'shop_key != str(client.get("shop_key") or "")' in text
+    assert 'shop_id != str(client.get("shop_id") or client.get("shop_key") or "")' in text
     assert '_cp.dispatch_chat' in text
     assert 'qianniu_routing' in text
     assert 'shop_key' in text
@@ -80,7 +80,7 @@ def test_server_trace_storage_and_admin_query_are_shop_aware():
     assert '/api/admin/message-processing-conversations/export' in text
     assert 'conversation_date: str = Query("", max_length=10)' in text
     assert 'where.append(_beijing_day_expr("t") + "=?")' in text
-    assert 'shop_key != str(client.get("shop_key") or "")' in text
+    assert 'shop_id != str(client.get("shop_id") or client.get("shop_key") or "")' in text
     assert '20_000' in text
 
 

@@ -11,7 +11,7 @@ from typing import Any, Dict
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from fastapi.responses import Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, root_validator
 
 import bot_web_console as core
 import bot_web_conversation_knowledge as image_api
@@ -24,7 +24,23 @@ _SESSION_TTL_SECONDS = 24 * 60 * 60
 
 
 class CreateUploadInput(BaseModel):
-    shop_key: str = Field(min_length=1, max_length=64)
+    # shop_id is canonical. shop_key remains a legacy request-body alias and
+    # is validated before it is normalized to the same ShopId.
+    shop_id: str = Field(default="", max_length=64)
+    shop_key: str = Field(default="", max_length=64)
+
+    @root_validator(skip_on_failure=True)
+    def validate_shop_identity(cls, values):
+        shop_id = (values.get("shop_id") or "").strip()
+        legacy_shop_id = (values.get("shop_key") or "").strip()
+        if shop_id and legacy_shop_id and shop_id != legacy_shop_id:
+            raise ValueError("shop_id 与旧版 shop_key 店铺身份不一致")
+        identity = shop_id or legacy_shop_id
+        if not identity:
+            raise ValueError("缺少 ShopId（shop_id）")
+        values["shop_id"] = identity
+        values["shop_key"] = identity
+        return values
     seller: str = Field(min_length=1, max_length=160)
     image_id: str = Field(min_length=1, max_length=80)
     image_sha256: str = Field(min_length=64, max_length=64)
@@ -118,28 +134,29 @@ def create_upload(
     client: Dict[str, Any] = Depends(core._runtime_client),
 ):
     client_id = int(client["id"])
-    if _request_shop_id(request) != data.shop_key:
-        raise HTTPException(status_code=409, detail="X-Shop-Key 与图片上传载荷不一致")
+    if _request_shop_id(request) != data.shop_id:
+        raise HTTPException(status_code=409, detail="X-Shop-Id 与图片上传载荷不一致")
     if not re.fullmatch(r"[0-9a-fA-F]{64}", data.image_sha256):
         raise HTTPException(status_code=400, detail="图片 SHA-256 格式无效")
     if data.mime_type.lower() not in {"image/jpeg", "image/png", "image/webp", "image/gif"}:
         raise HTTPException(status_code=415, detail="图片 MIME 类型不受支持")
-    _shop(client_id, data.shop_key, data.seller)
+    _shop(client_id, data.shop_id, data.seller)
     upload_id = uuid.uuid4().hex
     now = time.time()
     metadata = data.dict()
+    metadata.pop("shop_id", None)
     metadata.pop("shop_key", None)
     metadata.pop("seller", None)
     with core._cp.db() as conn:
         conn.execute("BEGIN IMMEDIATE")
         conn.execute("DELETE FROM bot_web_image_upload_sessions WHERE expires_at<=?", (now,))
-        canonical = _shop(client_id, data.shop_key, data.seller, conn)
+        canonical = _shop(client_id, data.shop_id, data.seller, conn)
         conn.execute(
             """INSERT INTO bot_web_image_upload_sessions
                (client_id,shop_key,upload_id,seller,image_id,image_sha256,total_bytes,mime_type,
                 metadata_json,state,result_json,created_at,expires_at)
                VALUES(?,?,?,?,?,?,?,?,?,'uploading','',?,?)""",
-            (client_id, data.shop_key, upload_id, canonical, data.image_id, data.image_sha256.lower(),
+            (client_id, data.shop_id, upload_id, canonical, data.image_id, data.image_sha256.lower(),
              data.total_bytes, data.mime_type.lower(), json.dumps(metadata, ensure_ascii=False),
              now, now + _SESSION_TTL_SECONDS),
         )

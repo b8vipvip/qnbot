@@ -22,19 +22,19 @@ def install(control_plane: Any) -> None:
     control_plane.app.include_router(router)
 
 
-def _safe_shop_key(value: str) -> str:
+def _safe_shop_id(value: str) -> str:
     value = (value or "").strip()
     if not value or len(value) > 160:
-        raise HTTPException(status_code=400, detail="ShopKey 无效")
+        raise HTTPException(status_code=400, detail="ShopId 无效")
     return value
 
 
-@router.post("/api/runtime/v1/ai-proxy/{shop_key}/chat/completions")
-async def runtime_shop_chat(shop_key: str, request: Request) -> JSONResponse:
+@router.post("/api/runtime/v1/ai-proxy/{shop_id}/chat/completions")
+async def runtime_shop_chat(shop_id: str, request: Request) -> JSONResponse:
     client = core._runtime_client(request)
-    shop_key = _safe_shop_key(shop_key)
-    if shop_key != str(client.get("shop_key") or ""):
-        raise HTTPException(status_code=403, detail="请求路径 ShopKey 与授权店铺不匹配")
+    shop_id = _safe_shop_id(shop_id)
+    if shop_id != str(client.get("shop_id") or client.get("shop_key") or ""):
+        raise HTTPException(status_code=403, detail="请求路径 ShopId 与授权店铺不匹配")
 
     payload = await request.json()
     messages = payload.get("messages")
@@ -55,7 +55,7 @@ async def runtime_shop_chat(shop_key: str, request: Request) -> JSONResponse:
         temperature,
         max(5, min(300, timeout)),
         int(client["id"]),
-        shop_key,
+        shop_id,
         "/api/runtime/v1/ai-proxy/chat/completions",
     )
     if not dispatched["success"]:
@@ -69,7 +69,8 @@ async def runtime_shop_chat(shop_key: str, request: Request) -> JSONResponse:
                     "type": error_type,
                     "attempts": dispatched["attempts"],
                 },
-                "qianniu_shop_key": shop_key,
+                "qianniu_shop_id": shop_id,
+                "qianniu_shop_key": shop_id,  # legacy response alias
             },
         )
 
@@ -94,7 +95,8 @@ async def runtime_shop_chat(shop_key: str, request: Request) -> JSONResponse:
                 "protocol": attempt["protocol"],
                 "latency_ms": attempt["latency_ms"],
                 "fallback_attempts": len(dispatched["attempts"]) - 1,
-                "shop_key": shop_key,
+                "shop_id": shop_id,
+                "shop_key": shop_id,  # legacy response alias
             },
         }
     )

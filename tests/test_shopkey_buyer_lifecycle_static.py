@@ -30,7 +30,7 @@ def test_qn_runtime_registry_uses_shopkey_not_nickname_or_display():
     assert "ResolveRuntimeBySellerIdentity(DbEntity.LocalUser seller)" in locator
     assert "if (!context.HasStableSellerId)" in locator
     assert "x.CDP != null && !x.CDP.IsInvalidated && !x.CDP.IsShopIdentityRetired" in locator
-    assert "server.IsAuthoritativeShopSession(shopKey, x.CDP.SessionId)" in locator
+    assert "server.IsAuthoritativeShopSession(shopId, x.CDP.SessionId)" in locator
 
 
 def test_websocket_authoritative_session_registry_is_scoped_by_shopkey():
@@ -410,7 +410,7 @@ def test_active_reply_and_manual_delivery_paths_use_explicit_shop_scoped_dedup()
     assert "burst.SellerNick, burst.BuyerNick, answer, burst.ShopKey" in vision
     assert "RememberDelivered(burst.SellerNick,burst.BuyerNick,answer,burst.ShopKey)" in "".join(qn.split())
     assert "RememberDelivered(plan.Seller, plan.Buyer, answer, plan.ShopKey)" in order
-    assert "RememberDelivered(seller, buyer, reply, shop.ShopKey)" in wecom
+    assert "RememberDelivered(seller, buyer, reply, shop.ShopId)" in wecom
 
 
 

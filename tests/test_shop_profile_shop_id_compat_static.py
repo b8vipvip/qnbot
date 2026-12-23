@@ -21,20 +21,37 @@ def test_shop_profile_registry_uses_shop_id_as_its_canonical_key():
     assert "ShopId = shop.ShopId" in source
     assert "OrderBy(x => x.ShopId, StringComparer.Ordinal)" in source
     assert "string.IsNullOrWhiteSpace(profile.ShopId)" in source
-    assert "shopKeys.Add(profile.ShopId)" in source
+    assert "shopIds.Add(profile.ShopId)" in source
     assert "ShopId = source.ShopId" in source
 
 
 
 def test_server_admin_contract_names_the_issued_secret_shop_access_key():
     source = (ROOT / "services/api-control-plane/bot_shop_authorization.py").read_text(encoding="utf-8")
-    assert '"shop_access_key": shop_key' in source
-    assert '"shop_key": shop_key' in source
+    assert '"shop_access_key": shop_access_key' in source
+    assert '"shop_key": shop_access_key' in source
+    assert 'def _shop_access_key_hash(shop_access_key: str)' in source
+    assert 'def resolve_shop_access_key(shop_access_key: str)' in source
+    assert 'shop_access_key = "qns_" + secrets.token_urlsafe(32)' in source
+    assert 'shop_key = "qns_" + secrets.token_urlsafe(32)' not in source
     assert "legacy response alias" in source
 
 
 def test_runtime_auth_diagnostics_name_the_untrusted_header_shop_id():
     source = (ROOT / "services/api-control-plane/runtime_auth_failures.py").read_text(encoding="utf-8")
-    assert '"claimed_shop_id": shop_key' in source
-    assert '"claimed_shop_key": shop_key' in source
+    assert '"claimed_shop_id": claimed_shop_id' in source
+    assert '"claimed_shop_key": claimed_shop_id' in source
     assert "legacy claimed_shop_key" in source
+
+
+def test_admin_console_distinguishes_shop_id_from_shop_access_key():
+    app = (ROOT / "services/api-control-plane/static/app.js").read_text(encoding="utf-8")
+    page = (ROOT / "services/api-control-plane/static/index.html").read_text(encoding="utf-8")
+    assert '店铺身份 ID（ShopId）' in page
+    assert '服务端授权密钥（ShopAccessKey）' in app
+    assert 'navigator.clipboard.writeText(r.shop_access_key||r.shop_key)' in app
+    assert '(r.shop_access_key||r.shop_key)' in app
+    assert '内部身份 ID（数据隔离）' not in app
+    assert 'ShopKey<input id="traceShopKey"' not in page
+    assert 'ShopKey<input id="aiRequestShopKey"' not in page
+    assert 'ShopAccessKey 是服务端签发的秘密凭证' in page

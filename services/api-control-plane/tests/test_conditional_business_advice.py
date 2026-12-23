@@ -39,7 +39,8 @@ def advice_api(control_plane, monkeypatch):
     class Console:
         @staticmethod
         def _runtime_client(request):
-            return {"id": int(request.client_id), "shop_key": str(getattr(request, "headers", {}).get("x-shop-key", "") or "")}
+            shop_id = str(getattr(request, "headers", {}).get("x-shop-id", "") or getattr(request, "headers", {}).get("x-shop-key", "") or "")
+            return {"id": int(request.client_id), "shop_id": shop_id, "shop_key": shop_id}
 
     class Binding:
         @staticmethod
@@ -344,3 +345,22 @@ def test_http_routes_read_shop_key_from_header(control_plane, advice_api, monkey
         )
         assert resolved.status_code == 200, resolved.text
         assert resolved.json()["state"] == "released"
+
+
+def test_canonical_shop_id_header_is_accepted_without_legacy_shop_key(advice_api):
+    shop = "qn_0123456789ab"
+    request = SimpleNamespace(client_id=11, headers={"x-shop-id": shop})
+    result = advice_api.runtime_pending(request)
+    assert result["items"] == []
+
+
+def test_conflicting_shop_id_headers_are_rejected_by_shared_parser(advice_api):
+    from fastapi import HTTPException
+
+    request = SimpleNamespace(
+        client_id=11,
+        headers={"x-shop-id": "qn_0123456789ab", "x-shop-key": "qn_abcdef012345"},
+    )
+    with pytest.raises(HTTPException) as rejected:
+        advice_api.runtime_pending(request)
+    assert rejected.value.status_code == 400

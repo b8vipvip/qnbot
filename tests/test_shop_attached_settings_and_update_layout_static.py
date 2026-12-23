@@ -24,7 +24,7 @@ def test_each_attached_settings_window_uses_its_bound_desk_seller_shopid():
     entry = read("src/Bot/AssistWindow/Widget/RightPanel.SettingsEntry.cs")
     window = read("src/Bot/Options/WndOption.xaml.cs")
     assert "DeskSellerBindingRegistry.GetSeller(desk)" in entry
-    assert "ResolveShopKeyForWindow" in entry
+    assert "ResolveShopIdForWindow" in entry
     assert "BindResolvedSeller" in entry
     assert "WndOption.MyShow(shopContext, Wnd);" in entry
     assert "WndOption.MyShow(Wnd.Desk.WndTitle, Wnd);" not in entry
@@ -99,7 +99,7 @@ def test_status_bar_uses_shop_control_plane_status_not_legacy_local_ai_endpoint_
     assert 'txtStatusApi.Text = "服务端：" + status' in status
     assert "ShopTokenBindingService.GetStatusText" in status
     assert "ShopScopedUiBridge.Get(Window.GetWindow(this))" in status
-    assert "ShopContextLocator.ResolveRuntimeByShopKey(activeShopKey)" in status
+    assert "ShopContextLocator.ResolveRuntimeByShopId(activeShopId)" in status
     assert "_rightPanel.ResolvePanelShopContext()" in status
     assert "_rightPanel.RefreshSwitches()" in status
     assert "_diagnosticsTimer.Interval = TimeSpan.FromSeconds(5)" in status
@@ -137,9 +137,9 @@ def test_shop_product_catalog_uses_the_bound_scope_and_stable_shopkey_outside_ui
     assert "ShopSettingsScope.Current" in resolver
     assert "current.ShopKey" in resolver
     assert "ResolveCurrentOrBySellerNick(seller)" in resolver
-    assert "ResolveRuntimeByShopKey(sellerNick)" in locator
-    assert "IsQianniuShopKey(sellerNick)" in locator
-    assert "shopStrategy = new ShopStrategyOptionsControl(_shop.ShopKey);" in window
+    assert "ResolveRuntimeByShopId(sellerNick)" in locator
+    assert "IsQianniuShopId(sellerNick)" in locator
+    assert "shopStrategy = new ShopStrategyOptionsControl(_shop.ShopId);" in window
 
 
 def test_offline_product_reply_rules_are_optional_during_settings_initialization():
@@ -171,15 +171,15 @@ def test_attached_bot_auto_reply_toggle_reads_and_writes_exact_shop_scope():
     )[0]
 
     assert "ShopScopedUiBridge.Get(window)" in resolver
-    assert "ActiveShopSessionRegistry.GetActiveShopKey()" in resolver
-    assert "ResolveRuntimeByShopKey(activeShopKey)" in resolver
-    assert "DeskSellerBindingRegistry.GetShopKey(desk)" in resolver
+    assert "ActiveShopSessionRegistry.GetActiveShopId()" in resolver
+    assert "ResolveRuntimeByShopId(activeShopId)" in resolver
+    assert "DeskSellerBindingRegistry.GetShopId(desk)" in resolver
     assert "IsMappedToDeskForReadOnlyUi(desk, activeShop)" in resolver
-    assert "activeShopKey.Length > 0" in resolver
-    assert "IsBoundToDeskForReadOnlyUi(desk, seller, boundShopKey)" in resolver
-    assert "ResolveRuntimeByShopKey(boundShopKey)" in resolver
+    assert "activeShopId.Length > 0" in resolver
+    assert "IsBoundToDeskForReadOnlyUi(desk, seller, boundShopId)" in resolver
+    assert "ResolveRuntimeByShopId(boundShopId)" in resolver
     assert "stale previous tab" in resolver
-    assert resolver.index("GetActiveShopKey()") < resolver.index(
+    assert resolver.index("GetActiveShopId()") < resolver.index(
         "if (attached != null) return attached;"
     )
     assert "ShopSettingsScope.Enter(shop, false)" in refresh
@@ -226,10 +226,10 @@ def test_attached_panel_refreshes_from_authenticated_active_shopkey_during_focus
         "internal void RefreshSwitches()", 1
     )[0]
 
-    assert "IsAuthenticatedShop(shop.SellerNick, shop.ShopKey)" in mapped
-    assert "ShopToHwnd.TryGetValue(shop.ShopKey, out mappedHwnd)" in mapped
+    assert "IsAuthenticatedShop(shop.SellerNick, shop.ShopId)" in mapped
+    assert "ShopToHwnd.TryGetValue(shop.ShopId, out mappedHwnd)" in mapped
     assert "mappedHwnd == desk.Hwnd.Handle" in mapped
-    assert resolver.index("GetActiveShopKey()") < resolver.index("GetSeller(desk)")
+    assert resolver.index("GetActiveShopId()") < resolver.index("GetSeller(desk)")
     assert "IsMappedToDeskForReadOnlyUi(desk, activeShop)" in resolver
     assert "if (_rightPanel != null) _rightPanel.RefreshSwitches();" in status
     assert "_rightPanel.ResolvePanelShopContext()" in status

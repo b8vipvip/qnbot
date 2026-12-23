@@ -105,10 +105,10 @@ namespace Bot.ChromeNs
                             }
                         }
                         var seller = Seller(qn);
-                        var shopKey = ShopKey(qn);
-                        var desk = DeskSellerBindingRegistry.FindSellerDesk(seller, shopKey);
+                        var shopId = ShopId(qn);
+                        var desk = DeskSellerBindingRegistry.FindSellerDesk(seller, shopId);
                         if (qn.Rpa != null && ActiveShopSessionRegistry.IsActive(qn)
-                            && (desk == null || DeskSellerBindingRegistry.IsSellerForDesk(desk, seller, shopKey)))
+                            && (desk == null || DeskSellerBindingRegistry.IsSellerForDesk(desk, seller, shopId)))
                             qn.Rpa.EnsureSellerDeskBinding();
                         SyncAttachedUi(qn);
                     }
@@ -330,10 +330,10 @@ namespace Bot.ChromeNs
             try
             {
                 var seller = Seller(qn);
-                var shopKey = ShopKey(qn);
-                var desk = DeskSellerBindingRegistry.FindSellerDesk(seller, shopKey);
+                var shopId = ShopId(qn);
+                var desk = DeskSellerBindingRegistry.FindSellerDesk(seller, shopId);
                 if (qn.Rpa != null && ActiveShopSessionRegistry.IsActive(qn)
-                    && (desk == null || DeskSellerBindingRegistry.IsSellerForDesk(desk, seller, shopKey)))
+                    && (desk == null || DeskSellerBindingRegistry.IsSellerForDesk(desk, seller, shopId)))
                     qn.Rpa.EnsureSellerDeskBinding(force);
                 SyncAttachedUi(qn);
             }
@@ -346,15 +346,15 @@ namespace Bot.ChromeNs
         private static void SyncAttachedUi(QN qn)
         {
             var seller = Seller(qn);
-            var shopKey = ShopKey(qn);
+            var shopId = ShopId(qn);
             // This method only refreshes the attached read-only UI. Do not require
             // native-window foreground/focus proof: the user may be interacting with
             // the assistant panel while the Qianniu Desk remains the same bound shop.
-            if (seller.Length == 0 || shopKey.Length == 0
+            if (seller.Length == 0 || shopId.Length == 0
                 || !ActiveShopSessionRegistry.IsCurrentSessionForReadOnlyUi(qn)) return;
-            var desk = DeskSellerBindingRegistry.FindSellerDesk(seller, shopKey);
+            var desk = DeskSellerBindingRegistry.FindSellerDesk(seller, shopId);
             if (desk == null
-                || !DeskSellerBindingRegistry.IsBoundToDeskForReadOnlyUi(desk, seller, shopKey)) return;
+                || !DeskSellerBindingRegistry.IsBoundToDeskForReadOnlyUi(desk, seller, shopId)) return;
             var assist = desk.AssistWindow;
             if (assist == null || assist.Dispatcher == null) return;
             Action action = () =>
@@ -375,9 +375,9 @@ namespace Bot.ChromeNs
                 assist.Dispatcher.BeginInvoke(DispatcherPriority.Background, action);
         }
 
-        private static string ShopKey(QN qn)
+        private static string ShopId(QN qn)
         {
-            try { return qn == null ? string.Empty : (ShopContextLocator.ResolveRuntimeBySeller(qn).ShopKey ?? string.Empty).Trim(); }
+            try { return qn == null ? string.Empty : (ShopContextLocator.ResolveRuntimeBySeller(qn).ShopId ?? string.Empty).Trim(); }
             catch { return string.Empty; }
         }
 
@@ -389,13 +389,13 @@ namespace Bot.ChromeNs
 
     /// <summary>
     /// Source of truth for the seller currently owning the visible Bot panel/native composer.
-    /// Identity is ShopKey/TargetId + CDP session; the AliWorkbench HWND is only a shared container.
+    /// Identity is ShopId/TargetId + CDP session; the AliWorkbench HWND is only a shared container.
     /// </summary>
     internal static class ActiveShopSessionRegistry
     {
         private static readonly object Sync = new object();
         private static string _activeSeller = string.Empty;
-        private static string _activeShopKey = string.Empty;
+        private static string _activeShopId = string.Empty;
         private static string _activeTargetId = string.Empty;
         private static string _activeSessionId = string.Empty;
         private static DateTime _lastFocusProofUtc = DateTime.MinValue;
@@ -413,9 +413,15 @@ namespace Bot.ChromeNs
             lock (Sync) return _activeSeller;
         }
 
+        internal static string GetActiveShopId()
+        {
+            lock (Sync) return _activeShopId;
+        }
+
         internal static string GetActiveShopKey()
         {
-            lock (Sync) return _activeShopKey;
+            // Compatibility alias; the returned value is the non-secret ShopId.
+            return GetActiveShopId();
         }
 
         internal static string GetActiveSessionId()
@@ -426,14 +432,14 @@ namespace Bot.ChromeNs
         }
 
         internal static void GetReadOnlyAcceptanceState(
-            out string shopKey,
+            out string shopId,
             out string sessionId,
             out bool focusProofFresh,
             out int? focusProofAgeSeconds)
         {
             lock (Sync)
             {
-                shopKey = _activeShopKey;
+                shopId = _activeShopId;
                 sessionId = _activeSessionId;
                 focusProofFresh = HasFreshFocusProofLocked();
                 if (_lastFocusProofUtc == DateTime.MinValue)
@@ -455,16 +461,16 @@ namespace Bot.ChromeNs
         {
             if (qn == null || qn.Seller == null) return false;
             var seller = (qn.Seller.Nick ?? string.Empty).Trim();
-            var shopKey = ShopKey(qn);
+            var shopId = ShopId(qn);
             var sessionId = qn.CDP == null ? string.Empty : (qn.CDP.SessionId ?? string.Empty).Trim();
-            if (!OwnsAuthoritativeSession(qn, shopKey, sessionId)) return false;
+            if (!OwnsAuthoritativeSession(qn, shopId, sessionId)) return false;
             lock (Sync)
             {
                 return seller.Length > 0
-                    && _activeShopKey.Length > 0
-                    && shopKey.Length > 0
+                    && _activeShopId.Length > 0
+                    && shopId.Length > 0
                     && string.Equals(_activeSeller, seller, StringComparison.Ordinal)
-                    && string.Equals(_activeShopKey, shopKey, StringComparison.Ordinal)
+                    && string.Equals(_activeShopId, shopId, StringComparison.Ordinal)
                     && _activeSessionId.Length > 0
                     && sessionId.Length > 0
                     && string.Equals(_activeSessionId, sessionId, StringComparison.Ordinal)
@@ -479,16 +485,16 @@ namespace Bot.ChromeNs
         {
             if (qn == null || qn.Seller == null) return false;
             var seller = (qn.Seller.Nick ?? string.Empty).Trim();
-            var shopKey = ShopKey(qn);
+            var shopId = ShopId(qn);
             var sessionId = qn.CDP == null ? string.Empty : (qn.CDP.SessionId ?? string.Empty).Trim();
-            if (!OwnsAuthoritativeSession(qn, shopKey, sessionId)) return false;
+            if (!OwnsAuthoritativeSession(qn, shopId, sessionId)) return false;
             lock (Sync)
             {
                 return seller.Length > 0
-                    && _activeShopKey.Length > 0
-                    && shopKey.Length > 0
+                    && _activeShopId.Length > 0
+                    && shopId.Length > 0
                     && string.Equals(_activeSeller, seller, StringComparison.Ordinal)
-                    && string.Equals(_activeShopKey, shopKey, StringComparison.Ordinal)
+                    && string.Equals(_activeShopId, shopId, StringComparison.Ordinal)
                     && _activeSessionId.Length > 0
                     && sessionId.Length > 0
                     && string.Equals(_activeSessionId, sessionId, StringComparison.Ordinal);
@@ -562,10 +568,10 @@ namespace Bot.ChromeNs
             reason = string.Empty;
             if (qn == null || qn.Seller == null) { reason = "QN卖家身份为空"; return false; }
             var seller = (qn.Seller.Nick ?? string.Empty).Trim();
-            var shopKey = ShopKey(qn);
+            var shopId = ShopId(qn);
             var sessionId = qn.CDP == null ? string.Empty : (qn.CDP.SessionId ?? string.Empty).Trim();
             var targetId = qn.Seller.TargetId == null ? string.Empty : qn.Seller.TargetId.Trim();
-            if (!OwnsAuthoritativeSession(qn, shopKey, sessionId))
+            if (!OwnsAuthoritativeSession(qn, shopId, sessionId))
             { reason = "CDP会话已失效或不再拥有该店铺"; return false; }
 
             // document.hasFocus() can become false when the operator moves focus to the
@@ -574,9 +580,9 @@ namespace Bot.ChromeNs
             // Sync (the Desk registry also reads the active-session registry) to avoid
             // lock inversion. This is an independent, live native-window proof, not a TTL
             // extension: it must be the foreground Desk mapped to this exact seller/ShopKey.
-            var desk = DeskSellerBindingRegistry.FindSellerDesk(seller, shopKey);
+            var desk = DeskSellerBindingRegistry.FindSellerDesk(seller, shopId);
             var foregroundDeskProvesSeller = desk != null
-                && DeskSellerBindingRegistry.IsSellerForDesk(desk, seller, shopKey);
+                && DeskSellerBindingRegistry.IsSellerForDesk(desk, seller, shopId);
 
             // Resolve buyer aliases outside the global active-session lock. Alias resolution
             // may consult the shop profile store; never hold Sync across that work.
@@ -596,9 +602,9 @@ namespace Bot.ChromeNs
                 if (_activeSeller.Length == 0) { reason = "尚未确认当前活动店铺"; return false; }
                 if (!string.Equals(_activeSeller, seller, StringComparison.Ordinal))
                 { reason = "活动seller不一致: active=" + _activeSeller + ", target=" + seller; return false; }
-                if (_activeShopKey.Length == 0 || shopKey.Length == 0
-                    || !string.Equals(_activeShopKey, shopKey, StringComparison.Ordinal))
-                { reason = "ShopKey缺失或不一致"; return false; }
+                if (_activeShopId.Length == 0 || shopId.Length == 0
+                    || !string.Equals(_activeShopId, shopId, StringComparison.Ordinal))
+                { reason = "ShopId缺失或不一致"; return false; }
                 if (_activeTargetId.Length > 0
                     && (targetId.Length == 0 || !string.Equals(_activeTargetId, targetId, StringComparison.Ordinal)))
                 { reason = "千牛TargetId不一致或缺失"; return false; }
@@ -606,7 +612,7 @@ namespace Bot.ChromeNs
                     || !string.Equals(_activeSessionId, sessionId, StringComparison.Ordinal))
                 { reason = "CDP会话不一致或缺失: activeSession=" + _activeSessionId + ", targetSession=" + sessionId; return false; }
                 if (!HasFreshFocusProofLocked() && !foregroundDeskProvesSeller)
-                { reason = "WebView焦点证明已过期且前台千牛窗口未能证明当前seller/ShopKey绑定，已阻止发送"; return false; }
+                { reason = "WebView焦点证明已过期且前台千牛窗口未能证明当前seller/ShopId绑定，已阻止发送"; return false; }
                 return true;
             }
         }
@@ -614,24 +620,24 @@ namespace Bot.ChromeNs
         internal static void ReassertCurrent(string reason)
         {
             string seller;
-            string shopKey;
+            string shopId;
             string sessionId;
             lock (Sync)
             {
                 seller = _activeSeller;
-                shopKey = _activeShopKey;
+                shopId = _activeShopId;
                 sessionId = _activeSessionId;
             }
             // Seller nickname is not an identity key. If an old or incomplete
-            // activation has no ShopKey, fail closed instead of selecting an
+            // activation has no ShopId, fail closed instead of selecting an
             // arbitrary QN wrapper with the same visible nickname.
-            if (seller.Length == 0 || shopKey.Length == 0) return;
-            var qn = ShopContextLocator.FindConnectedQnByShopKey(shopKey, sessionId);
+            if (seller.Length == 0 || shopId.Length == 0) return;
+            var qn = ShopContextLocator.FindConnectedQnByShopId(shopId, sessionId);
             var current = QN.CurQN;
             if (ReferenceEquals(qn, current)) return;
             lock (Sync)
             {
-                if (!string.Equals(_activeShopKey, shopKey, StringComparison.Ordinal)
+                if (!string.Equals(_activeShopId, shopId, StringComparison.Ordinal)
                     || !string.Equals(_activeSessionId, sessionId, StringComparison.Ordinal)
                     || !ReferenceEquals(QN.CurQN, current))
                     return;
@@ -639,14 +645,14 @@ namespace Bot.ChromeNs
                 if (qn == null)
                 {
                     QN.CurQN = null;
-                    Log.Info("活动ShopKey尚无匹配CDP会话，已清除过期全局QN引用: activeShopKey="
-                        + shopKey + ", reason=" + (reason ?? string.Empty));
+                    Log.Info("活动ShopId尚无匹配CDP会话，已清除过期全局QN引用: activeShopId="
+                        + shopId + ", reason=" + (reason ?? string.Empty));
                 }
                 else
                 {
                     QN.CurQN = qn;
-                    Log.Info("已按ShopKey/CDP会话纠正全局当前店铺，阻止后台WebView抢占: seller="
-                        + seller + ", shopKey=" + shopKey + ", reason=" + (reason ?? string.Empty));
+                    Log.Info("已按ShopId/CDP会话纠正全局当前店铺，阻止后台WebView抢占: seller="
+                        + seller + ", shopId=" + shopId + ", reason=" + (reason ?? string.Empty));
                 }
             }
             // Reasserting the global QN pointer is not new foreground evidence. Only the
@@ -657,33 +663,33 @@ namespace Bot.ChromeNs
         {
             var seller = qn == null || qn.Seller == null ? string.Empty : (qn.Seller.Nick ?? string.Empty).Trim();
             if (seller.Length == 0) return false;
-            var shopKey = ShopKey(qn);
-            if (shopKey.Length == 0) return false;
+            var shopId = ShopId(qn);
+            if (shopId.Length == 0) return false;
             targetId = (targetId ?? string.Empty).Trim();
             sessionId = (sessionId ?? string.Empty).Trim();
-            if (!OwnsAuthoritativeSession(qn, shopKey, sessionId)) return false;
+            if (!OwnsAuthoritativeSession(qn, shopId, sessionId)) return false;
 
             string previousSeller;
-            string previousShopKey;
+            string previousShopId;
             bool changed;
             lock (Sync)
             {
                 // Evaluate background events and update ownership under the same lock.
                 // Only fresh focus evidence may replace an already elected session.
-                if (!focusProof && _activeShopKey.Length > 0
-                    && (!string.Equals(_activeShopKey, shopKey, StringComparison.Ordinal)
+                if (!focusProof && _activeShopId.Length > 0
+                    && (!string.Equals(_activeShopId, shopId, StringComparison.Ordinal)
                         || !string.Equals(_activeSeller, seller, StringComparison.Ordinal)
                         || !string.Equals(_activeSessionId, sessionId, StringComparison.Ordinal)))
                     return false;
 
                 previousSeller = _activeSeller;
-                previousShopKey = _activeShopKey;
+                previousShopId = _activeShopId;
                 changed = !string.Equals(_activeSeller, seller, StringComparison.Ordinal)
-                    || !string.Equals(_activeShopKey, shopKey, StringComparison.Ordinal)
+                    || !string.Equals(_activeShopId, shopId, StringComparison.Ordinal)
                     || (_activeSessionId.Length > 0 && sessionId.Length > 0
                         && !string.Equals(_activeSessionId, sessionId, StringComparison.Ordinal));
                 _activeSeller = seller;
-                _activeShopKey = shopKey;
+                _activeShopId = shopId;
                 _activeTargetId = targetId.Length > 0 ? targetId : (qn.Seller.TargetId ?? string.Empty).Trim();
                 _activeSessionId = sessionId;
                 if (focusProof) _lastFocusProofUtc = DateTime.UtcNow;
@@ -694,8 +700,8 @@ namespace Bot.ChromeNs
                 DeskSellerBindingRegistry.BindForegroundSeller(qn, "active-shop:" + (evidence ?? string.Empty));
             if (changed)
             {
-                Log.Info("活动店铺会话已切换: previousSeller=" + previousSeller + ", previousShopKey=" + previousShopKey
-                    + ", seller=" + seller + ", shopKey=" + shopKey + ", targetId=" + _activeTargetId
+                Log.Info("活动店铺会话已切换: previousSeller=" + previousSeller + ", previousShopId=" + previousShopId
+                    + ", seller=" + seller + ", shopId=" + shopId + ", targetId=" + _activeTargetId
                     + ", session=" + sessionId + ", focusProof=" + focusProof + ", evidence=" + (evidence ?? string.Empty));
             }
             // Persist the read-only acceptance snapshot immediately after verified foreground
@@ -709,21 +715,21 @@ namespace Bot.ChromeNs
             return true;
         }
 
-        private static bool OwnsAuthoritativeSession(QN qn, string shopKey, string sessionId)
+        private static bool OwnsAuthoritativeSession(QN qn, string shopId, string sessionId)
         {
             var cdp = qn.CDP;
             var server = MyWebSocketServer.WSocketSvrInst;
             return sessionId.Length > 0 && cdp != null && !cdp.IsInvalidated && !cdp.IsShopIdentityRetired
                 && string.Equals(cdp.SessionId, sessionId, StringComparison.Ordinal)
-                && server != null && server.IsAuthoritativeShopSession(shopKey, sessionId);
+                && server != null && server.IsAuthoritativeShopSession(shopId, sessionId);
         }
 
-        private static string ShopKey(QN qn)
+        private static string ShopId(QN qn)
         {
             try
             {
                 return qn == null || qn.Seller == null ? string.Empty
-                    : (ShopIdentityResolver.Resolve(qn.Seller).ShopKey ?? string.Empty).Trim();
+                    : (ShopIdentityResolver.Resolve(qn.Seller).ShopId ?? string.Empty).Trim();
             }
             catch { return string.Empty; }
         }

@@ -11,7 +11,7 @@ def test_readonly_settings_can_resolve_exact_authenticated_shop_mapping_during_c
     registry = read("src/Bot/Automation/ChatDeskNs/DeskSellerBindingRegistry.cs")
     settings = read("src/Bot/AssistWindow/Widget/RightPanel.SettingsEntry.cs")
     resolver = registry.split(
-        "internal static string ResolveMappedShopKeyForReadOnlyUi",
+        "internal static string ResolveMappedShopIdForReadOnlyUi",
         1,
     )[1].split(
         "internal static bool IsMappedToDeskForReadOnlyUi",
@@ -21,8 +21,8 @@ def test_readonly_settings_can_resolve_exact_authenticated_shop_mapping_during_c
     assert "ShopToHwnd.TryGetValue" in resolver
     assert "mappedHwnd == desk.Hwnd.Handle" in resolver
     assert "IsAuthenticatedShopForReadOnlyDesk" in resolver
-    assert "ResolveRuntimeByShopKey(shopKey)" in resolver
-    assert "ResolveMappedShopKeyForReadOnlyUi(desk)" in settings
+    assert "ResolveRuntimeByShopId(shopId)" in resolver
+    assert "ResolveMappedShopIdForReadOnlyUi(desk)" in settings
 
 
 def test_readonly_settings_resolution_does_not_change_native_send_gate():
@@ -31,4 +31,4 @@ def test_readonly_settings_resolution_does_not_change_native_send_gate():
     assert "IsSellerForDesk" in registry
     assert "ValidateNativeSend" not in settings
     assert "WndOption.MyShow(shopContext, Wnd)" in settings
-    assert "ResolveMappedShopKeyForReadOnlyUi(desk)" in settings
+    assert "ResolveMappedShopIdForReadOnlyUi(desk)" in settings

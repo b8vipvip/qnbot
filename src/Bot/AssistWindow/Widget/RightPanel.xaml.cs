@@ -371,14 +371,14 @@ namespace Bot.AssistWindow.Widget
             var desk = Wnd == null ? null : Wnd.Desk;
             if (desk == null) return attached ?? ShopSettingsScope.Current;
 
-            var activeShopKey = (ActiveShopSessionRegistry.GetActiveShopKey() ?? string.Empty).Trim();
-            if (activeShopKey.Length > 0)
+            var activeShopId = (ActiveShopSessionRegistry.GetActiveShopId() ?? string.Empty).Trim();
+            if (activeShopId.Length > 0)
             {
-                // When an active ShopKey exists it is authoritative. Settings may be
+                // When an active ShopId exists it is authoritative. Settings may be
                 // edited during a short WebView focus hand-off, but only through the
-                // same exact ShopKey->Desk mapping; this does not create focus proof.
+                // same exact ShopId->Desk mapping; this does not create focus proof.
                 ShopContext activeShop;
-                try { activeShop = ShopContextLocator.ResolveRuntimeByShopKey(activeShopKey); }
+                try { activeShop = ShopContextLocator.ResolveRuntimeByShopId(activeShopId); }
                 catch { return null; }
                 return DeskSellerBindingRegistry.IsMappedToDeskForReadOnlyUi(desk, activeShop)
                     ? activeShop
@@ -386,31 +386,31 @@ namespace Bot.AssistWindow.Widget
             }
 
             // A window-attached context can belong to a stale previous tab. Only use
-            // it when no active ShopKey is available to establish the current scope.
+            // it when no active ShopId is available to establish the current scope.
             if (attached != null) return attached;
 
-            // The native Desk registry keeps the last authenticated ShopKey mapped to
+            // The native Desk registry keeps the last authenticated ShopId mapped to
             // this HWND. During a WebView focus hand-off its seller/title may be empty,
-            // but the stable ShopKey->HWND mapping remains sufficient for local settings
+            // but the stable ShopId->HWND mapping remains sufficient for local settings
             // reads and writes. It is NOT used as proof for RPA/automatic message sends.
-            var boundShopKey = (DeskSellerBindingRegistry.GetShopKey(desk) ?? string.Empty).Trim();
-            if (boundShopKey.Length == 0) return null;
+            var boundShopId = (DeskSellerBindingRegistry.GetShopId(desk) ?? string.Empty).Trim();
+            if (boundShopId.Length == 0) return null;
 
             ShopContext boundShop;
-            try { boundShop = ShopContextLocator.ResolveRuntimeByShopKey(boundShopKey); }
+            try { boundShop = ShopContextLocator.ResolveRuntimeByShopId(boundShopId); }
             catch { return null; }
             if (boundShop == null
-                || !string.Equals(boundShop.ShopKey, boundShopKey, StringComparison.Ordinal)
+                || !string.Equals(boundShop.ShopId, boundShopId, StringComparison.Ordinal)
                 || !DeskSellerBindingRegistry.IsMappedToDeskForReadOnlyUi(desk, boundShop))
                 return null;
 
             // If a seller value is available, it must agree with the exact profile.
             // An empty seller during focus hand-off is acceptable only because the
-            // authenticated ShopKey and HWND mapping above were both verified.
+            // authenticated ShopId and HWND mapping above were both verified.
             var seller = (DeskSellerBindingRegistry.GetSeller(desk) ?? string.Empty).Trim();
             if (seller.Length > 0
                 && (!string.Equals(boundShop.SellerNick, seller, StringComparison.Ordinal)
-                    || !DeskSellerBindingRegistry.IsBoundToDeskForReadOnlyUi(desk, seller, boundShopKey)))
+                    || !DeskSellerBindingRegistry.IsBoundToDeskForReadOnlyUi(desk, seller, boundShopId)))
                 return null;
 
             return boundShop;
@@ -449,7 +449,7 @@ namespace Bot.AssistWindow.Widget
             {
                 cboxPanelBotEnabled.IsChecked = shop == null ? (bool?)null : botEnabled;
                 cboxPanelBotEnabled.IsEnabled = shop != null;
-                cboxPanelBotEnabled.ToolTip = shop == null ? "无法确认当前千牛窗口对应的店铺身份，暂不允许修改Bot开关。" : shop.ShopKey;
+                cboxPanelBotEnabled.ToolTip = shop == null ? "无法确认当前千牛窗口对应的店铺身份，暂不允许修改Bot开关。" : shop.ShopId;
             }
             if (cboxPanelAuto != null)
             {
@@ -458,7 +458,7 @@ namespace Bot.AssistWindow.Widget
                 cboxPanelAuto.Opacity = shop != null && botEnabled ? 1.0 : 0.55;
                 cboxPanelAuto.ToolTip = shop == null
                     ? "无法确认当前千牛窗口对应的店铺身份，暂不允许修改自动回复开关。"
-                    : "当前店铺：" + shop.DisplayName + "（" + shop.ShopKey + "）";
+                    : "当前店铺：" + shop.DisplayName + "（" + shop.ShopId + "）";
             }
         }
 
@@ -748,7 +748,7 @@ namespace Bot.AssistWindow.Widget
             if (shop == null)
             {
                 RefreshSwitches();
-                Log.ErrorWithMaxCount("拒绝修改Bot总开关：无法确认当前面板的精确ShopKey。", 10);
+                Log.ErrorWithMaxCount("拒绝修改Bot总开关：无法确认当前面板的精确ShopId。", 10);
                 return;
             }
 
@@ -760,7 +760,7 @@ namespace Bot.AssistWindow.Widget
             }
             RefreshSwitches();
             Log.Info("本店Bot总开关=" + (enabled ? "启用" : "停用")
-                + ", shopRef=" + MyWebSocketServer.DiagnosticRef("shop", shop.ShopKey));
+                + ", shopRef=" + MyWebSocketServer.DiagnosticRef("shop", shop.ShopId));
         }
 
         private void cboxPanelAuto_Click(object sender, RoutedEventArgs e)
@@ -769,7 +769,7 @@ namespace Bot.AssistWindow.Widget
             if (shop == null)
             {
                 RefreshSwitches();
-                Log.ErrorWithMaxCount("拒绝修改自动回复开关：无法确认当前面板的精确ShopKey。", 10);
+                Log.ErrorWithMaxCount("拒绝修改自动回复开关：无法确认当前面板的精确ShopId。", 10);
                 return;
             }
 
@@ -784,7 +784,7 @@ namespace Bot.AssistWindow.Widget
             RefreshSwitches();
             Log.Info("本店自动回复开关=" + (effective ? "开启" : "关闭")
                 + ", requested=" + enabled
-                + ", shopRef=" + MyWebSocketServer.DiagnosticRef("shop", shop.ShopKey));
+                + ", shopRef=" + MyWebSocketServer.DiagnosticRef("shop", shop.ShopId));
         }
     }
 }

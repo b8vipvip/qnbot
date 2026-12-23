@@ -11,14 +11,14 @@ namespace Bot.ShopScope
         public const string QianniuPlatform = "qianniu";
 
         public ShopContext(
-            string shopKey,
+            string shopId,
             string platform,
             string sellerId,
             string displayName,
             bool hasStableSellerId,
             string sellerNick = null)
         {
-            ShopId = Require(shopKey, nameof(shopKey));
+            ShopId = Require(shopId, nameof(shopId));
             Platform = Require(platform, nameof(platform)).ToLowerInvariant();
             SellerId = Require(sellerId, nameof(sellerId));
             DisplayName = (displayName ?? string.Empty).Trim();

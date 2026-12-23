@@ -12,6 +12,7 @@ from fastapi import APIRouter, Header, HTTPException, Request
 from pydantic import BaseModel
 
 import bot_client_shop_binding
+import bot_shop_authorization
 import bot_web_console
 
 router = APIRouter()
@@ -160,14 +161,16 @@ def _decrypt(value: str) -> str:
         raise HTTPException(status_code=503, detail="条件性建议待核对记录无法解密") from exc
 
 
-def _runtime_scope(request: Request, x_shop_key: str) -> tuple[int, str]:
+def _runtime_scope(request: Request, x_shop_key: str = "") -> tuple[int, str]:
     client = bot_web_console._runtime_client(request)
     client_id = int(client["id"])
-    shop_key = _clean(x_shop_key, "X-Shop-Key", 160)
-    # The server-issued ShopKey resolves to one stable internal shop identity.
-    if shop_key != str(client.get("shop_key") or ""):
-        raise HTTPException(status_code=403, detail="X-Shop-Key 与当前授权店铺不匹配")
-    return client_id, shop_key
+    # Read both versioned and legacy headers through the same parser used by
+    # authentication. The legacy FastAPI parameter remains for wire compatibility,
+    # but must not make canonical-only X-Shop-Id clients fail closed.
+    shop_id = _clean(bot_shop_authorization.request_shop_id(request), "ShopId", 160)
+    if shop_id != str(client.get("shop_id") or client.get("shop_key") or ""):
+        raise HTTPException(status_code=403, detail="ShopId 与当前授权店铺不匹配")
+    return client_id, shop_id
 
 
 def _append_event(conn, shop_key: str, scope_hash: str, client_id: int, event_type: str, outcome: str, now: str) -> None:

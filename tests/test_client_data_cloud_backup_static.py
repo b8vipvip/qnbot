@@ -27,11 +27,17 @@ def test_backup_is_encrypted_with_current_shop_token_and_shop_key_integrity_chec
     source = read("src/Bot/Knowledge/ClientDataCloudBackupService.cs")
     assert 'private const string Magic = "QABK2"' in source
     assert "Rfc2898DeriveBytes" in source
-    assert '"|qianniu-shop-backup|" + (shopKey ?? string.Empty)' in source
+    assert '"|qianniu-shop-backup|" + (shopId ?? string.Empty)' in source
     assert "Aes.Create" in source
     assert "HMACSHA256" in source
     assert "ConstantTimeEquals" in source
-    assert "本店 Bot 令牌/ShopKey 不一致或云备份已损坏" in source
+    assert "本店 Bot 令牌/ShopId 不一致或云备份已损坏" in source
+    assert '["shopId"] = shop.ShopId' in source
+    assert '["shopKey"] = shop.ShopId' in source
+    assert 'manifest["shopId"] ?? manifest["shopKey"]' in source
+    assert "旧 shopKey 字段不一致" in source
+    assert "云备份中的 ShopId 与旧 shopKey 字段不一致" in source
+    assert 'TryAddWithoutValidation("X-Shop-Id", shop.ShopId)' in source
 
 
 def test_logs_tokens_dpapi_files_and_transient_cloud_state_are_excluded():
@@ -62,7 +68,7 @@ def test_logical_shop_settings_and_business_files_are_included_with_local_rollba
     assert "CreateRollbackBackup" in source
     assert "before-cloud-restore-" in source
     assert "ReplaceValues(current)" in source
-    assert "云备份 ShopKey 与当前店铺不匹配" in source
+    assert "云备份 ShopId 与当前店铺不匹配" in source
 
 
 def test_build_includes_client_backup_service():

@@ -166,12 +166,12 @@ namespace Bot.ChromeNs
                 {
                     var processId = process.Id;
                     var processStartTimeUtcTicks = process.StartTime.ToUniversalTime().Ticks;
-                    string activeShopKey;
+                    string activeShopId;
                     string activeSessionId;
                     bool activeFocusProofFresh;
                     int? activeFocusProofAgeSeconds;
                     ActiveShopSessionRegistry.GetReadOnlyAcceptanceState(
-                        out activeShopKey,
+                        out activeShopId,
                         out activeSessionId,
                         out activeFocusProofFresh,
                         out activeFocusProofAgeSeconds);
@@ -247,7 +247,7 @@ namespace Bot.ChromeNs
                             CollectedAtUtc = nowUtc.ToString("o"),
                             ProcessId = processId,
                             ProcessStartTimeUtcTicks = processStartTimeUtcTicks,
-                            ActiveShopRef = RuntimeAcceptanceDiagnosticRef("shop", activeShopKey),
+                            ActiveShopRef = RuntimeAcceptanceDiagnosticRef("shop", activeShopId),
                             ActiveSessionRef = RuntimeAcceptanceDiagnosticRef("session", activeSessionId),
                             ActiveFocusProofFresh = activeFocusProofFresh,
                             ActiveFocusProofAgeSeconds = activeFocusProofAgeSeconds,

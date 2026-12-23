@@ -593,3 +593,35 @@ const context = {
 })().catch(err => { console.error(err); process.exitCode = 1; });
 """
     subprocess.run([node, "-e", code, str(WEB_JS_PATH)], check=True, timeout=15)
+
+
+@needs_server_deps
+def test_runtime_sync_accepts_canonical_shop_id_header_without_legacy_header(tmp_path):
+    from types import SimpleNamespace
+
+    module = load_module()
+    prepare(module, tmp_path)
+    result = module.runtime_sync_ai_model_settings(
+        module.RuntimeAiModelSettingsSyncInput(current_settings={"endpoints": [endpoint()]}),
+        x_shop_key=None,
+        client={"id": 1},
+        request=SimpleNamespace(headers={"x-shop-id": "shop-a"}),
+    )
+    assert result["revision"] == 1
+
+
+@needs_server_deps
+def test_runtime_sync_rejects_conflicting_shop_headers(tmp_path):
+    from types import SimpleNamespace
+    from fastapi import HTTPException
+
+    module = load_module()
+    prepare(module, tmp_path)
+    with pytest.raises(HTTPException) as rejected:
+        module.runtime_sync_ai_model_settings(
+            module.RuntimeAiModelSettingsSyncInput(current_settings={"endpoints": [endpoint()]}),
+            x_shop_key="shop-a",
+            client={"id": 1},
+            request=SimpleNamespace(headers={"x-shop-id": "shop-b", "x-shop-key": "shop-a"}),
+        )
+    assert rejected.value.status_code == 400
