@@ -195,10 +195,10 @@ namespace Bot.ShopScope
             }
         }
 
-        public static QN FindConnectedQnByShopKey(string shopKey, string sessionId = null)
+        public static QN FindConnectedQnByShopKey(string shopId, string sessionId = null)
         {
             // Source compatibility only; this argument is a ShopId, never a secret.
-            return FindConnectedQnByShopId(shopKey, sessionId);
+            return FindConnectedQnByShopId(shopId, sessionId);
         }
 
         public static ShopContext ResolveCurrentForUi()
