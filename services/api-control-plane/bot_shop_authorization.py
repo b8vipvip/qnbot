@@ -37,8 +37,8 @@ class ShopAuthorizationRenameInput(BaseModel):
     name: str = Field(min_length=1, max_length=160)
 
 
-def _shop_key_hash(shop_key: str) -> str:
-    return hashlib.sha256((shop_key or "").strip().encode("utf-8")).hexdigest()
+def _shop_access_key_hash(shop_access_key: str) -> str:
+    return hashlib.sha256((shop_access_key or "").strip().encode("utf-8")).hexdigest()
 
 def _touch_last_used(identity: str, column: str, value: str) -> None:
     # Bounded process-local write coalescing; cache only after the DB write succeeds.
@@ -53,7 +53,7 @@ def _touch_last_used(identity: str, column: str, value: str) -> None:
     elif column == "shop_identity_key":
         sql = "UPDATE bot_shop_authorizations SET last_used_at=? WHERE shop_identity_key=?"
     else:
-        raise ValueError("unsupported ShopKey last-used key")
+        raise ValueError("unsupported authorization last-used lookup column")
     with _cp.db() as conn:
         conn.execute(sql, (core._now(), value))
     with _REGISTRATION_LOCK:
@@ -265,9 +265,9 @@ def request_shop_id(request: Request) -> str:
 
 def resolve_shop_access_key(shop_access_key: str) -> Dict[str, Any]:
     """Resolve a high-entropy server-issued ShopAccessKey to its canonical ShopId."""
-    key = (shop_access_key or "").strip()
-    if not key or len(key) > 256:
-        raise HTTPException(status_code=401, detail="缺少或无效的店铺授权 ShopKey")
+    credential = (shop_access_key or "").strip()
+    if not credential or len(credential) > 256:
+        raise HTTPException(status_code=401, detail="缺少或无效的 ShopAccessKey")
     with _cp.db() as conn:
         row = conn.execute("""
             SELECT a.runtime_client_id,a.shop_identity_key,a.shop_name,a.seller,a.enabled,a.auth_version,
@@ -275,12 +275,12 @@ def resolve_shop_access_key(shop_access_key: str) -> Dict[str, Any]:
             FROM bot_shop_authorizations a
             LEFT JOIN client_tokens c ON c.id=a.runtime_client_id
             WHERE a.shop_key_hash=?
-        """, (_shop_key_hash(key),)).fetchone()
+        """, (_shop_access_key_hash(credential),)).fetchone()
     if row is None:
-        raise HTTPException(status_code=403, detail="店铺授权 ShopKey 不存在或未授权")
+        raise HTTPException(status_code=403, detail="ShopAccessKey 不存在或未授权")
     if not bool(row["enabled"]):
         raise HTTPException(status_code=403, detail="该店铺授权已停用或撤销")
-    _touch_last_used("credential:" + _shop_key_hash(key), "shop_key_hash", _shop_key_hash(key))
+    _touch_last_used("credential:" + _shop_access_key_hash(credential), "shop_key_hash", _shop_access_key_hash(credential))
     if row["principal_exists"] is None:
         raise HTTPException(status_code=503, detail="店铺数据主体缺失，已阻止访问")
     return {
@@ -297,9 +297,9 @@ def resolve_shop_access_key(shop_access_key: str) -> Dict[str, Any]:
 
 
 
-def resolve_shop_key(shop_key: str) -> Dict[str, Any]:
+def resolve_shop_key(shop_access_key: str) -> Dict[str, Any]:
     """Deprecated compatibility alias; the argument is a ShopAccessKey, not a ShopId."""
-    return resolve_shop_access_key(shop_key)
+    return resolve_shop_access_key(shop_access_key)
 
 def resolve_shop_identity(shop_identity_key: str) -> Dict[str, Any]:
     identity = (shop_identity_key or "").strip()
@@ -314,7 +314,7 @@ def resolve_shop_identity(shop_identity_key: str) -> Dict[str, Any]:
             WHERE a.shop_identity_key=?
         """, (identity,)).fetchone()
     if row is None:
-        raise HTTPException(status_code=403, detail="当前店铺尚未完成 ShopKey 授权")
+        raise HTTPException(status_code=403, detail="当前店铺尚未完成 ShopAccessKey 授权")
     if not bool(row["enabled"]):
         raise HTTPException(status_code=403, detail="当前店铺授权已停用或撤销")
     if row["principal_exists"] is None:
@@ -346,7 +346,7 @@ def sync_legacy_binding(client_id: int, shop_identity_key: str) -> Dict[str, Any
         if authorization is not None:
             raise HTTPException(
                 status_code=403,
-                detail="该店铺已迁移到 ShopKey 授权，旧客户端令牌不能回退访问",
+                detail="该店铺已迁移到 ShopAccessKey 授权，旧客户端令牌不能回退访问",
             )
         row = conn.execute("""
             SELECT b.runtime_client_id,b.seller,c.name
@@ -483,7 +483,7 @@ def admin_create_shop(data: ShopAuthorizationInput, _: str = Depends(_admin)) ->
         ).fetchone()
         if existing_principal:
             raise HTTPException(status_code=409, detail="该内部运行主体已分配给其他店铺，禁止重复授权")
-        shop_key = "qns_" + secrets.token_urlsafe(32)
+        shop_access_key = "qns_" + secrets.token_urlsafe(32)
         if existing:
             # Reissue in place: preserve the ShopId and RuntimePrincipalId while
             # replacing the credential and clearing the soft-delete tombstone.
@@ -494,7 +494,7 @@ def admin_create_shop(data: ShopAuthorizationInput, _: str = Depends(_admin)) ->
                     revoked_at=NULL,auth_version=auth_version+1
                 WHERE shop_identity_key=?
             """, (
-                _shop_key_hash(shop_key), shop_key[:12], data.name.strip(),
+                _shop_access_key_hash(shop_access_key), shop_access_key[:12], data.name.strip(),
                 (data.seller.strip() or str(candidate["seller"] or ""))[:160],
                 runtime_id, now, identity,
             ))
@@ -505,7 +505,7 @@ def admin_create_shop(data: ShopAuthorizationInput, _: str = Depends(_admin)) ->
                  enabled,source,legacy_client_id,created_at,updated_at)
                 VALUES(?,?,?,?,?,?,1,'admin',?,?,?)
             """, (
-                _shop_key_hash(shop_key), shop_key[:12], identity,
+                _shop_access_key_hash(shop_access_key), shop_access_key[:12], identity,
                 runtime_id, data.name.strip(),
                 (data.seller.strip() or str(candidate["seller"] or ""))[:160],
                 runtime_id, now, now,
@@ -513,8 +513,8 @@ def admin_create_shop(data: ShopAuthorizationInput, _: str = Depends(_admin)) ->
     return {
         "ok": True,
         "shop": {"name": data.name.strip(), "seller": data.seller.strip(), "shop_identity_key": identity},
-        "shop_access_key": shop_key,
-        "shop_key": shop_key,  # legacy response alias; same secret, one-time display only
+        "shop_access_key": shop_access_key,
+        "shop_key": shop_access_key,  # legacy response alias; same secret, one-time display only
         "warning": "服务端授权密钥只显示这一次。请将其配置到对应 Windows 店铺。"
     }
 
@@ -550,7 +550,7 @@ def admin_list_shops(_: str = Depends(_admin)) -> List[Dict[str, Any]]:
 
 @router.post("/api/admin/shops/{runtime_client_id}/rotate")
 def admin_rotate_shop_key(runtime_client_id: int, _: str = Depends(_admin)) -> Dict[str, Any]:
-    shop_key = "qns_" + secrets.token_urlsafe(32)
+    shop_access_key = "qns_" + secrets.token_urlsafe(32)
     now = core._now()
     with _cp.db() as conn:
         conn.execute("BEGIN IMMEDIATE")
@@ -564,13 +564,13 @@ def admin_rotate_shop_key(runtime_client_id: int, _: str = Depends(_admin)) -> D
             UPDATE bot_shop_authorizations
             SET shop_key_hash=?,key_prefix=?,updated_at=?,revoked_at=NULL,auth_version=auth_version+1
             WHERE runtime_client_id=?
-        """, (_shop_key_hash(shop_key), shop_key[:12], now, runtime_client_id))
+        """, (_shop_access_key_hash(shop_access_key), shop_access_key[:12], now, runtime_client_id))
     return {
         "ok": True,
         "shop_identity_key": str(row["shop_identity_key"]),
         "enabled": bool(row["enabled"]),
-        "shop_access_key": shop_key,
-        "shop_key": shop_key,  # legacy response alias; same secret, one-time display only
+        "shop_access_key": shop_access_key,
+        "shop_key": shop_access_key,  # legacy response alias; same secret, one-time display only
         "warning": "旧服务端授权密钥已立即失效。新密钥只显示这一次，请更新该店铺所有设备。"
     }
 
@@ -642,7 +642,7 @@ def admin_delete_shop_authorization(runtime_client_id: int, _: str = Depends(_ad
             SET shop_key_hash=?,key_prefix='',enabled=0,updated_at=?,last_used_at=NULL,
                 revoked_at=?,auth_version=auth_version+1
             WHERE runtime_client_id=?
-        """, (_shop_key_hash(replacement_secret), now, now, runtime_client_id))
+        """, (_shop_access_key_hash(replacement_secret), now, now, runtime_client_id))
     return {
         "ok": True,
         "deleted": True,
