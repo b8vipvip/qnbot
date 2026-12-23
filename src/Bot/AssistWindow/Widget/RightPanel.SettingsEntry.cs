@@ -30,7 +30,7 @@ namespace Bot.AssistWindow.Widget
                 {
                     try
                     {
-                        var context = ShopContextLocator.ResolveRuntimeByShopKey(shopKey);
+                        var context = ShopContextLocator.ResolveRuntimeByShopId(shopKey);
                         seller = (context.SellerNick ?? string.Empty).Trim();
                         if (DeskSellerBindingRegistry.BindResolvedSeller(
                             desk, seller, "settings-window-shopkey-identity", shopKey) == null)
@@ -48,7 +48,7 @@ namespace Bot.AssistWindow.Widget
             }
             else if (string.IsNullOrWhiteSpace(seller))
             {
-                try { seller = (ShopContextLocator.ResolveRuntimeByShopKey(shopKey).SellerNick ?? string.Empty).Trim(); }
+                try { seller = (ShopContextLocator.ResolveRuntimeByShopId(shopKey).SellerNick ?? string.Empty).Trim(); }
                 catch { seller = string.Empty; }
             }
 
@@ -87,7 +87,7 @@ namespace Bot.AssistWindow.Widget
             ShopContext shopContext;
             try
             {
-                shopContext = ShopContextLocator.ResolveRuntimeByShopKey(shopKey);
+                shopContext = ShopContextLocator.ResolveRuntimeByShopId(shopKey);
             }
             catch
             {
