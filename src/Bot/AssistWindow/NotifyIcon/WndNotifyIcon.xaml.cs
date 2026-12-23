@@ -178,7 +178,7 @@ namespace Bot.AssistWindow.NotifyIcon
                     try
                     {
                         var shop = ShopContextLocator.ResolveRuntimeBySeller(qn);
-                        if (shop != null && !contexts.Any(x => string.Equals(x.ShopKey, shop.ShopKey, StringComparison.Ordinal)))
+                        if (shop != null && !contexts.Any(x => string.Equals(x.ShopId, shop.ShopId, StringComparison.Ordinal)))
                             contexts.Add(shop);
                     }
                     catch { }
