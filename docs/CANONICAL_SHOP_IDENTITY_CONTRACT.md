@@ -13,6 +13,26 @@ A shop has exactly one permanent business identity: **Shop ID**.
 - `runtime_client_id` is an internal database surrogate/FK only. It must never be shown to users, sent as a shop identity, or used to choose a shop. Existing client-scoped tables may still use it as a compatibility partition today; the data-plane migration must move authoritative ownership to canonical Shop ID without dropping the internal FK prematurely.
 - `CDP SessionId`, WebSocket session, TargetId wrapper, HWND, QN object reference and `shop#...` diagnostic aliases are connection/runtime metadata, not additional shop identities.
 
+## Field-by-field legacy mapping
+
+The spelling `shop_key` is historically overloaded. It is **not safe to infer its meaning from the field name alone**; use the endpoint/table contract:
+
+| Surface | Canonical field | Legacy field | Actual meaning |
+|---|---|---|---|
+| Shop identity tables and tenant partitions | `shop_id` | `shop_key`, `shop_identity_key` | ShopId; never a credential |
+| Runtime HTTP headers | `X-Shop-Id` | `X-Shop-Key` | ShopId; never a credential |
+| Runtime business request bodies/query filters | `shop_id` | `shop_key` | ShopId; never a credential |
+| Runtime business responses (Bot enabled, AI proxy, traces, image knowledge, etc.) | `shop_id` | `shop_key` | ShopId; never a credential |
+| Admin create/rotate authorization response only | `shop_access_key` | `shop_key` | ShopAccessKey, one-time secret compatibility alias |
+| Authorization credential storage | `shop_access_key_hash` | `shop_key_hash` | Hash of ShopAccessKey; never return the hash |
+| Authorization credential display metadata | `shop_access_key_prefix` | `shop_key_prefix` | Non-secret prefix of ShopAccessKey |
+| Windows `ShopContext` | `ShopId` | `ShopKey` | ShopId; legacy property alias |
+| Runtime principal association | `runtime_client_id` | `client_id` in old tables | RuntimePrincipalId/FK, not ShopId and not a credential |
+
+The only supported legacy `shop_key` response that contains a credential is the one-time admin authorization create/rotate response. All newly written clients must read `shop_access_key` there. Everywhere else in runtime/business APIs, `shop_key` is a ShopId compatibility alias. The bearer credential is transmitted only in the Authorization header, not in `X-Shop-Key`.
+
+Do not rename historical database columns in-place as part of a semantic cleanup. Add canonical fields and compatibility aliases, then migrate data only under a separately tested, version-gated plan.
+
 ## Canonical identity source
 
 The current verified client source is Qianniu `im.login.GetCurrentLoginID` and its `LocalUser.TargetId`. The client derives the stable legacy Shop ID as a deterministic digest of platform + TargetId. Nickname fallback is explicitly unstable and must not be auto-merged with a stable TargetId identity.
