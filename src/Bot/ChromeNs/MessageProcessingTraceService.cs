@@ -670,6 +670,7 @@ namespace Bot.ChromeNs
                     request.Headers.TryAddWithoutValidation("Accept", "application/json");
                     request.Headers.TryAddWithoutValidation("User-Agent", "qianniu-bot-processing-trace/1.0");
                     request.Headers.TryAddWithoutValidation("X-Shop-Id", uploadShop.ShopId);
+                    request.Headers.TryAddWithoutValidation("X-Shop-Key", uploadShop.ShopKey);
                     request.Content = new StringContent(payload.ToString(Formatting.None), Encoding.UTF8, "application/json");
                     using (var response = await http.SendAsync(request))
                     {
