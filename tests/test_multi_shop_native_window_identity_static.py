@@ -177,7 +177,7 @@ def test_desk_scanner_and_settings_entry_keep_exact_shopkey_end_to_end():
     assert "public readonly string ShopKey" in qn_window
     assert "new QnChatWnd(" in finder and "candidate.ShopKey" in finder
     assert '"native-window-shopkey-identity", chatWnd.ShopKey' in scanner
-    assert "DeskSellerBindingRegistry.GetShopKey(desk)" in settings
+    assert "DeskSellerBindingRegistry.GetShopId(desk)" in settings
     assert "QN.FindExistingBySellerNick(seller)" not in settings
     assert "WndOption.MyShow(shopContext, Wnd)" in settings
     assert "WndOption.MyShow(seller, Wnd)" not in settings
