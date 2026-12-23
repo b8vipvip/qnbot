@@ -137,6 +137,7 @@ namespace Bot.ChromeNs
                                 request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", requestToken);
                                 request.Headers.TryAddWithoutValidation("Accept", "application/json");
                                 request.Headers.TryAddWithoutValidation("User-Agent", "qianniu-bot-enabled-sync/1.0");
+                                request.Headers.TryAddWithoutValidation("X-Shop-Id", shop.ShopKey);
                                 request.Headers.TryAddWithoutValidation("X-Shop-Key", shop.ShopKey);
                                 request.Content = new StringContent(payload.ToString(Formatting.None), Encoding.UTF8, "application/json");
                                 return await http.SendAsync(request).ConfigureAwait(false);
