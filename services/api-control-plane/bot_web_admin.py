@@ -84,14 +84,14 @@ def list_clients(_: str = Depends(_admin)) -> List[Dict[str, Any]]:
 
 @router.post("/api/admin/mobile-bot/clients")
 def create_client(data: ClientInput, _: str = Depends(_admin)) -> Dict[str, Any]:
-    raise HTTPException(status_code=410, detail="独立客户端令牌已取消。请使用【店铺授权】为每个店铺签发 ShopKey。")
+    raise HTTPException(status_code=410, detail="独立客户端令牌已取消。请使用【店铺授权】为每个店铺签发 ShopAccessKey。")
 
 
 @router.get("/api/admin/mobile-bot/clients/{client_id}/token")
 def reveal_token(client_id: int, _: str = Depends(_admin)) -> Dict[str, Any]:
-    raise HTTPException(status_code=410, detail="不再提供客户端令牌。请在【店铺授权】中为对应店铺签发 ShopKey。")
+    raise HTTPException(status_code=410, detail="不再提供客户端令牌。请在【店铺授权】中为对应店铺签发 ShopAccessKey。")
 
 
 @router.post("/api/admin/mobile-bot/clients/{client_id}/rotate")
 def rotate_token(client_id: int, _: str = Depends(_admin)) -> Dict[str, Any]:
-    raise HTTPException(status_code=410, detail="不再轮换客户端令牌。请在【店铺授权】中为对应店铺重新签发 ShopKey。")
+    raise HTTPException(status_code=410, detail="不再轮换客户端令牌。请在【店铺授权】中为对应店铺重新签发 ShopAccessKey。")
