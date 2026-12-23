@@ -75,7 +75,10 @@ def test_database_scope_matrix_documents_implicit_and_explicit_tenant_keys():
         "bot_web_image_knowledge",
         "bot_web_image_upload_sessions",
         "bot_conditional_business_advice",
-        "bot_conversation_reads",\n        "bot_messages",\n        "wecom_handoff_tickets",\n        "bot_client_data_backups",
+        "bot_conversation_reads",
+        "bot_messages",
+        "wecom_handoff_tickets",
+        "bot_client_data_backups",
     ):
         assert table in doc
     assert "不能全局替换或统一改名" in doc
@@ -94,3 +97,12 @@ def test_principal_scoped_message_handoff_and_backup_tables_are_explicitly_mappe
     assert "CREATE TABLE IF NOT EXISTS bot_client_data_backups" in backup
     assert "client_id INTEGER PRIMARY KEY" in backup
     assert "RuntimePrincipalId" in read("docs/SHOP_ID_DATABASE_SCOPE_MATRIX.md")
+
+
+def test_database_matrix_records_wecom_and_cloud_backup_principal_scopes():
+    doc = read("docs/SHOP_ID_DATABASE_SCOPE_MATRIX.md")
+    assert "| `wecom_handoff_tickets` |" in doc
+    assert "| `bot_client_data_backups` |" in doc
+    assert "| `bot_messages` / `bot_commands` |" in doc
+    assert "工单本身没有显式 ShopId 列" in doc
+    assert "云备份元数据按运行时主体保存" in doc
