@@ -62,12 +62,12 @@ namespace Bot.AssistWindow.Widget
                     + ", titleClass=" + (QnAccountFinder.IsGenericReceptionTitle(desk.WndTitle) ? "generic" : "specific")
                     + ", shopRef=none");
                 var guidance = identityReason == "shop_id_unresolved"
-                    ? "当前窗口没有提供可唯一映射的 ShopId。请在该千牛接待窗口切换到对应店铺会话，或确认窗口标题包含稳定的 TargetId/Display 信息。"
+                    ? "当前窗口没有提供可唯一映射的 ShopKey。请在该千牛接待窗口切换到对应店铺会话，或确认系统能通过稳定 TargetId 解析出对应 ShopKey。"
                     : "当前窗口的卖家显示身份不完整。请确认千牛账号已登录，并在对应接待窗口切换一次店铺会话。";
                 MessageBox.Show(
                     "当前千牛接待窗口已经检测到，但尚未能唯一确认对应的店铺身份。\\n\\n"
                     + guidance + "\\n"
-                    + "若多个店铺使用相同昵称，系统必须依靠稳定 TargetId/ShopId 区分，不能仅凭昵称猜测。"
+                    + "若多个店铺使用相同昵称，系统必须依靠稳定 TargetId/ShopKey 区分，不能仅凭昵称猜测。"
                     + "在身份确认前，Bot 不会打开可能属于其他店铺的设置，也不会放宽跨店安全校验。",
                     "店铺身份尚未唯一确认",
                     MessageBoxButton.OK,
