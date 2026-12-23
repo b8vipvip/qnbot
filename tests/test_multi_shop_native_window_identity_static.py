@@ -29,10 +29,10 @@ def test_shared_hwnd_registry_allows_multiple_sellers_but_one_active_seller():
     assert "BindForegroundSeller" in registry
     assert "MarkActiveSeller" in registry
     assert "共享千牛窗口活动ShopId已切换" in registry
-    assert "DeskSellerBindingRegistry.FindSellerDesk(seller, shopId)" in rpa
+    assert "DeskSellerBindingRegistry.FindSellerDesk(seller, shopKey)" in rpa
     assert "desks.Count == 1 && RuntimeShopCount() <= 1" in rpa
     assert "ActiveShopSessionRegistry.ValidateNativeSend(_qn" in rpa
-    assert "DeskSellerBindingRegistry.IsSellerForDesk(desk, seller, shopId)" in rpa
+    assert "DeskSellerBindingRegistry.IsSellerForDesk(desk, seller, shopKey)" in rpa
     assert "当前可见千牛输入框不属于目标seller" in rpa
     assert "禁止跨客服写入/发送" in rpa
 
@@ -71,7 +71,7 @@ def test_attached_bot_ui_accepts_only_its_proven_seller():
     robot = read("src/Bot/AssistWindow/Widget/Robot/CtlRobot.MultiShopSession.cs")
     props = read("src/Bot/Directory.Build.props")
     assert "DeskSellerBindingRegistry.IsBoundToDeskForReadOnlyUi(" in robot
-    assert "_desk, seller, shopId)" in robot
+    assert "_desk, seller, shopKey)" in robot
     assert "AssistWindow\\WndAssist.MultiShopAttached.cs" in props
     assert "Automation\\ChatDeskNs\\DeskSellerBindingRegistry.cs" in props
 
