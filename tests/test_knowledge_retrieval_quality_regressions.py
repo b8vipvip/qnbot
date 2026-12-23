@@ -87,7 +87,7 @@ def test_ocr_evidence_enriches_knowledge_recall_without_rewriting_buyer_query_or
     assert "if (message.Length == 0 && !hasEvidence)" in internal
     assert "if (IsMediaPlaceholder(message)) message = string.Empty;" in internal
     assert "if (!sandbox && message.Length > 0)" in internal
-    assert internal.index("UpdateWorkingMemory(shop.ShopKey, seller, buyer, query)") < internal.index(
+    assert internal.index("UpdateWorkingMemory(shop.ShopId, seller, buyer, query)") < internal.index(
         "ExtractEntities(evidenceText)"
     )
     assert "var buyerMessageHasProductId" in internal
@@ -154,7 +154,7 @@ def test_v2_repository_has_no_legacy_candidate_mirror_or_dual_write():
 def test_verified_human_evidence_is_normalized_before_building_v2_snapshot():
     index = read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Index.cs")
     assert "KnowledgeV2AuthorityPolicy.NormalizeForRead" in index
-    assert index.index("Select(KnowledgeV2AuthorityPolicy.NormalizeForRead)") < index.index("BuildSnapshot(shop.ShopKey, records)")
+    assert index.index("Select(KnowledgeV2AuthorityPolicy.NormalizeForRead)") < index.index("BuildSnapshot(shop.ShopId, records)")
 
 
 def test_non_direct_v2_matches_are_forwarded_to_ai_as_approved_context():
@@ -686,7 +686,7 @@ def test_v2_direct_send_rechecks_shop_scoped_relevance_at_last_mile():
         runtime.index("internal static string BuildContextPromptAddon")
     ]
 
-    assert "burst.ShopKey" in method
+    assert "burst.ShopId" in method
     assert "Func<bool> preSendGuard = () =>" in method
     assert "lease.CancellationToken.IsCancellationRequested" in method
     assert "Params.Robot.CanUseRobotReal" in method
@@ -706,10 +706,10 @@ def test_recent_turns_can_resolve_exact_shop_scope_without_treating_shop_key_as_
         context.index("private static ShopContext ResolveShop(")
     ]
 
-    assert "int maxTurns,\n            string shopKey = null" in method
-    assert "Key(seller, buyer, shopKey)" in method
-    assert "ScopeKey(seller, shopKey)" in key
-    assert "ResolveShop(seller, shopKey)" in key
+    assert "int maxTurns,\n            string shopId = null" in method
+    assert "Key(seller, buyer, shopId)" in method
+    assert "ScopeKey(seller, shopId)" in key
+    assert "ResolveShop(seller, shopId)" in key
     assert '"unresolved:" + Guid.NewGuid().ToString("N")' in key
 
 
@@ -722,9 +722,9 @@ def test_relevance_order_and_recharge_queries_use_explicit_shop_scoped_timelines
         streaming.index("internal static class ShopScopedReplyCircuitBreaker")
     ]
 
-    assert "GetRecentTurns(seller, buyer, string.Empty, 24, shopKey)" in gate
-    assert "GetRecentTurns(seller, buyer, string.Empty, 24, shopKey)" in order
-    assert "GetRecentTurns(seller, buyer, currentQuestion, 24, shopKey)" in recharge
+    assert "GetRecentTurns(seller, buyer, string.Empty, 24, shopId)" in gate
+    assert "GetRecentTurns(seller, buyer, string.Empty, 24, shopId)" in order
+    assert "GetRecentTurns(seller, buyer, currentQuestion, 24, shopId)" in recharge
 
 
 
@@ -750,7 +750,7 @@ def test_removed_legacy_local_answer_has_no_unscoped_fallback():
 
     assert "TryFindLocalAnswer" not in learning
     assert "shopScope == null" in method
-    assert "shopScope.ShopKey, burst.ShopKey, StringComparison.Ordinal" in method
+    assert "shopScope.ShopId, burst.ShopId, StringComparison.Ordinal" in method
     assert "return KnowledgeV2RuntimeResult.Continue();" in method
     assert "BotFeatureStore.GetKnowledgeBase()" not in runtime
 
@@ -854,7 +854,7 @@ def test_v2_direct_reply_uses_shop_outgoing_guard_before_ready_and_at_transport(
 
     first_guard = method.index("ShopReceptionPolicy.BlockOutgoing(")
     assert first_guard < method.index("lease.MarkReady(")
-    assert "out outgoingPolicyReason, burst.ShopKey, false" in method
+    assert "out outgoingPolicyReason, burst.ShopId, false" in method
     pre_send = method[
         method.index("Func<bool> preSendGuard = () =>"):
         method.index("bool sendOk;")
@@ -959,7 +959,7 @@ def test_ai_outage_rechecks_the_actual_selected_match_not_the_top_ranked_row():
     source = read("src/Bot/ChromeNs/BuyerStreamingReplyPipeline.cs")
     assert "var priorMatch = approvedDecision.SelectedMatch;" in source
     assert "var latestMatch = latest.SelectedMatch;" in source
-    assert "KnowledgeEngineV2RuntimeBridge.IsSelectedKnowledgeCurrent(seller, shopKey, latest)" in source
+    assert "KnowledgeEngineV2RuntimeBridge.IsSelectedKnowledgeCurrent(seller, shopId, latest)" in source
 
 def test_conflicting_knowledge_is_not_equivalent_by_text_similarity_alone():
     index = read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Index.cs")
