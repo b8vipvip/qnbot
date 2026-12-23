@@ -94,7 +94,7 @@ def test_bot_conversation_history_and_source_echoes_are_shop_scoped():
     assert "ShopKey = _shopKey ?? string.Empty" in control
     assert "BuildConversationKey(shopId, seller, buyer)" in robot
     assert "BuildConversationKey(shopId, seller, buyer)" in mirror
-    assert "LoadRecent(shopKey, seller, buyer" in mirror
+    assert "LoadRecent(shopId, seller, buyer" in mirror
 
 
 def test_bot_echo_and_source_stamp_ids_include_shop_key():
