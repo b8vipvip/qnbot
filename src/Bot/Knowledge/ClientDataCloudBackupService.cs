@@ -67,8 +67,8 @@ namespace Bot.Knowledge
                 {
                     request.Content = new ByteArrayContent(build.EncryptedBytes);
                     request.Content.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
-                    request.Headers.TryAddWithoutValidation("X-Shop-Id", shop.ShopKey);
-                    request.Headers.TryAddWithoutValidation("X-Shop-Key", shop.ShopKey);
+                    request.Headers.TryAddWithoutValidation("X-Shop-Id", shop.ShopId);
+                    request.Headers.TryAddWithoutValidation("X-Shop-Key", shop.ShopId);
                     request.Headers.TryAddWithoutValidation("X-Backup-Sha256", Sha256(build.EncryptedBytes));
                     request.Headers.TryAddWithoutValidation("X-Backup-Created-At", build.CreatedAt);
                     request.Headers.TryAddWithoutValidation("X-Backup-Device", Safe(Environment.MachineName, 100));
@@ -81,7 +81,7 @@ namespace Bot.Knowledge
                         if (!response.IsSuccessStatusCode)
                             throw new Exception("HTTP " + (int)response.StatusCode + " " + Safe(body, 300));
                         using (ShopSettingsScope.Enter(shop))
-                            Log.Info("本店业务数据云备份已上传: shop=" + shop.ShopKey
+                            Log.Info("本店业务数据云备份已上传: shop=" + shop.ShopId
                                 + ", files=" + build.FileCount + ", dataBytes=" + build.DataBytes
                                 + ", encryptedBytes=" + build.EncryptedBytes.Length);
                         return JObject.Parse(body);
@@ -114,15 +114,15 @@ namespace Bot.Knowledge
             byte[] zipBytes = null;
             try
             {
-                status("正在使用本店 Bot 令牌和 ShopKey 解密并校验...");
-                zipBytes = Decrypt(encrypted, token, shop.ShopKey);
+                status("正在使用本店 Bot 令牌和 ShopId 解密并校验...");
+                zipBytes = Decrypt(encrypted, token, shop.ShopId);
                 status("正在生成本店回滚备份...");
                 var rollback = CreateRollbackBackup(shop, token);
                 status("正在恢复本店业务数据...");
                 var restored = RestoreZip(shop, zipBytes);
                 restored.RollbackPath = rollback;
                 using (ShopSettingsScope.Enter(shop))
-                    Log.Info("本店云端业务数据已恢复: shop=" + shop.ShopKey
+                    Log.Info("本店云端业务数据已恢复: shop=" + shop.ShopId
                         + ", settings=" + restored.ParamCount + ", files=" + restored.FileCount
                         + ", rollback=" + rollback);
                 return restored;
@@ -149,7 +149,7 @@ namespace Bot.Knowledge
             {
                 return new BackupBuildResult
                 {
-                    EncryptedBytes = Encrypt(plain, token, shop.ShopKey),
+                    EncryptedBytes = Encrypt(plain, token, shop.ShopId),
                     FileCount = fileCount,
                     DataBytes = dataBytes,
                     CreatedAt = createdAt
@@ -215,7 +215,7 @@ namespace Bot.Knowledge
             PortableArchivePlan plan = null;
             try
             {
-                // Validate every entry and the target ShopKey before touching local data.
+                // Validate every entry and the target ShopId before touching local data.
                 plan = ReadPortableArchive(shop, archive);
                 PreserveLocalSensitiveSettings(shop, plan);
                 var rollbackPath = CreateProtectedPortableRollback(shop);
@@ -370,7 +370,8 @@ namespace Bot.Knowledge
                     {
                         ["schema"] = portableExport ? PortableExportSchema : "qnbot.shop-data-backup",
                         ["version"] = portableExport ? PortableExportVersion : 2,
-                        ["shopKey"] = shop.ShopKey,
+                        ["shopId"] = shop.ShopId,
+                        ["shopKey"] = shop.ShopId,
                         ["platform"] = shop.Platform,
                         ["sellerId"] = shop.SellerId,
                         ["createdAt"] = createdAt,
@@ -382,13 +383,13 @@ namespace Bot.Knowledge
                         ["skippedFileCount"] = skipped.Count,
                         ["excluded"] = portableExport
                             ? new JArray(
-                                "本店 ShopKey及其他 Token/API Key/Secret/Password/Credential",
+                                "本店 ShopAccessKey 及其他 Token/API Key/Secret/Password/Credential",
                                 "DPAPI settings.json（改为逻辑设置导出）",
                                 "profile.json 和全局 shops.json",
                                 "logs/backup/cache 与临时文件",
                                 "params.db、云同步 revision/hash、远程暂停和已处理命令")
                             : new JArray(
-                                "本店 ShopKey",
+                                "本店 ShopId",
                                 "DPAPI settings.json（改为逻辑设置导出）",
                                 "profile.json 和全局 shops.json",
                                 "logs/backup/cache 与临时文件",
@@ -662,8 +663,14 @@ namespace Bot.Knowledge
                     if (!string.Equals(Convert.ToString(manifest["schema"]), PortableExportSchema, StringComparison.Ordinal)
                         || (manifest.Value<int?>("version") ?? 0) != PortableExportVersion)
                         throw new InvalidDataException("文件格式不是受支持的 QnBot 全店信息导出包。");
-                    if (!string.Equals(Convert.ToString(manifest["shopKey"]), shop.ShopKey, StringComparison.Ordinal))
-                        throw new InvalidDataException("备份 ShopKey 与当前店铺不匹配，已阻止跨店导入。");
+                    var manifestShopId = Convert.ToString(manifest["shopId"] ?? manifest["shopKey"]);
+                    var legacyManifestShopId = Convert.ToString(manifest["shopKey"]);
+                    if (!string.IsNullOrWhiteSpace(manifestShopId)
+                        && !string.IsNullOrWhiteSpace(legacyManifestShopId)
+                        && !string.Equals(manifestShopId, legacyManifestShopId, StringComparison.Ordinal))
+                        throw new InvalidDataException("备份中的 ShopId 与旧 shopKey 字段不一致，已阻止导入。");
+                    if (!string.Equals(manifestShopId, shop.ShopId, StringComparison.Ordinal))
+                        throw new InvalidDataException("备份 ShopId 与当前店铺不匹配，已阻止跨店导入。");
                     if (!string.Equals(Convert.ToString(manifest["platform"]), shop.Platform ?? string.Empty, StringComparison.Ordinal)
                         || !string.Equals(Convert.ToString(manifest["sellerId"]), shop.SellerId ?? string.Empty, StringComparison.Ordinal))
                         throw new InvalidDataException("备份中的店铺身份与当前店铺不一致，已阻止导入。");
@@ -844,7 +851,7 @@ namespace Bot.Knowledge
             {
                 protectedBytes = ProtectedData.Protect(
                     plain,
-                    Encoding.UTF8.GetBytes("qnbot|portable-local-rollback|" + shop.ShopKey),
+                    Encoding.UTF8.GetBytes("qnbot|portable-local-rollback|" + shop.ShopId),
                     DataProtectionScope.CurrentUser);
                 var path = Path.Combine(
                     Paths.GetBackupRoot(shop),
@@ -870,7 +877,7 @@ namespace Bot.Knowledge
             {
                 plain = ProtectedData.Unprotect(
                     protectedBytes,
-                    Encoding.UTF8.GetBytes("qnbot|portable-local-rollback|" + shop.ShopKey),
+                    Encoding.UTF8.GetBytes("qnbot|portable-local-rollback|" + shop.ShopId),
                     DataProtectionScope.CurrentUser);
                 ClearLocalConfigurationFiles(shop);
                 new ShopScopedSettingsStore(shop, Paths)
@@ -961,7 +968,7 @@ namespace Bot.Knowledge
             byte[] encrypted = null;
             try
             {
-                encrypted = Encrypt(plain, token, shop.ShopKey);
+                encrypted = Encrypt(plain, token, shop.ShopId);
                 var path = Path.Combine(Paths.GetBackupRoot(shop),
                     "before-cloud-restore-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + ".qab");
                 File.WriteAllBytes(path, encrypted);
@@ -987,8 +994,8 @@ namespace Bot.Knowledge
                 if (!string.Equals(backupSchema, "qnbot.shop-data-backup", StringComparison.Ordinal)
                     && !string.Equals(backupSchema, LegacyBackupSchema, StringComparison.Ordinal))
                     throw new Exception("云端文件不是店铺隔离版千牛 Bot 数据备份");
-                if (!string.Equals(Convert.ToString(manifest["shopKey"]), shop.ShopKey, StringComparison.Ordinal))
-                    throw new Exception("云备份 ShopKey 与当前店铺不匹配，已阻止跨店恢复");
+                if (!string.Equals(Convert.ToString(manifest["shopId"]), shop.ShopId, StringComparison.Ordinal))
+                    throw new Exception("云备份 ShopId 与当前店铺不匹配，已阻止跨店恢复");
 
                 var settingsEntry = zip.GetEntry("settings.json");
                 if (settingsEntry == null) throw new Exception("备份缺少 settings.json");
@@ -1020,7 +1027,7 @@ namespace Bot.Knowledge
             return result;
         }
 
-        private static byte[] Encrypt(byte[] plain, string token, string shopKey)
+        private static byte[] Encrypt(byte[] plain, string token, string shopId)
         {
             var salt = RandomBytes(16);
             var iv = RandomBytes(16);
@@ -1031,7 +1038,7 @@ namespace Bot.Knowledge
             byte[] mac = null;
             try
             {
-                DeriveKeys(token, shopKey, salt, out encryptionKey, out macKey);
+                DeriveKeys(token, shopId, salt, out encryptionKey, out macKey);
                 using (var aes = Aes.Create())
                 {
                     aes.KeySize = 256;
@@ -1052,7 +1059,7 @@ namespace Bot.Knowledge
             }
         }
 
-        private static byte[] Decrypt(byte[] encrypted, string token, string shopKey)
+        private static byte[] Decrypt(byte[] encrypted, string token, string shopId)
         {
             if (encrypted == null || encrypted.Length < Magic.Length + 16 + 16 + 32 + 1)
                 throw new Exception("云备份文件不完整");
@@ -1070,10 +1077,10 @@ namespace Bot.Knowledge
             byte[] expectedMac = null;
             try
             {
-                DeriveKeys(token, shopKey, salt, out encryptionKey, out macKey);
+                DeriveKeys(token, shopId, salt, out encryptionKey, out macKey);
                 using (var hmac = new HMACSHA256(macKey)) expectedMac = hmac.ComputeHash(signed);
                 if (!ConstantTimeEquals(suppliedMac, expectedMac))
-                    throw new Exception("解密失败：本店 Bot 令牌/ShopKey 不一致或云备份已损坏");
+                    throw new Exception("解密失败：本店 Bot 令牌/ShopId 不一致或云备份已损坏");
                 using (var aes = Aes.Create())
                 {
                     aes.KeySize = 256;
@@ -1087,7 +1094,7 @@ namespace Bot.Knowledge
             }
             catch (CryptographicException)
             {
-                throw new Exception("解密失败：本店 Bot 令牌/ShopKey 不一致或云备份已损坏");
+                throw new Exception("解密失败：本店 Bot 令牌/ShopId 不一致或云备份已损坏");
             }
             finally
             {
@@ -1096,10 +1103,10 @@ namespace Bot.Knowledge
             }
         }
 
-        private static void DeriveKeys(string token, string shopKey, byte[] salt, out byte[] encryptionKey, out byte[] macKey)
+        private static void DeriveKeys(string token, string shopId, byte[] salt, out byte[] encryptionKey, out byte[] macKey)
         {
             using (var derive = new Rfc2898DeriveBytes(
-                (token ?? string.Empty) + "|qianniu-shop-backup|" + (shopKey ?? string.Empty),
+                (token ?? string.Empty) + "|qianniu-shop-backup|" + (shopId ?? string.Empty),
                 salt,
                 120000))
             {
@@ -1154,8 +1161,8 @@ namespace Bot.Knowledge
             http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
             http.DefaultRequestHeaders.TryAddWithoutValidation("Accept", "application/json");
             http.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", "qianniu-bot-shop-data-backup/2.0");
-            http.DefaultRequestHeaders.TryAddWithoutValidation("X-Shop-Id", shop.ShopKey);
-            http.DefaultRequestHeaders.TryAddWithoutValidation("X-Shop-Key", shop.ShopKey);
+            http.DefaultRequestHeaders.TryAddWithoutValidation("X-Shop-Id", shop.ShopId);
+            http.DefaultRequestHeaders.TryAddWithoutValidation("X-Shop-Key", shop.ShopId);
             return http;
         }
 
@@ -1166,9 +1173,9 @@ namespace Bot.Knowledge
             serverUrl = connection.GetServerUrl();
             string error;
             if (!connection.TryGetToken(out token, out error))
-                throw new Exception(string.IsNullOrWhiteSpace(error) ? "请先配置本店 ShopKey。" : error);
+                throw new Exception(string.IsNullOrWhiteSpace(error) ? "请先配置本店 ShopId。" : error);
             if (string.IsNullOrWhiteSpace(serverUrl)) throw new Exception("请先配置统一 API 服务地址。");
-            if (string.IsNullOrWhiteSpace(token)) throw new Exception("请先配置本店 ShopKey。");
+            if (string.IsNullOrWhiteSpace(token)) throw new Exception("请先配置本店 ShopId。");
         }
 
         internal static void RestartApplication()
@@ -1300,7 +1307,7 @@ namespace Bot.Knowledge
             });
             content.Children.Add(new TextBlock
             {
-                Text = "当前店铺：" + (_shop.DisplayName ?? _shop.ShopKey) + "\nShopKey：" + _shop.ShopKey
+                Text = "当前店铺：" + (_shop.DisplayName ?? _shop.ShopId) + "\nShopId：" + _shop.ShopId
                     + "\n\n只备份本店知识库、规则、策略、AI设置和业务状态。不会包含其他店铺、令牌、日志、缓存或店铺身份文件。",
                 TextWrapping = TextWrapping.Wrap,
                 Foreground = Brushes.DimGray,
@@ -1315,7 +1322,7 @@ namespace Bot.Knowledge
                 Padding = new Thickness(12),
                 Child = new TextBlock
                 {
-                    Text = "备份使用本店 Bot 令牌和 ShopKey 派生密钥加密。新电脑必须登录同一店铺并配置相同令牌；跨 ShopKey 恢复会被拒绝。",
+                    Text = "备份使用本店 Bot 令牌和 ShopId 派生密钥加密。新电脑必须登录同一店铺并配置相同令牌；跨 ShopId 恢复会被拒绝。",
                     TextWrapping = TextWrapping.Wrap,
                     LineHeight = 21
                 }
@@ -1424,7 +1431,7 @@ namespace Bot.Knowledge
         {
             if (_busy) return;
             if (MessageBox.Show(
-                "将用云端数据覆盖当前 ShopKey 的业务数据，并先生成本店加密回滚包。其他店铺不会修改。恢复后程序自动重启。是否继续？",
+                "将用云端数据覆盖当前 ShopId 的业务数据，并先生成本店加密回滚包。其他店铺不会修改。恢复后程序自动重启。是否继续？",
                 "恢复本店云备份", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
             SetBusy(true, "正在下载本店云备份...");
             try
