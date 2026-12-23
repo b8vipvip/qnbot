@@ -48,7 +48,7 @@ def test_scoped_path_provider_creates_global_shop_and_compatibility_boundaries()
         'Path.Combine(UserDataRoot, "global")',
         'Path.Combine(UserDataRoot, "shops")',
         'Path.Combine(GlobalRoot, "shops.json")',
-        'Path.Combine(ShopsRoot, shopKey)',
+        'Path.Combine(ShopsRoot, shopId)',
         'GetShopRoot(shop.ShopId)',
         'ValidateShopId(shopId)',
         'GetShopDirectory(shop, "config")',
