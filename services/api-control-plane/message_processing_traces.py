@@ -207,7 +207,7 @@ def runtime_trace_batch(data: TraceBatchInput, request: Request) -> Dict[str, An
     shop_id = _safe(bot_shop_authorization.request_shop_id(request), 160)
     if not shop_id:
         raise HTTPException(status_code=400, detail="缺少 ShopId（X-Shop-Id）")
-    if shop_id != str(client.get("shop_id") or ""):
+    if shop_id != str(client.get("shop_id") or client.get("shop_key") or ""):
         raise HTTPException(status_code=403, detail="消息追踪请求的 ShopId 与授权店铺不匹配")
 
     saved = 0
