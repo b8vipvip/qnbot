@@ -43,7 +43,7 @@ def test_diagnostics_use_shop_auth_and_the_real_text_default_gateway():
 
 def test_ai_chain_diagnostic_sends_to_current_buyer_through_production_path():
     service = read("src/Bot/ShopScope/ShopApiDiagnosticsService.cs")
-    assert "ShopContextLocator.FindConnectedQnByShopKey(shop.ShopId)" in service
+    assert "ShopContextLocator.FindConnectedQnByShopId(shop.ShopId)" in service
     assert "ShopIdentityResolver.Resolve(qn.Seller).ShopId" in service
     assert "resolvedShopId, shop.ShopId" in service
     assert "qn.GetCurrentConversationID()" in service
