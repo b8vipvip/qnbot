@@ -241,6 +241,6 @@ def test_physical_page_identity_probe_is_read_only_and_does_not_weaken_send_gate
 
     assert "EvaluateExpressionAsync" not in method
     assert "allowRetiredIdentityRead: true" in method
-    assert "OwnsAuthoritativeSession(qn, shopKey, sessionId)" in validate
+    assert "OwnsAuthoritativeSession(qn, shopId, sessionId)" in validate
     assert "HasFreshFocusProofLocked()" in validate
     assert "foregroundDeskProvesSeller" in validate
