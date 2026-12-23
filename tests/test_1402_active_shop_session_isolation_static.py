@@ -91,7 +91,7 @@ def test_shop_context_locator_exposes_canonical_shop_id_resolvers_with_legacy_al
     assert "ShopId = Require(shopId, nameof(shopId))" in context
     assert "ResolveRuntimeByShopId(string shopId)" in locator
     assert "FindConnectedQnByShopId(string shopId" in locator
-    assert "return ResolveRuntimeByShopId(shopKey)" in locator
+    assert "return ResolveRuntimeByShopId(shopId)" in locator
     assert "return FindConnectedQnByShopId(shopId, sessionId)" in locator
     assert "GetActiveShopId()" in sessions
     assert "return GetActiveShopId()" in sessions
