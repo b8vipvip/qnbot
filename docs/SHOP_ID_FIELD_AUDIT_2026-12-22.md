@@ -147,3 +147,5 @@
 - AI model settings sync 与店铺规则 sync 此前仅用 FastAPI 的 `X-Shop-Key` 参数校验绑定；虽然运行时认证中间件支持 `X-Shop-Id`，但这两个路由会在业务层再次拒绝 canonical-only 请求。现均使用共享 `request_shop_id(request)`，与 runtime principal 绑定的 ShopId 比较；保留旧 Header 参数仅用于直接调用/滚动兼容，并新增 canonical-only 与双头冲突回归测试。
 - 本机店铺设置 JSON 原先只写历史 `shop_key` 字段。现新增规范 `shop_id` 并与旧 `shop_key` 双写；旧文件仅有 `shop_key` 时反序列化自动填充 ShopId。DPAPI entropy 字符串及实际 ShopId 字节值完全不变，现有加密文件不会因字段升级失效。
 - 店铺目录路径验证与 scoped settings lock 已使用 ShopId 命名；路径字符串、目录位置、锁键值及原有隔离边界不变。
+- 额外确认图片知识同步请求体的 `shop_key` 当前表示 ShopId（不是 ShopAccessKey），但新客户端请求体尚未统一双写 `shop_id`；服务端数据库历史 `shop_key` 列同样是 ShopId。该请求体字段迁移列为后续独立批次，需加双字段冲突校验和旧客户端兼容，不能直接重命名数据库列。
+- 明确记录一个历史例外：仅 admin create/rotate 授权响应中的 `shop_key` 是 ShopAccessKey 的一次性旧别名；同名的 runtime/business API `shop_key` 则是 ShopId。所有新客户端必须使用上下文明确的 `shop_access_key` 或 `shop_id`，不得只按字段名推断。
