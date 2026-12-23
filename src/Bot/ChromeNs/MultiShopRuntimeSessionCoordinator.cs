@@ -108,7 +108,7 @@ namespace Bot.ChromeNs
                         var shopId = ShopId(qn);
                         var desk = DeskSellerBindingRegistry.FindSellerDesk(seller, shopId);
                         if (qn.Rpa != null && ActiveShopSessionRegistry.IsActive(qn)
-                            && (desk == null || DeskSellerBindingRegistry.IsSellerForDesk(desk, seller, shopKey)))
+                            && (desk == null || DeskSellerBindingRegistry.IsSellerForDesk(desk, seller, shopId)))
                             qn.Rpa.EnsureSellerDeskBinding();
                         SyncAttachedUi(qn);
                     }
@@ -330,10 +330,10 @@ namespace Bot.ChromeNs
             try
             {
                 var seller = Seller(qn);
-                var shopKey = ShopKey(qn);
-                var desk = DeskSellerBindingRegistry.FindSellerDesk(seller, shopKey);
+                var shopId = ShopId(qn);
+                var desk = DeskSellerBindingRegistry.FindSellerDesk(seller, shopId);
                 if (qn.Rpa != null && ActiveShopSessionRegistry.IsActive(qn)
-                    && (desk == null || DeskSellerBindingRegistry.IsSellerForDesk(desk, seller, shopKey)))
+                    && (desk == null || DeskSellerBindingRegistry.IsSellerForDesk(desk, seller, shopId)))
                     qn.Rpa.EnsureSellerDeskBinding(force);
                 SyncAttachedUi(qn);
             }
@@ -346,15 +346,15 @@ namespace Bot.ChromeNs
         private static void SyncAttachedUi(QN qn)
         {
             var seller = Seller(qn);
-            var shopKey = ShopKey(qn);
+            var shopId = ShopId(qn);
             // This method only refreshes the attached read-only UI. Do not require
             // native-window foreground/focus proof: the user may be interacting with
             // the assistant panel while the Qianniu Desk remains the same bound shop.
-            if (seller.Length == 0 || shopKey.Length == 0
+            if (seller.Length == 0 || shopId.Length == 0
                 || !ActiveShopSessionRegistry.IsCurrentSessionForReadOnlyUi(qn)) return;
-            var desk = DeskSellerBindingRegistry.FindSellerDesk(seller, shopKey);
+            var desk = DeskSellerBindingRegistry.FindSellerDesk(seller, shopId);
             if (desk == null
-                || !DeskSellerBindingRegistry.IsBoundToDeskForReadOnlyUi(desk, seller, shopKey)) return;
+                || !DeskSellerBindingRegistry.IsBoundToDeskForReadOnlyUi(desk, seller, shopId)) return;
             var assist = desk.AssistWindow;
             if (assist == null || assist.Dispatcher == null) return;
             Action action = () =>
