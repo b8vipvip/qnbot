@@ -313,7 +313,7 @@ def require_client(request: Request) -> Dict[str, Any]:
         if not shop_identity:
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="缺少当前店铺身份")
         if not credential:
-            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="缺少店铺授权 ShopKey")
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="缺少店铺授权凭据（ShopAccessKey）")
 
         if getattr(shop_authorization, "_cp", None) is not None:
             try:
