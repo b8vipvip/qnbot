@@ -31,7 +31,7 @@ def install(control_plane: Any) -> None:
     async def enforce_runtime_shop_binding(request: Request, call_next):
         path = request.url.path
         if path.startswith("/api/runtime/v1/") and path not in (CLAIM_PATH, LIST_PATH) and not path.startswith(UNBIND_PREFIX):
-            shop_key = (request.headers.get("x-shop-key") or "").strip()
+            shop_key = shop_authorization.request_shop_id(request)
             token = core._bearer(request)
             if shop_key and token:
                 client = core._client_by_token(token, capture_cipher=True, request_path=path)
@@ -694,7 +694,7 @@ def _reject_legacy_binding_mutation_in_shopkey_mode() -> None:
 
 @router.post(CLAIM_PATH)
 def runtime_claim_shop_binding(data: ShopBindingClaimInput, request: Request) -> Dict[str, Any]:
-    shop_key = (request.headers.get("x-shop-key") or "").strip()
+    shop_key = shop_authorization.request_shop_id(request)
     _reject_legacy_binding_mutation_in_shopkey_mode()
     _reject_shopkey_migrated_identity(shop_key)
     client = core._client_by_token(
@@ -702,7 +702,7 @@ def runtime_claim_shop_binding(data: ShopBindingClaimInput, request: Request) ->
     )
     if not client:
         raise HTTPException(status_code=401, detail="客户端令牌无效")
-    shop_key = (request.headers.get("x-shop-key") or "").strip()
+    shop_key = shop_authorization.request_shop_id(request)
     return ensure_binding(
         int(client["id"]),
         shop_key,
