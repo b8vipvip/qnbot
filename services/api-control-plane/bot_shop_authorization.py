@@ -409,14 +409,14 @@ def runtime_register_shop(request: Request) -> Dict[str, Any]:
         status_code=403,
         detail={
             "code": "shop_enrollment_requires_admin_provisioning",
-            "message": "首次绑定必须由管理员在服务端店铺授权中登记并签发本店 ShopKey；客户端提交的内部身份 ID 不作为归属证明。",
+            "message": "首次绑定必须由管理员在服务端店铺授权中登记本店 ShopId 并签发 ShopAccessKey；客户端提交的内部身份 ID 不作为归属证明。",
         },
     )
 
 
 @router.get("/api/runtime/v1/shop-auth/verify")
 def runtime_verify_shop_key(request: Request) -> Dict[str, Any]:
-    # The shared resolver supports the new server-issued ShopKey and the temporary
+    # Legacy function name retained; request_shop_id reads ShopId while Bearer carries ShopAccessKey.
     # legacy client-token bridge. A predictable internal shop ID is never a credential.
     identity = request_shop_id(request)
     shop = core._runtime_client(request)
@@ -440,7 +440,7 @@ def admin_create_shop(data: ShopAuthorizationInput, _: str = Depends(_admin)) ->
             (identity,),
         ).fetchone()
         if conflict:
-            raise HTTPException(status_code=409, detail="该店铺历史身份存在归属冲突，禁止自动签发 ShopKey")
+            raise HTTPException(status_code=409, detail="该店铺历史身份存在归属冲突，禁止自动签发 ShopAccessKey")
         candidate = conn.execute("""
             SELECT runtime_client_id,seller,shop_name
             FROM bot_shop_authorization_candidates WHERE shop_identity_key=?
