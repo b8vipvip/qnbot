@@ -56,7 +56,7 @@ namespace Bot.Options
                 var scoped = ShopSettingsScope.Current;
                 // WndOption enters this control with the exact ShopContext already
                 // resolved from the owning desk/ShopKey. That scope is authoritative;
-                // comparing a legacy seller label to it can turn a valid ShopKey into
+                // comparing a legacy seller label to it can turn a valid ShopId into
                 // a nickname lookup and disable every token-editing control.
                 if (scoped != null && !string.IsNullOrWhiteSpace(scoped.ShopId))
                     _shop = scoped;
@@ -384,7 +384,7 @@ namespace Bot.Options
                 _diagnosticStatus.Text = result.Summary;
                 _diagnosticStatus.Foreground = result.Success ? Brushes.SeaGreen : Brushes.IndianRed;
                 _diagnosticDetails.Text = result.Details ?? string.Empty;
-                Log.Info("店铺API诊断完成: shopKey=" + _shop.ShopId
+                Log.Info("店铺API诊断完成: shopId=" + _shop.ShopId
                     + ", kind=" + (includeAiAnswer ? "answer-chain-real-send" : "connection")
                     + ", success=" + result.Success);
             }
