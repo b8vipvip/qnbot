@@ -97,10 +97,10 @@ namespace Bot.AssistWindow.Widget.Robot
             }
 
             var activeSeller = ActiveShopSessionRegistry.GetActiveSellerNick();
-            var activeShopKey = ActiveShopSessionRegistry.GetActiveShopId();
-            if (activeShopKey.Length > 0
+            var activeShopId = ActiveShopSessionRegistry.GetActiveShopId();
+            if (activeShopId.Length > 0
                 && string.Equals(activeSeller, seller, StringComparison.Ordinal))
-                return ShopContextLocator.ResolveRuntimeByShopId(activeShopKey);
+                return ShopContextLocator.ResolveRuntimeByShopId(activeShopId);
 
             return ShopContextLocator.ResolveRuntimeBySellerNick(seller);
         }
