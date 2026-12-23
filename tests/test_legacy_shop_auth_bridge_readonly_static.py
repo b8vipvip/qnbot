@@ -32,3 +32,14 @@ def test_legacy_runtime_middleware_resolves_canonical_shop_id_header_and_rejects
     assert 'request.headers.get("x-shop-key")' not in middleware
     assert "sync_legacy_binding(int(client[\"id\"]), shop_id)" in middleware
     assert "except HTTPException as exc" in middleware
+
+
+def test_runtime_shop_auth_verify_accepts_canonical_shop_id_header():
+    source = (ROOT / "services/api-control-plane/bot_shop_authorization.py").read_text(encoding="utf-8")
+    start = source.index('def runtime_verify_shop_key')
+    end = source.index('@router.post("/api/admin/shops")', start)
+    verify = source[start:end]
+
+    assert "identity = request_shop_id(request)" in verify
+    assert 'request.headers.get("x-shop-key")' not in verify
+    assert 'identity != shop["shop_id"]' in verify
