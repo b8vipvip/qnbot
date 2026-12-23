@@ -68,12 +68,12 @@ def test_expired_webview_focus_can_only_fall_back_to_exact_foreground_desk_bindi
         coordinator.index("internal static bool ValidateNativeSend"):
         coordinator.index("internal static void ReassertCurrent")
     ]
-    assert "DeskSellerBindingRegistry.FindSellerDesk(seller, shopKey)" in native
-    assert "DeskSellerBindingRegistry.IsSellerForDesk(desk, seller, shopKey)" in native
+    assert "DeskSellerBindingRegistry.FindSellerDesk(seller, shopId)" in native
+    assert "DeskSellerBindingRegistry.IsSellerForDesk(desk, seller, shopId)" in native
     assert "foregroundDeskProvesSeller" in native
     assert "if (!HasFreshFocusProofLocked() && !foregroundDeskProvesSeller)" in native
     assert "_activeTargetId" in native
-    assert "OwnsAuthoritativeSession(qn, shopKey, sessionId)" in native
+    assert "OwnsAuthoritativeSession(qn, shopId, sessionId)" in native
 
 def test_settings_header_uses_canonical_shop_id_not_legacy_shopkey_label():
     source = text(OPTIONS)
@@ -92,6 +92,6 @@ def test_shop_context_locator_exposes_canonical_shop_id_resolvers_with_legacy_al
     assert "ResolveRuntimeByShopId(string shopId)" in locator
     assert "FindConnectedQnByShopId(string shopId" in locator
     assert "return ResolveRuntimeByShopId(shopKey)" in locator
-    assert "return FindConnectedQnByShopId(shopKey, sessionId)" in locator
+    assert "return FindConnectedQnByShopId(shopId, sessionId)" in locator
     assert "GetActiveShopId()" in sessions
     assert "return GetActiveShopId()" in sessions
