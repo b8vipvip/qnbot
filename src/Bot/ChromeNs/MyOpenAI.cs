@@ -361,7 +361,7 @@ namespace Bot.ChromeNs
                     {
                         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", authority.Token);
                         if (authority.IsControlPlane && authority.Shop != null)
-                            request.Headers.TryAddWithoutValidation("X-Shop-Key", authority.Shop.ShopKey);
+                            request.Headers.TryAddWithoutValidation("X-Shop-Id", authority.Shop.ShopId);
                         request.Content = new StringContent(payloadText, Encoding.UTF8, "application/json");
                         using (var response = SharedHttp.SendAsync(
                             request,
@@ -575,7 +575,7 @@ namespace Bot.ChromeNs
                         deadline.CancelAfter(TimeSpan.FromSeconds(effectiveTimeout));
                         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", authority.Token);
                         if (authority.IsControlPlane && authority.Shop != null)
-                            request.Headers.TryAddWithoutValidation("X-Shop-Key", authority.Shop.ShopKey);
+                            request.Headers.TryAddWithoutValidation("X-Shop-Id", authority.Shop.ShopId);
                         if (chatProtocolOnly)
                             request.Headers.TryAddWithoutValidation("X-QN-Allowed-Protocols", "chat");
                         request.Content = new StringContent(payloadText, Encoding.UTF8, "application/json");
