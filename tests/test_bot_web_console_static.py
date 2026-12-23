@@ -149,7 +149,7 @@ def test_bot_web_mirror_exports_all_buyers_and_matches_desktop_100_turn_window()
     assert "GetMirrorTurns(seller, buyer, 100)" in sync
     assert "EnumerateMirrorConversationSnapshots(" in sync
     assert "EnumerateMirrorConversationSnapshots(" in sync
-    assert "state.Shop.ShopKey, fullMirrorScan ? 0 : 100" in sync
+    assert "state.Shop.ShopAccessKey, fullMirrorScan ? 0 : 100" in sync
     assert "Math.Min(256, maxConversations)" not in context
 
 
@@ -169,7 +169,7 @@ def test_bot_web_sync_queue_uses_backpressure_instead_of_silently_evicting_unsen
 
     capture = sync[sync.index("private static string CaptureTurn"):sync.index("private static bool EnqueueMessage")]
     assert "if (EnqueueMessage(" in capture
-    assert "RecordCapturedMessageSignature(state, state.Shop.ShopKey, messageKey, signature);" in capture
+    assert "RecordCapturedMessageSignature(state, state.Shop.ShopAccessKey, messageKey, signature);" in capture
 
 
 def test_bot_web_sync_queue_enforces_per_shop_payload_byte_budget_and_exact_accounting():
@@ -342,7 +342,7 @@ def test_shopkey_rotation_invalidates_existing_web_sessions():
     assert 'request.session["bot_web_auth_version"]' in console
     assert 'session_version != int(client.get("auth_version") or 1)' in console
     assert "auth_version=auth_version+1" in authorization
-    assert "本店 ShopKey 已更新，请使用新 ShopKey 重新登录" in console
+    assert "本店 ShopAccessKey 已更新，请使用新 ShopAccessKey 重新登录" in console
 
 
 def test_legacy_bot_web_admin_token_mutation_routes_are_retired():
