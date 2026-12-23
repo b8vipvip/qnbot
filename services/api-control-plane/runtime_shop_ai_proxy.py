@@ -69,7 +69,8 @@ async def runtime_shop_chat(shop_id: str, request: Request) -> JSONResponse:
                     "type": error_type,
                     "attempts": dispatched["attempts"],
                 },
-                "qianniu_shop_id": shop_id,\n                "qianniu_shop_key": shop_id,  # legacy response alias
+                "qianniu_shop_id": shop_id,
+                "qianniu_shop_key": shop_id,  # legacy response alias
             },
         )
 
@@ -94,7 +95,8 @@ async def runtime_shop_chat(shop_id: str, request: Request) -> JSONResponse:
                 "protocol": attempt["protocol"],
                 "latency_ms": attempt["latency_ms"],
                 "fallback_attempts": len(dispatched["attempts"]) - 1,
-                "shop_id": shop_id,\n                "shop_key": shop_id,  # legacy response alias
+                "shop_id": shop_id,
+                "shop_key": shop_id,  # legacy response alias
             },
         }
     )
