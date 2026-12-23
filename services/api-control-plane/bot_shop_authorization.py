@@ -1,5 +1,6 @@
-import bot_shop_authorization as shop_authorization
 from __future__ import annotations
+
+import bot_shop_authorization as shop_authorization
 
 import hashlib
 import json
@@ -258,7 +259,7 @@ def request_shop_id(request: Request) -> str:
     is an authorization credential; Bearer ShopAccessKey remains mandatory.
     """
     canonical = (request.headers.get("x-shop-id") or "").strip()
-    legacy = shop_authorization.request_shop_id(request)
+    legacy = (request.headers.get("x-shop-key") or "").strip()
     if canonical and legacy and canonical != legacy:
         raise HTTPException(status_code=400, detail="X-Shop-Id 与旧版 X-Shop-Key 店铺身份不一致")
     return canonical or legacy
