@@ -1,3 +1,4 @@
+import bot_shop_authorization as shop_authorization
 from __future__ import annotations
 
 import hashlib
@@ -257,7 +258,7 @@ def request_shop_id(request: Request) -> str:
     is an authorization credential; Bearer ShopAccessKey remains mandatory.
     """
     canonical = (request.headers.get("x-shop-id") or "").strip()
-    legacy = (request.headers.get("x-shop-key") or "").strip()
+    legacy = shop_authorization.request_shop_id(request)
     if canonical and legacy and canonical != legacy:
         raise HTTPException(status_code=400, detail="X-Shop-Id 与旧版 X-Shop-Key 店铺身份不一致")
     return canonical or legacy
@@ -418,7 +419,7 @@ def runtime_register_shop(request: Request) -> Dict[str, Any]:
 def runtime_verify_shop_key(request: Request) -> Dict[str, Any]:
     # The shared resolver supports the new server-issued ShopKey and the temporary
     # legacy client-token bridge. A predictable internal shop ID is never a credential.
-    identity = (request.headers.get("x-shop-key") or "").strip()
+    identity = shop_authorization.request_shop_id(request)
     shop = core._runtime_client(request)
     if not identity or identity != shop["shop_key"]:
         raise HTTPException(status_code=403, detail="ShopKey 与当前店铺身份不匹配")
