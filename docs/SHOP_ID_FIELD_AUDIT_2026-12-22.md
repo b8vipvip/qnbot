@@ -144,3 +144,6 @@
 - `ShopContext` 构造参数已改名为 `shopId`；`ShopContextLocator` 增加 `ResolveRuntimeByShopId` / `FindConnectedQnByShopId`，原 ShopKey 方法保留为显式兼容转发；活动会话增加 `GetActiveShopId`，旧 getter 仅作别名。设置窗口、右侧面板和控制面板状态入口切换到规范 API。
 - 店铺授权状态 DTO 增加规范 `ShopId`，旧 `ShopKey` 是同值别名；新增 `GetBoundShopIdsAsync`，旧 `GetBoundShopKeysAsync` 仅作兼容转发。
 - 发现客户端授权状态分类器仍匹配旧服务端错误文案（ShopKey），但服务端已返回 ShopAccessKey / ShopId。现同时识别新旧错误文案，避免无效凭据或身份不匹配被误报为通用连接失败。
+- AI model settings sync 与店铺规则 sync 此前仅用 FastAPI 的 `X-Shop-Key` 参数校验绑定；虽然运行时认证中间件支持 `X-Shop-Id`，但这两个路由会在业务层再次拒绝 canonical-only 请求。现均使用共享 `request_shop_id(request)`，与 runtime principal 绑定的 ShopId 比较；保留旧 Header 参数仅用于直接调用/滚动兼容，并新增 canonical-only 与双头冲突回归测试。
+- 本机店铺设置 JSON 原先只写历史 `shop_key` 字段。现新增规范 `shop_id` 并与旧 `shop_key` 双写；旧文件仅有 `shop_key` 时反序列化自动填充 ShopId。DPAPI entropy 字符串及实际 ShopId 字节值完全不变，现有加密文件不会因字段升级失效。
+- 店铺目录路径验证与 scoped settings lock 已使用 ShopId 命名；路径字符串、目录位置、锁键值及原有隔离边界不变。
