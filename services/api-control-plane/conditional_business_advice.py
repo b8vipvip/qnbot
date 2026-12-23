@@ -168,7 +168,7 @@ def _runtime_scope(request: Request, x_shop_key: str = "") -> tuple[int, str]:
     # authentication. The legacy FastAPI parameter remains for wire compatibility,
     # but must not make canonical-only X-Shop-Id clients fail closed.
     shop_id = _clean(bot_shop_authorization.request_shop_id(request), "ShopId", 160)
-    if shop_id != str(client.get("shop_id") or ""):
+    if shop_id != str(client.get("shop_id") or client.get("shop_key") or ""):
         raise HTTPException(status_code=403, detail="ShopId 与当前授权店铺不匹配")
     return client_id, shop_id
 
