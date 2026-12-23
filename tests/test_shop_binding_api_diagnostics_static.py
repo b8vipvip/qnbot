@@ -32,7 +32,7 @@ def test_diagnostics_use_shop_auth_and_the_real_text_default_gateway():
     assert '"/api/runtime/v1/config"' in service
     assert '"/v1/chat/completions"' in service
     assert 'new AuthenticationHeaderValue("Bearer", token.Trim())' in service
-    assert '"X-Shop-Id", shop.ShopId' in service
+    assert '"X-Shop-Key", shop.ShopId' in service
     assert '["model"] = "text-default"' in service
     assert 'root["qianniu_routing"]' in service
     assert 'root["choices"]' in service
@@ -76,7 +76,7 @@ def test_api_diagnostics_distinguish_shop_id_from_shop_access_key():
     assert '"ShopId：" + shop.ShopId' in service
     assert "无法按ShopId定位客服实例" in service
     assert "resolvedShopId, shop.ShopId" in service
-    assert 'TryAddWithoutValidation("X-Shop-Id", shop.ShopId)' in service
+    assert 'TryAddWithoutValidation("X-Shop-Key", shop.ShopId)' in service
     assert "无法验证客服ShopId" in service
 
     connection = read("src/Bot/ShopScope/ShopControlPlaneConnectionStore.cs")
