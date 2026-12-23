@@ -149,3 +149,22 @@
 - 店铺目录路径验证与 scoped settings lock 已使用 ShopId 命名；路径字符串、目录位置、锁键值及原有隔离边界不变。
 - 额外确认图片知识同步请求体的 `shop_key` 当前表示 ShopId（不是 ShopAccessKey），但新客户端请求体尚未统一双写 `shop_id`；服务端数据库历史 `shop_key` 列同样是 ShopId。该请求体字段迁移列为后续独立批次，需加双字段冲突校验和旧客户端兼容，不能直接重命名数据库列。
 - 明确记录一个历史例外：仅 admin create/rotate 授权响应中的 `shop_key` 是 ShopAccessKey 的一次性旧别名；同名的 runtime/business API `shop_key` 则是 ShopId。所有新客户端必须使用上下文明确的 `shop_access_key` 或 `shop_id`，不得只按字段名推断。
+
+## 2026-12-23 第二批：ShopId 兼容边界、图片分块请求体与运行时回归
+
+- Windows 本地 profile.json、shops.json、DPAPI token 文件和 scoped settings 文件的 JSON 反序列化不再让 C# 兼容属性 ShopKey 直接占用旧 shop_key JSON 名称；旧 JSON 字段由显式 LegacyShopKey 接收。新字段 shop_id 与旧字段同时存在时必须相等，冲突则拒绝加载；旧文件仅有 shop_key 时仍能恢复。新写入双写两个 JSON 字段。
+- 保留 Bot.ShopScope.ShopKeyLockRegistry 运行时类型全名。该类型名虽含历史 ShopKey，但属于已有 PowerShell/反射验收脚本和可能的外部诊断依赖；其锁键实际传入 ShopId。不能为追求命名一致而破坏反射兼容。
+- 知识 V2 修订操作锁使用 canonical ShopId 作为锁键，原 ShopKeyLockRegistry 类型名不变。
+- Windows 业务会话、买家去重、消息安全、接待工作流、学习和知识同步等部分新改代码改用 ShopId 局部变量/API；旧 ShopKey 属性、方法、wire 名称和数据库列保留为明确兼容层。禁止批量文本替换所有旧名字。
+- 图片知识分块上传会话创建请求现接受规范 shop_id，继续接受旧 shop_key；两个字段同时提供时必须一致，否则拒绝。Windows 客户端同时发送两字段，服务端内部使用 data.shop_id，上传会话历史 SQLite 列仍保留 shop_key。新增模型级测试覆盖规范字段、旧字段、冲突和缺失身份四种情况。
+- 修正 Control Plane、Web Console、Windows 店铺绑定设置、Bot 连接设置、备份提示和后台部署说明中仍把 ShopAccessKey 称为 ShopKey、或把 ShopId 称为内部身份 ID 的可见文案。管理员授权响应仍仅保留 shop_key 作为一次性密钥旧别名。
+- Windows x64 构建曾暴露 ShopKeyLockRegistry 反射类型兼容回归，已恢复原类型名并保留 ShopId 锁键；对应 Actions 正在重新验证。
+- API Fast Gate 在一次中间提交通过（2934 passed / 82 skipped），随后对 Desk 身份日志统一改名时发现 2 个静态断言仍使用旧文案，已同步更新为 ShopId；最终 head 的 API Full Gate 与 Windows x64 构建仍需完成。
+
+### 仍待完成的真实数据面审计
+
+1. 普通图片知识同步主请求体、对话知识 API 的 shop_key 字段尚未全部升级为 shop_id 双字段协议；分块上传会话创建接口已完成第一步。需要逐路由迁移并拒绝冲突，不改现有 SQLite 列。
+2. bot_client_shop_binding、Knowledge V2、消息追踪、Bot 开关、AI 设置、规则同步、订单、交接、图片上传等数据库表仍有历史 client_id / runtime_client_id / shop_key 字段。必须逐表输出主键、tenant key、RuntimePrincipalId 外键、ShopAccessKey hash 的矩阵，当前只确认部分表，不得宣称数据库全量迁移完成。
+3. Python 业务模块内部仍有大量 shop_key 参数/局部变量实际表示 ShopId；要按边界逐模块改名并保留 SQL/JSON 兼容，不能全仓库替换。
+4. C# 仍存在旧 ShopKey 属性/参数调用；新改动逐步使用 ShopId API，但需继续审计跨项目公开 DTO、日志、配置、反射和脚本依赖。
+5. 完成当前 PR CI、合并前全量静态/运行时回归，再进行真实双店铺、多设备与撤销/轮换验收。没有真实设备证据前不得勾选实机验收。
