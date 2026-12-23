@@ -6,6 +6,8 @@ from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from pydantic import BaseModel, Field
 
+import bot_shop_authorization
+
 
 router = APIRouter()
 _cp: Any = None
@@ -192,14 +194,14 @@ def _validate_web_settings(values: Dict[str, Any]) -> Dict[str, Any]:
     return normalized
 
 
-def _require_shop_scope(conn, client_id: int, shop_key: Optional[str]) -> str:
-    shop_key = _clean_text(shop_key, 64)
-    if not shop_key:
-        raise HTTPException(status_code=400, detail="缺少 X-Shop-Key")
+def _require_shop_scope(conn, client_id: int, shop_id: Optional[str]) -> str:
+    shop_id = _clean_text(shop_id, 64)
+    if not shop_id:
+        raise HTTPException(status_code=400, detail="缺少 ShopId（X-Shop-Id）")
     bound = _console._shop_identity_for_runtime_client(conn, client_id)
-    if not bound or bound != shop_key:
-        raise HTTPException(status_code=403, detail="当前 ShopKey 授权主体与请求店铺不匹配")
-    return shop_key
+    if not bound or bound != shop_id:
+        raise HTTPException(status_code=403, detail="当前 ShopId 授权主体与请求店铺不匹配")
+    return shop_id
 
 
 def _load_conflicts(value: Any) -> List[Dict[str, Any]]:
@@ -440,8 +442,10 @@ def runtime_sync_ai_model_settings(
     data: RuntimeAiModelSettingsSyncInput,
     x_shop_key: Optional[str] = Header(default=None),
     client: Dict[str, Any] = Depends(_runtime_client),
+    request: Request = None,
 ) -> Dict[str, Any]:
     client_id = int(client["id"])
+    shop_id = bot_shop_authorization.request_shop_id(request) if request is not None else (x_shop_key or "")
     try:
         current = _normalize_settings(data.current_settings, include_status=True)
     except ValueError as exc:
@@ -454,7 +458,7 @@ def runtime_sync_ai_model_settings(
     now = _cp.iso_now()
     with _cp.db() as conn:
         conn.execute("BEGIN IMMEDIATE")
-        _require_shop_scope(conn, client_id, x_shop_key)
+        _require_shop_scope(conn, client_id, shop_id)
         row = conn.execute(
             "SELECT * FROM bot_web_ai_model_settings WHERE client_id=?",
             (client_id,),
