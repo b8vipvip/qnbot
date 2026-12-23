@@ -604,7 +604,7 @@ namespace Bot.ChromeNs
                 { reason = "活动seller不一致: active=" + _activeSeller + ", target=" + seller; return false; }
                 if (_activeShopKey.Length == 0 || shopId.Length == 0
                     || !string.Equals(_activeShopKey, shopId, StringComparison.Ordinal))
-                { reason = "ShopKey缺失或不一致"; return false; }
+                { reason = "ShopId缺失或不一致"; return false; }
                 if (_activeTargetId.Length > 0
                     && (targetId.Length == 0 || !string.Equals(_activeTargetId, targetId, StringComparison.Ordinal)))
                 { reason = "千牛TargetId不一致或缺失"; return false; }
@@ -612,7 +612,7 @@ namespace Bot.ChromeNs
                     || !string.Equals(_activeSessionId, sessionId, StringComparison.Ordinal))
                 { reason = "CDP会话不一致或缺失: activeSession=" + _activeSessionId + ", targetSession=" + sessionId; return false; }
                 if (!HasFreshFocusProofLocked() && !foregroundDeskProvesSeller)
-                { reason = "WebView焦点证明已过期且前台千牛窗口未能证明当前seller/ShopKey绑定，已阻止发送"; return false; }
+                { reason = "WebView焦点证明已过期且前台千牛窗口未能证明当前seller/ShopId绑定，已阻止发送"; return false; }
                 return true;
             }
         }
