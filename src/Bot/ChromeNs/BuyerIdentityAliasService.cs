@@ -10,7 +10,7 @@ namespace Bot.ChromeNs
 {
     /// <summary>
     /// 千牛同一个买家在不同事件中可能分别使用内部 nick 与界面 display。
-    /// 别名记录同时绑定 ShopId，避免同名客服或买家在不同店铺互相覆盖。
+    /// 别名记录同时绑定 ShopKey，避免同名客服或买家在不同店铺互相覆盖。
     /// </summary>
     internal static class BuyerIdentityAliasService
     {
@@ -27,7 +27,7 @@ namespace Bot.ChromeNs
 
         private sealed class AliasRecord
         {
-            public string ShopId;
+            public string ShopKey;
             public string Seller;
             public string InternalNick;
             public string Display;
@@ -61,34 +61,34 @@ namespace Bot.ChromeNs
             if (seller.Length == 0 || internalNick.Length == 0 || Same(internalNick, seller)) return;
             if (Same(display, seller)) display = string.Empty;
 
-            var shopId = ScopeKey(seller);
-            if (shopId.Length == 0) return;
+            var shopKey = ScopeKey(seller);
+            if (shopKey.Length == 0) return;
 
             AliasRecord old;
-            Aliases.TryGetValue(Key(shopId, seller, internalNick), out old);
+            Aliases.TryGetValue(Key(shopKey, seller, internalNick), out old);
             if (old == null && display.Length > 0)
-                Aliases.TryGetValue(Key(shopId, seller, display), out old);
+                Aliases.TryGetValue(Key(shopKey, seller, display), out old);
             if (old == null)
             {
                 var canonicalInternal = CanonicalIdentity(internalNick);
                 if (!SameRaw(canonicalInternal, internalNick))
-                    Aliases.TryGetValue(Key(shopId, seller, canonicalInternal), out old);
+                    Aliases.TryGetValue(Key(shopKey, seller, canonicalInternal), out old);
             }
             var record = old ?? new AliasRecord();
             lock (record)
             {
-                record.ShopId = shopId;
+                record.ShopKey = shopKey;
                 record.Seller = seller;
                 record.InternalNick = internalNick;
                 if (display.Length > 0) record.Display = display;
                 if (targetId.Length > 0) record.TargetId = targetId;
                 record.UpdatedAt = DateTime.Now;
 
-                StoreAlias(shopId, seller, internalNick, record);
+                StoreAlias(shopKey, seller, internalNick, record);
                 if (!string.IsNullOrWhiteSpace(record.Display))
-                    StoreAlias(shopId, seller, record.Display, record);
+                    StoreAlias(shopKey, seller, record.Display, record);
                 if (!string.IsNullOrWhiteSpace(record.TargetId))
-                    StoreAlias(shopId, seller, record.TargetId, record);
+                    StoreAlias(shopKey, seller, record.TargetId, record);
             }
             Cleanup();
         }
@@ -134,34 +134,34 @@ namespace Bot.ChromeNs
         {
             seller = Clean(seller);
             value = Clean(value);
-            var shopId = ScopeKey(seller);
-            if (shopId.Length == 0) return null;
+            var shopKey = ScopeKey(seller);
+            if (shopKey.Length == 0) return null;
             AliasRecord record;
-            if (Aliases.TryGetValue(Key(shopId, seller, value), out record)) return record;
+            if (Aliases.TryGetValue(Key(shopKey, seller, value), out record)) return record;
 
             var canonical = CanonicalIdentity(value);
             if (!SameRaw(canonical, value)
-                && Aliases.TryGetValue(Key(shopId, seller, canonical), out record))
+                && Aliases.TryGetValue(Key(shopKey, seller, canonical), out record))
             {
                 return record;
             }
             return null;
         }
 
-        private static void StoreAlias(string shopId, string seller, string alias, AliasRecord record)
+        private static void StoreAlias(string shopKey, string seller, string alias, AliasRecord record)
         {
             alias = Clean(alias);
-            if (shopId.Length == 0 || alias.Length == 0 || record == null) return;
-            Aliases[Key(shopId, seller, alias)] = record;
+            if (shopKey.Length == 0 || alias.Length == 0 || record == null) return;
+            Aliases[Key(shopKey, seller, alias)] = record;
 
             var canonical = CanonicalIdentity(alias);
             if (!SameRaw(canonical, alias) && canonical.Length > 0)
-                Aliases[Key(shopId, seller, canonical)] = record;
+                Aliases[Key(shopKey, seller, canonical)] = record;
         }
 
-        private static string Key(string shopId, string seller, string alias)
+        private static string Key(string shopKey, string seller, string alias)
         {
-            return shopId + "#" + Clean(seller) + "#" + Clean(alias);
+            return shopKey + "#" + Clean(seller) + "#" + Clean(alias);
         }
 
         private static string ScopeKey(string seller)
@@ -175,13 +175,13 @@ namespace Bot.ChromeNs
                 {
                     var resolved = ShopContextLocator.ResolveCurrentOrBySellerNick(seller);
                     return resolved != null
-                        && string.Equals(current.ShopId, resolved.ShopId, StringComparison.Ordinal)
-                        ? current.ShopId
+                        && string.Equals(current.ShopKey, resolved.ShopKey, StringComparison.Ordinal)
+                        ? current.ShopKey
                         : string.Empty;
                 }
                 catch { return string.Empty; }
             }
-            try { return ShopContextLocator.ResolveRuntimeBySellerNick(seller).ShopId; }
+            try { return ShopContextLocator.ResolveRuntimeBySellerNick(seller).ShopKey; }
             catch (AmbiguousShopIdentityException) { return string.Empty; }
             catch { return "legacy-" + seller.ToLowerInvariant(); }
         }
