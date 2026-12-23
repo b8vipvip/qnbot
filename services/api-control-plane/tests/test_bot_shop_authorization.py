@@ -813,7 +813,7 @@ def test_runtime_client_enforces_shop_access_key_and_shop_id_pair_without_cross_
         with pytest.raises(HTTPException) as mismatch:
             core._runtime_client(request(secret, wrong_identity))
         assert mismatch.value.status_code == 403
-        assert mismatch.value.detail == "ShopKey 与当前店铺身份不匹配"
+        assert mismatch.value.detail == "ShopId 与当前店铺身份不匹配"
 
     # Revoking one shop must not revoke or grant access to the other shop.
     with cp.db() as conn:
