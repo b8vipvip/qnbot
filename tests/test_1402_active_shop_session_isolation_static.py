@@ -81,3 +81,17 @@ def test_settings_header_uses_canonical_shop_id_not_legacy_shopkey_label():
     assert '"保存到本店独立配置（ShopId）：" + _shop.ShopId' in source
     assert '" · ShopKey：" + _shop.ShopKey' not in source
     assert '"保存到本店独立配置：" + _shop.ShopKey' not in source
+
+
+def test_shop_context_locator_exposes_canonical_shop_id_resolvers_with_legacy_aliases():
+    locator = text(ROOT / "src" / "Bot" / "ShopScope" / "ShopContextLocator.cs")
+    context = text(ROOT / "src" / "Bot" / "ShopScope" / "ShopContext.cs")
+    sessions = text(ROOT / "src" / "Bot" / "ChromeNs" / "MultiShopRuntimeSessionCoordinator.cs")
+    assert "string shopId" in context
+    assert "ShopId = Require(shopId, nameof(shopId))" in context
+    assert "ResolveRuntimeByShopId(string shopId)" in locator
+    assert "FindConnectedQnByShopId(string shopId" in locator
+    assert "return ResolveRuntimeByShopId(shopKey)" in locator
+    assert "return FindConnectedQnByShopId(shopKey, sessionId)" in locator
+    assert "GetActiveShopId()" in sessions
+    assert "return GetActiveShopId()" in sessions
