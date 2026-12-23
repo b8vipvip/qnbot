@@ -10,6 +10,8 @@ import time
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Tuple
 
+import bot_shop_authorization
+
 from fastapi import Depends, Request
 
 
