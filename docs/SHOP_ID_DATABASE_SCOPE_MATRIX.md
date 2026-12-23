@@ -55,3 +55,13 @@
 - 任何新 schema 优先使用 `shop_id`、`shop_access_key_hash`、`runtime_client_id` 等无歧义字段。
 - 兼容迁移必须双读/双写、拒绝冲突，并验证旧版本客户端和备份恢复路径。
 - 任何数据库迁移都必须另建版本化迁移任务、备份/回滚测试和多店铺隔离测试；不能夹带在语义审计重命名里。
+
+## 追加核实：消息、人工交接与云备份
+
+| 表 / 表族 | 主键或唯一约束 | ShopId 存储位置 | RuntimePrincipalId / ClientId | 语义和约束 |
+|---|---|---|---|---|
+| `bot_messages` / `bot_commands` | 消息 `(client_id,message_key)` UNIQUE；命令自增 ID | 无显式 ShopId 列 | `client_id` FK → `client_tokens(id)` | Web Console 消息与命令队列按运行时主体隔离；依赖主体与 ShopId 的唯一映射。 |
+| `wecom_handoff_tickets` | `ticket_id` PK | 无显式 ShopId 列 | `client_id` 是运行时主体；命令表 `claim_client_id` 是领取主体 | 企业微信人工交接票据/命令通过主体关联；工单本身没有显式 ShopId 列。 |
+| `bot_client_data_backups` | `client_id` PK | 无显式 ShopId 列 | `client_id` FK → `client_tokens(id)` | 云备份元数据按运行时主体保存；Bot 本地备份清单显式写 ShopId 并保留旧 shopKey 同值别名，二者是不同层次的隔离。 |
+
+这三组表补入后，人工交接、消息回显和云备份已完成核心入口的 schema 核实；订单、店铺画像、其它插件模块仍需逐表加入。
