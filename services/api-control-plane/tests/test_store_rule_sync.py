@@ -485,3 +485,30 @@ def test_runtime_store_rule_sync_canonicalizes_legacy_profile_once(tmp_path):
     assert second["revision"] == 1
     assert "profile" not in second
 
+
+
+def test_store_rule_sync_accepts_canonical_shop_id_header_without_legacy_header(tmp_path):
+    from types import SimpleNamespace
+
+    setup_cp(tmp_path)
+    result = rules.runtime_store_rule_sync(
+        rules.StoreRuleSyncInput(enabled=True, revision=0, profile=sample_profile()),
+        x_shop_key=None,
+        client={"id": 1},
+        request=SimpleNamespace(headers={"x-shop-id": "shop-a"}),
+    )
+    assert result["revision"] == 1
+
+
+def test_store_rule_sync_rejects_conflicting_shop_headers(tmp_path):
+    from types import SimpleNamespace
+
+    setup_cp(tmp_path)
+    with pytest.raises(HTTPException) as rejected:
+        rules.runtime_store_rule_sync(
+            rules.StoreRuleSyncInput(enabled=True, revision=0, profile=sample_profile()),
+            x_shop_key="shop-a",
+            client={"id": 1},
+            request=SimpleNamespace(headers={"x-shop-id": "shop-b", "x-shop-key": "shop-a"}),
+        )
+    assert rejected.value.status_code == 400
