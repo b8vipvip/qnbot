@@ -12,7 +12,7 @@ from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, root_validator
 
 import bot_web_console as core
 
@@ -31,15 +31,15 @@ def install(control_plane: Any) -> None:
 def _current_image_revision(conn, client_id: int, shop_key: str) -> int:
     state = conn.execute(
         "SELECT revision FROM bot_web_image_knowledge_sync_state WHERE client_id=? AND shop_key=?",
-        (client_id, shop_key),
+        (client_id, shop_id),
     ).fetchone()
     entries = conn.execute(
         "SELECT COALESCE(MAX(revision),0) AS revision FROM bot_web_image_knowledge WHERE client_id=? AND shop_key=?",
-        (client_id, shop_key),
+        (client_id, shop_id),
     ).fetchone()
     tombstones = conn.execute(
         "SELECT COALESCE(MAX(revision),0) AS revision FROM bot_web_image_knowledge_tombstones WHERE client_id=? AND shop_key=?",
-        (client_id, shop_key),
+        (client_id, shop_id),
     ).fetchone()
     return max(
         int(state["revision"] or 0) if state else 0,
@@ -284,9 +284,27 @@ def _sync_timestamp(value: Any, field: str, fallback: str) -> str:
         raise HTTPException(status_code=400, detail=f"图片知识{field}必须是带时区的ISO-8601时间")
 
 
-class ImageKnowledgeSaveInput(BaseModel):
+class ShopIdRequestBody(BaseModel):
+    # Canonical request field; shop_key is a legacy ShopId alias, never a credential.
+    shop_id: str = Field(default="", max_length=64)
+    shop_key: str = Field(default="", max_length=64)
+
+    @root_validator(skip_on_failure=True)
+    def validate_shop_identity_aliases(cls, values):
+        shop_id = (values.get("shop_id") or "").strip()
+        legacy_shop_id = (values.get("shop_key") or "").strip()
+        if shop_id and legacy_shop_id and shop_id != legacy_shop_id:
+            raise ValueError("shop_id 与旧版 shop_key 店铺身份不一致")
+        identity = shop_id or legacy_shop_id
+        if not identity:
+            raise ValueError("缺少 ShopId（shop_id）")
+        values["shop_id"] = identity
+        values["shop_key"] = identity
+        return values
+
+
+class ImageKnowledgeSaveInput(ShopIdRequestBody):
     id: str = Field(default="", max_length=80)
-    shop_key: str = Field(min_length=1, max_length=64)
     seller: str = Field(min_length=1, max_length=160)
     base_revision: Any = 0
     image_name: str = Field(default="", max_length=180)
@@ -533,33 +551,50 @@ async def web_image_knowledge_recognize(request: Request, client: Dict[str, Any]
     }
 
 
+def _resolve_shop_id_alias(shop_id: str, legacy_shop_key: str) -> str:
+    canonical = _safe_text(shop_id, 64)
+    legacy = _safe_text(legacy_shop_key, 64)
+    if canonical and legacy and canonical != legacy:
+        raise HTTPException(status_code=409, detail="shop_id 与旧版 shop_key 店铺身份不一致")
+    identity = canonical or legacy
+    if not identity:
+        raise HTTPException(status_code=422, detail="缺少 ShopId（shop_id）")
+    return identity
+
+
 @router.get("/api/bot-web/image-knowledge")
 def web_image_knowledge_list(
-    shop_key: str = Query(..., min_length=1, max_length=64),
+    shop_id: str = Query("", max_length=64),
+    shop_key: str = Query("", max_length=64),
     seller: str = Query(..., min_length=1, max_length=160),
     client: Dict[str, Any] = Depends(core._web_client),
 ):
     client_id = int(client["id"])
+    shop_id = _resolve_shop_id_alias(shop_id, shop_key)
     with core._cp.db() as conn:
         conn.execute("BEGIN")
-        canonical = _require_image_shop_scope(client_id, shop_key, seller, conn)
+        canonical = _require_image_shop_scope(client_id, shop_id, seller, conn)
         rows = conn.execute(
             """SELECT id,shop_key,seller,image_name,mime_type,image_sha256,ocr_text,hit_info,description,
                       enabled,revision,created_at,updated_at
                FROM bot_web_image_knowledge WHERE client_id=? AND shop_key=? AND seller=?
                ORDER BY updated_at DESC""",
-            (client_id, shop_key, canonical),
+            (client_id, shop_id, canonical),
         ).fetchall()
         state = conn.execute(
             "SELECT revision FROM bot_web_image_knowledge_sync_state WHERE client_id=? AND shop_key=?",
-            (client_id, shop_key),
+            (client_id, shop_id),
         ).fetchone()
         legacy_unbound_count = conn.execute(
             "SELECT COUNT(*) AS count FROM bot_web_image_knowledge WHERE client_id=? AND shop_key=''",
             (client_id,),
         ).fetchone()["count"]
-    return {"shop_key": shop_key, "seller": canonical, "revision": int(state["revision"] or 0) if state else 0,
-            "legacy_unbound_count": int(legacy_unbound_count or 0), "items": [dict(row) for row in rows]}
+    items = [dict(row) for row in rows]
+    for item in items:
+        item["shop_id"] = item.get("shop_key", shop_id)
+    return {"shop_id": shop_id, "shop_key": shop_id, "seller": canonical,
+            "revision": int(state["revision"] or 0) if state else 0,
+            "legacy_unbound_count": int(legacy_unbound_count or 0), "items": items}
 
 
 @router.get("/api/bot-web/image-knowledge/{image_id}/image")
@@ -576,7 +611,7 @@ def web_image_knowledge_image(
         canonical = _require_image_shop_scope(client_id, shop_key, seller, conn)
         row = conn.execute(
             "SELECT mime_type,image_bytes FROM bot_web_image_knowledge WHERE client_id=? AND shop_key=? AND seller=? AND id=?",
-            (client_id, shop_key, canonical, image_id),
+            (client_id, shop_id, canonical, image_id),
         ).fetchone()
     if not row:
         raise HTTPException(status_code=404, detail="图片知识不存在")
@@ -588,7 +623,7 @@ def web_image_knowledge_save(data: ImageKnowledgeSaveInput, client: Dict[str, An
     base_revision = _sync_revision(data.base_revision, "base_revision")
     # Fail scope mismatches before decoding a potentially large image; the same
     # binding is rechecked under BEGIN IMMEDIATE before any database mutation.
-    _require_image_shop_scope(client_id, data.shop_key, data.seller)
+    _require_image_shop_scope(client_id, data.shop_id, data.seller)
     image_id = _safe_image_id(data.id, allow_empty=True) or uuid.uuid4().hex
     raw, digest, mime = _decode_image_payload(data.image_base64, data.mime_type, data.image_sha256)
     name = _safe_text(data.image_name, 180) or "图片-" + digest[:12] + (mimetypes.guess_extension(mime) or ".img")
@@ -600,20 +635,20 @@ def web_image_knowledge_save(data: ImageKnowledgeSaveInput, client: Dict[str, An
     now = _now()
     with _IMAGE_KNOWLEDGE_LOCK, core._cp.db() as conn:
         conn.execute("BEGIN IMMEDIATE")
-        canonical = _require_image_shop_scope(client_id, data.shop_key, data.seller, conn)
+        canonical = _require_image_shop_scope(client_id, data.shop_id, data.seller, conn)
         global_id = conn.execute(
             "SELECT client_id,shop_key FROM bot_web_image_knowledge WHERE id=?",
             (image_id,),
         ).fetchone()
-        if global_id and (int(global_id["client_id"]) != client_id or str(global_id["shop_key"] or "") != data.shop_key):
+        if global_id and (int(global_id["client_id"]) != client_id or str(global_id["shop_key"] or "") != data.shop_id):
             raise HTTPException(status_code=409, detail="图片知识ID已属于其他客户端或店铺")
         current = conn.execute(
             "SELECT revision FROM bot_web_image_knowledge WHERE client_id=? AND shop_key=? AND seller=? AND id=?",
-            (client_id, data.shop_key, canonical, image_id),
+            (client_id, data.shop_id, canonical, image_id),
         ).fetchone()
         tombstone = conn.execute(
             "SELECT revision FROM bot_web_image_knowledge_tombstones WHERE client_id=? AND shop_key=? AND id=?",
-            (client_id, data.shop_key, image_id),
+            (client_id, data.shop_id, image_id),
         ).fetchone()
         current_revision = max(
             int(current["revision"] or 0) if current else 0,
@@ -623,11 +658,11 @@ def web_image_knowledge_save(data: ImageKnowledgeSaveInput, client: Dict[str, An
             raise HTTPException(status_code=409, detail={"code":"image_knowledge_revision_conflict","message":"图片知识已在另一端更新，请刷新后重新编辑","current_revision":current_revision})
         duplicate = conn.execute(
             "SELECT id FROM bot_web_image_knowledge WHERE client_id=? AND shop_key=? AND image_sha256=? AND id<>?",
-            (client_id, data.shop_key, digest, image_id),
+            (client_id, data.shop_id, digest, image_id),
         ).fetchone()
         if duplicate:
             raise HTTPException(status_code=409, detail="当前店铺已存在相同图片，请编辑已有图片知识")
-        revision = _next_image_revision(conn, client_id, data.shop_key)
+        revision = _next_image_revision(conn, client_id, data.shop_id)
         conn.execute(
             """INSERT INTO bot_web_image_knowledge
                (id,client_id,shop_key,seller,image_name,mime_type,image_sha256,image_bytes,ocr_text,hit_info,description,
@@ -640,14 +675,15 @@ def web_image_knowledge_save(data: ImageKnowledgeSaveInput, client: Dict[str, An
                  revision=excluded.revision,updated_by=excluded.updated_by,updated_at=excluded.updated_at
                WHERE bot_web_image_knowledge.client_id=excluded.client_id
                  AND bot_web_image_knowledge.shop_key=excluded.shop_key""",
-            (image_id, client_id, data.shop_key, canonical, name, mime, digest, raw, data.ocr_text.strip(),
+            (image_id, client_id, data.shop_id, canonical, name, mime, digest, raw, data.ocr_text.strip(),
              hit_info, description, 1 if data.enabled else 0, revision, "web", now, now),
         )
         conn.execute(
             "DELETE FROM bot_web_image_knowledge_tombstones WHERE client_id=? AND shop_key=? AND id=?",
-            (client_id, data.shop_key, image_id),
+            (client_id, data.shop_id, image_id),
         )
-    return {"ok": True, "id": image_id, "shop_key": data.shop_key, "seller": canonical,
+    return {"ok": True, "id": image_id, "shop_id": data.shop_id, "shop_id": data.shop_id,
+                "shop_id": data.shop_id, "shop_key": data.shop_id, "seller": canonical,
             "image_name": name, "image_sha256": digest, "revision": revision, "updated_at": now}
 
 
@@ -664,12 +700,14 @@ async def web_image_knowledge_save_http(
 @router.delete("/api/bot-web/image-knowledge/{image_id}")
 def web_image_knowledge_delete(
     image_id: str,
-    shop_key: str = Query(..., min_length=1, max_length=64),
+    shop_id: str = Query("", max_length=64),
+    shop_key: str = Query("", max_length=64),
     seller: str = Query(..., min_length=1, max_length=160),
     expected_revision: int = Query(0, ge=0),
     client: Dict[str, Any] = Depends(core._web_client),
 ):
     client_id = int(client["id"])
+    shop_id = _resolve_shop_id_alias(shop_id, shop_key)
     image_id = _safe_image_id(image_id)
     now = _now()
     with _IMAGE_KNOWLEDGE_LOCK, core._cp.db() as conn:
@@ -677,13 +715,13 @@ def web_image_knowledge_delete(
         canonical = _require_image_shop_scope(client_id, shop_key, seller, conn)
         row = conn.execute(
             "SELECT revision FROM bot_web_image_knowledge WHERE client_id=? AND shop_key=? AND seller=? AND id=?",
-            (client_id, shop_key, canonical, image_id),
+            (client_id, shop_id, canonical, image_id),
         ).fetchone()
         if not row:
             raise HTTPException(status_code=404, detail="图片知识不存在")
         tombstone = conn.execute(
             "SELECT revision FROM bot_web_image_knowledge_tombstones WHERE client_id=? AND shop_key=? AND id=?",
-            (client_id, shop_key, image_id),
+            (client_id, shop_id, image_id),
         ).fetchone()
         current_revision = max(
             int(row["revision"] or 0),
@@ -694,16 +732,16 @@ def web_image_knowledge_delete(
         revision = _next_image_revision(conn, client_id, shop_key)
         conn.execute(
             "DELETE FROM bot_web_image_knowledge WHERE client_id=? AND shop_key=? AND seller=? AND id=?",
-            (client_id, shop_key, canonical, image_id),
+            (client_id, shop_id, canonical, image_id),
         )
         conn.execute(
             """INSERT INTO bot_web_image_knowledge_tombstones(client_id,shop_key,id,revision,deleted_at,updated_by)
                VALUES(?,?,?,?,?,'web')
                ON CONFLICT(client_id,shop_key,id) DO UPDATE SET
                  revision=excluded.revision,deleted_at=excluded.deleted_at,updated_by=excluded.updated_by""",
-            (client_id, shop_key, image_id, revision, now),
+            (client_id, shop_id, image_id, revision, now),
         )
-    return {"ok": True, "revision": revision}
+    return {"ok": True, "shop_id": shop_id, "shop_key": shop_id, "revision": revision}
 
 
 @router.post("/api/bot-web/image-knowledge/migrate-legacy")
@@ -719,7 +757,7 @@ def web_image_knowledge_migrate_legacy(
     now = _now()
     with _IMAGE_KNOWLEDGE_LOCK, core._cp.db() as conn:
         conn.execute("BEGIN IMMEDIATE")
-        canonical = _require_image_shop_scope(client_id, data.shop_key, data.seller, conn)
+        canonical = _require_image_shop_scope(client_id, data.shop_id, data.seller, conn)
         legacy_rows = conn.execute(
             """SELECT id,image_sha256 FROM bot_web_image_knowledge
                WHERE client_id=? AND shop_key='' ORDER BY created_at ASC""",
@@ -729,27 +767,27 @@ def web_image_knowledge_migrate_legacy(
             duplicate = conn.execute(
                 """SELECT id FROM bot_web_image_knowledge
                    WHERE client_id=? AND shop_key=? AND image_sha256=?""",
-                (client_id, data.shop_key, row["image_sha256"]),
+                (client_id, data.shop_id, row["image_sha256"]),
             ).fetchone()
             if duplicate:
                 skipped_duplicates.append({"legacy_id": row["id"], "existing_id": duplicate["id"]})
                 continue
-            revision = _next_image_revision(conn, client_id, data.shop_key)
+            revision = _next_image_revision(conn, client_id, data.shop_id)
             cursor = conn.execute(
                 """UPDATE bot_web_image_knowledge
                    SET shop_key=?,seller=?,revision=?,updated_by='manual-legacy-migration',updated_at=?
                    WHERE client_id=? AND id=? AND shop_key=''""",
-                (data.shop_key, canonical, revision, now, client_id, row["id"]),
+                (data.shop_id, canonical, revision, now, client_id, row["id"]),
             )
             if cursor.rowcount:
                 conn.execute(
                     "DELETE FROM bot_web_image_knowledge_tombstones WHERE client_id=? AND shop_key=? AND id=?",
-                    (client_id, data.shop_key, row["id"]),
+                    (client_id, data.shop_id, row["id"]),
                 )
                 migrated.append(row["id"])
     return {
         "ok": True,
-        "shop_key": data.shop_key,
+        "shop_key": data.shop_id,
         "migrated_count": len(migrated),
         "migrated_ids": migrated,
         "skipped_duplicates": skipped_duplicates,
@@ -767,9 +805,9 @@ def runtime_image_knowledge_sync(
     client: Dict[str, Any],
 ):
     client_id = int(client["id"])
-    header_shop_key = _request_shop_id(request)
-    if header_shop_key != data.shop_key:
-        raise HTTPException(status_code=409, detail="X-Shop-Key 与图片知识同步载荷不一致")
+    header_shop_id = _request_shop_id(request)
+    if header_shop_id != data.shop_id:
+        raise HTTPException(status_code=409, detail="X-Shop-Id 与图片知识同步载荷不一致")
     since_revision = _sync_revision(data.since_revision, "since_revision")
     _validate_image_sync_payload_size(data.upserts)
     # The client advertises hashes already present on disk. Matching cloud
@@ -788,8 +826,8 @@ def runtime_image_knowledge_sync(
     needs_blob: List[Dict[str, str]] = []
     with _IMAGE_KNOWLEDGE_LOCK, core._cp.db() as conn:
         conn.execute("BEGIN IMMEDIATE")
-        canonical = _require_image_shop_scope(client_id, data.shop_key, data.seller, conn)
-        initial_revision = _current_image_revision(conn, client_id, data.shop_key)
+        canonical = _require_image_shop_scope(client_id, data.shop_id, data.seller, conn)
+        initial_revision = _current_image_revision(conn, client_id, data.shop_id)
         for item in data.upserts:
             image_id = _safe_image_id(item.get("id"))
             base_revision = _sync_revision(item.get("base_revision"), "base_revision")
@@ -803,15 +841,15 @@ def runtime_image_knowledge_sync(
                 "SELECT client_id,shop_key FROM bot_web_image_knowledge WHERE id=?",
                 (image_id,),
             ).fetchone()
-            if global_id and (int(global_id["client_id"]) != client_id or str(global_id["shop_key"] or "") != data.shop_key):
+            if global_id and (int(global_id["client_id"]) != client_id or str(global_id["shop_key"] or "") != data.shop_id):
                 raise HTTPException(status_code=409, detail="图片知识ID已属于其他客户端或店铺")
             current = conn.execute(
                 "SELECT * FROM bot_web_image_knowledge WHERE client_id=? AND shop_key=? AND seller=? AND id=?",
-                (client_id, data.shop_key, canonical, image_id),
+                (client_id, data.shop_id, canonical, image_id),
             ).fetchone()
             tombstone = conn.execute(
                 "SELECT * FROM bot_web_image_knowledge_tombstones WHERE client_id=? AND shop_key=? AND id=?",
-                (client_id, data.shop_key, image_id),
+                (client_id, data.shop_id, image_id),
             ).fetchone()
             current_row_revision = int(current["revision"] or 0) if current else 0
             tombstone_revision = int(tombstone["revision"] or 0) if tombstone else 0
@@ -905,20 +943,20 @@ def runtime_image_knowledge_sync(
                     # can re-key by content hash instead of hitting its unique index.
                     duplicate = conn.execute(
                         "SELECT * FROM bot_web_image_knowledge WHERE client_id=? AND shop_key=? AND image_sha256=? AND id<>?",
-                        (client_id, data.shop_key, digest, image_id),
+                        (client_id, data.shop_id, digest, image_id),
                     ).fetchone()
                     if duplicate:
                         conflicts.append({"kind":"upsert","local_id":image_id,"item":_image_row_payload(duplicate, not client_has_image(duplicate) and not getattr(data, "prefer_range_download", False))})
                 continue
             duplicate = conn.execute(
                 "SELECT * FROM bot_web_image_knowledge WHERE client_id=? AND shop_key=? AND image_sha256=? AND id<>?",
-                (client_id, data.shop_key, digest, image_id),
+                (client_id, data.shop_id, digest, image_id),
             ).fetchone()
             if duplicate:
                 conflicts.append({"kind":"upsert","local_id":image_id,"item":_image_row_payload(duplicate, not client_has_image(duplicate) and not getattr(data, "prefer_range_download", False))})
                 continue
             now = _now()
-            revision = _next_image_revision(conn, client_id, data.shop_key)
+            revision = _next_image_revision(conn, client_id, data.shop_id)
             updated_at = _sync_timestamp(item.get("updated_at"), "updated_at", now)
             enabled_value = item.get("enabled", True)
             if not isinstance(enabled_value, bool):
@@ -941,13 +979,13 @@ def runtime_image_knowledge_sync(
                      updated_at=excluded.updated_at
                    WHERE bot_web_image_knowledge.client_id=excluded.client_id
                      AND bot_web_image_knowledge.shop_key=excluded.shop_key""",
-                (image_id, client_id, data.shop_key, canonical, image_name, mime, digest, raw,
+                (image_id, client_id, data.shop_id, canonical, image_name, mime, digest, raw,
                  _safe_text(item.get("ocr_text"), 12000), hit_info, description, 1 if enabled_value else 0,
                  revision, "windows", now, updated_at),
             )
             conn.execute(
                 "DELETE FROM bot_web_image_knowledge_tombstones WHERE client_id=? AND shop_key=? AND id=?",
-                (client_id, data.shop_key, image_id),
+                (client_id, data.shop_id, image_id),
             )
 
         for item in data.deletes:
@@ -957,11 +995,11 @@ def runtime_image_knowledge_sync(
             base_revision = _sync_revision(item.get("base_revision"), "base_revision")
             current = conn.execute(
                 "SELECT * FROM bot_web_image_knowledge WHERE client_id=? AND shop_key=? AND seller=? AND id=?",
-                (client_id, data.shop_key, canonical, image_id),
+                (client_id, data.shop_id, canonical, image_id),
             ).fetchone()
             tombstone = conn.execute(
                 "SELECT * FROM bot_web_image_knowledge_tombstones WHERE client_id=? AND shop_key=? AND id=?",
-                (client_id, data.shop_key, image_id),
+                (client_id, data.shop_id, image_id),
             ).fetchone()
             current_row_revision = int(current["revision"] or 0) if current else 0
             tombstone_revision = int(tombstone["revision"] or 0) if tombstone else 0
@@ -974,28 +1012,28 @@ def runtime_image_knowledge_sync(
                 elif tombstone:
                     conflicts.append({"kind":"delete","item":_image_tombstone_payload(tombstone)})
                 continue
-            revision = _next_image_revision(conn, client_id, data.shop_key)
+            revision = _next_image_revision(conn, client_id, data.shop_id)
             deleted_at = _sync_timestamp(item.get("deleted_at"), "deleted_at", _now())
             conn.execute(
                 "DELETE FROM bot_web_image_knowledge WHERE client_id=? AND shop_key=? AND seller=? AND id=?",
-                (client_id, data.shop_key, canonical, image_id),
+                (client_id, data.shop_id, canonical, image_id),
             )
             conn.execute(
                 """INSERT INTO bot_web_image_knowledge_tombstones(client_id,shop_key,id,revision,deleted_at,updated_by)
                    VALUES(?,?,?,?,?,'windows')
                    ON CONFLICT(client_id,shop_key,id) DO UPDATE SET
                      revision=excluded.revision,deleted_at=excluded.deleted_at,updated_by=excluded.updated_by""",
-                (client_id, data.shop_key, image_id, revision, deleted_at),
+                (client_id, data.shop_id, image_id, revision, deleted_at),
             )
 
-        current_revision = _current_image_revision(conn, client_id, data.shop_key)
+        current_revision = _current_image_revision(conn, client_id, data.shop_id)
         if since_revision > initial_revision:
             # A restored/rebuilt cloud database can legitimately have a lower revision
             # than a Windows cursor. Tell the client to re-stage local rows and perform
             # a full reconciliation instead of pinning it forever at a future cursor.
             return {
                 "ok": True,
-                "shop_key": data.shop_key,
+                "shop_key": data.shop_id,
                 "seller": canonical,
                 "revision": 0,
                 "current_revision": current_revision,
@@ -1015,8 +1053,8 @@ def runtime_image_knowledge_sync(
                SELECT revision,'delete' AS kind,id FROM bot_web_image_knowledge_tombstones
                WHERE client_id=? AND shop_key=? AND revision>?
                ORDER BY revision ASC,kind ASC,id ASC""",
-            (client_id, data.shop_key, since_revision,
-             client_id, data.shop_key, since_revision),
+            (client_id, data.shop_id, since_revision,
+             client_id, data.shop_id, since_revision),
         )
         upserts: List[Dict[str, Any]] = []
         deletes: List[Dict[str, Any]] = []
@@ -1032,7 +1070,7 @@ def runtime_image_knowledge_sync(
                               enabled,revision,updated_at,length(image_bytes) AS image_size
                        FROM bot_web_image_knowledge
                        WHERE client_id=? AND shop_key=? AND id=? AND revision=?""",
-                    (client_id, data.shop_key, image_id, revision),
+                    (client_id, data.shop_id, image_id, revision),
                 ).fetchone()
                 if not row:
                     raise HTTPException(status_code=500, detail="图片知识同步事件已丢失")
@@ -1048,7 +1086,7 @@ def runtime_image_knowledge_sync(
                     row = conn.execute(
                         """SELECT * FROM bot_web_image_knowledge
                            WHERE client_id=? AND shop_key=? AND id=? AND revision=?""",
-                        (client_id, data.shop_key, image_id, revision),
+                        (client_id, data.shop_id, image_id, revision),
                     ).fetchone()
                     if not row:
                         raise HTTPException(status_code=500, detail="图片知识同步事件已丢失")
@@ -1057,7 +1095,7 @@ def runtime_image_knowledge_sync(
                 row = conn.execute(
                     """SELECT id,revision,deleted_at FROM bot_web_image_knowledge_tombstones
                        WHERE client_id=? AND shop_key=? AND id=? AND revision=?""",
-                    (client_id, data.shop_key, image_id, revision),
+                    (client_id, data.shop_id, image_id, revision),
                 ).fetchone()
                 if not row:
                     raise HTTPException(status_code=500, detail="图片知识删除同步事件已丢失")
@@ -1071,7 +1109,7 @@ def runtime_image_knowledge_sync(
 
     return {
         "ok": True,
-        "shop_key": data.shop_key,
+        "shop_key": data.shop_id,
         "seller": canonical,
         "revision": page_revision,
         "current_revision": current_revision,
