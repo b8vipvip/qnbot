@@ -24,7 +24,7 @@ def test_each_attached_settings_window_uses_its_bound_desk_seller_shopid():
     entry = read("src/Bot/AssistWindow/Widget/RightPanel.SettingsEntry.cs")
     window = read("src/Bot/Options/WndOption.xaml.cs")
     assert "DeskSellerBindingRegistry.GetSeller(desk)" in entry
-    assert "ResolveShopKeyForWindow" in entry
+    assert "ResolveShopIdForWindow" in entry
     assert "BindResolvedSeller" in entry
     assert "WndOption.MyShow(shopContext, Wnd);" in entry
     assert "WndOption.MyShow(Wnd.Desk.WndTitle, Wnd);" not in entry
@@ -176,8 +176,8 @@ def test_attached_bot_auto_reply_toggle_reads_and_writes_exact_shop_scope():
     assert "DeskSellerBindingRegistry.GetShopId(desk)" in resolver
     assert "IsMappedToDeskForReadOnlyUi(desk, activeShop)" in resolver
     assert "activeShopId.Length > 0" in resolver
-    assert "IsBoundToDeskForReadOnlyUi(desk, seller, boundShopKey)" in resolver
-    assert "ResolveRuntimeByShopId(boundShopKey)" in resolver
+    assert "IsBoundToDeskForReadOnlyUi(desk, seller, boundShopId)" in resolver
+    assert "ResolveRuntimeByShopId(boundShopId)" in resolver
     assert "stale previous tab" in resolver
     assert resolver.index("GetActiveShopId()") < resolver.index(
         "if (attached != null) return attached;"
@@ -226,8 +226,8 @@ def test_attached_panel_refreshes_from_authenticated_active_shopkey_during_focus
         "internal void RefreshSwitches()", 1
     )[0]
 
-    assert "IsAuthenticatedShop(shop.SellerNick, shop.ShopKey)" in mapped
-    assert "ShopToHwnd.TryGetValue(shop.ShopKey, out mappedHwnd)" in mapped
+    assert "IsAuthenticatedShop(shop.SellerNick, shop.ShopId)" in mapped
+    assert "ShopToHwnd.TryGetValue(shop.ShopId, out mappedHwnd)" in mapped
     assert "mappedHwnd == desk.Hwnd.Handle" in mapped
     assert resolver.index("GetActiveShopId()") < resolver.index("GetSeller(desk)")
     assert "IsMappedToDeskForReadOnlyUi(desk, activeShop)" in resolver
