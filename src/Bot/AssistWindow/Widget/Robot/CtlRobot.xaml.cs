@@ -224,7 +224,7 @@ namespace Bot.AssistWindow.Widget.Robot
             }
         }
 
-        private string ResolveShopKeyForConversation(string seller, string buyer)
+        private string ResolveShopIdForConversation(string seller, string buyer)
         {
             seller = (seller ?? string.Empty).Trim();
             if (seller.Length == 0) return string.Empty;
@@ -236,22 +236,22 @@ namespace Bot.AssistWindow.Widget.Robot
             {
                 return string.Equals((scopedShop.SellerNick ?? string.Empty).Trim(),
                     seller, StringComparison.Ordinal)
-                    ? scopedShop.ShopKey
+                    ? scopedShop.ShopId
                     : string.Empty;
             }
 
             // UI actions run outside the inbound event scope. Resolve them only
-            // against the currently elected ShopKey/CDP session; a stale _preQN
+            // against the currently elected ShopId/CDP session; a stale _preQN
             // with the same display nickname must never select another shop.
-            var activeShopKey = ActiveShopSessionRegistry.GetActiveShopKey();
-            if (activeShopKey.Length > 0)
+            var activeShopId = ActiveShopSessionRegistry.GetActiveShopId();
+            if (activeShopId.Length > 0)
             {
                 if (!string.Equals(ActiveShopSessionRegistry.GetActiveSellerNick(),
                     seller, StringComparison.Ordinal)) return string.Empty;
 
                 var activeQn = QN.CurQN;
                 if (activeQn == null || !ActiveShopSessionRegistry.IsActive(activeQn))
-                    activeQn = ShopContextLocator.FindConnectedQnByShopKey(activeShopKey);
+                    activeQn = ShopContextLocator.FindConnectedQnByShopId(activeShopId);
                 if (activeQn == null || activeQn.Seller == null
                     || !string.Equals((activeQn.Seller.Nick ?? string.Empty).Trim(),
                         seller, StringComparison.Ordinal)) return string.Empty;
@@ -259,8 +259,8 @@ namespace Bot.AssistWindow.Widget.Robot
                 try
                 {
                     var resolved = ShopContextLocator.ResolveRuntimeBySeller(activeQn);
-                    return string.Equals(resolved.ShopKey, activeShopKey, StringComparison.Ordinal)
-                        ? resolved.ShopKey
+                    return string.Equals(resolved.ShopId, activeShopId, StringComparison.Ordinal)
+                        ? resolved.ShopId
                         : string.Empty;
                 }
                 catch
@@ -284,11 +284,11 @@ namespace Bot.AssistWindow.Widget.Robot
             if (qn != null && qn.Seller != null
                 && string.Equals((qn.Seller.Nick ?? string.Empty).Trim(), seller, StringComparison.Ordinal))
             {
-                try { return ShopContextLocator.ResolveRuntimeBySeller(qn).ShopKey; }
+                try { return ShopContextLocator.ResolveRuntimeBySeller(qn).ShopId; }
                 catch { return string.Empty; }
             }
 
-            try { return ShopContextLocator.ResolveRuntimeBySellerNick(seller).ShopKey; }
+            try { return ShopContextLocator.ResolveRuntimeBySellerNick(seller).ShopId; }
             catch { return string.Empty; }
         }
 
