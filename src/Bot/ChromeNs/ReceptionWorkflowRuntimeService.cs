@@ -47,7 +47,7 @@ namespace Bot.ChromeNs
     }
 
     /// <summary>
-    /// ShopKey-scoped runtime for autonomous Reception Agent workflows.
+    /// ShopId-scoped runtime for autonomous Reception Agent workflows.
     /// It never sends directly: reply decisions are returned to the existing canonical
     /// text/vision pipelines, which retain generation, takeover, relevance, dedup and send gates.
     /// Runtime state and anomaly counters are durable so restart does not reset buyer progress.
@@ -114,7 +114,7 @@ namespace Bot.ChromeNs
                 ShopContext shop;
                 try { shop = profile.ToContext(); }
                 catch { continue; }
-                if (shop == null || string.IsNullOrWhiteSpace(shop.ShopKey)) continue;
+                if (shop == null || string.IsNullOrWhiteSpace(shop.ShopId)) continue;
                 try
                 {
                     var pending = new List<Tuple<string, long>>();
@@ -133,12 +133,12 @@ namespace Bot.ChromeNs
                         }
                     }
                     foreach (var item in pending)
-                        EnsureRollbackRetryScheduled(shop.SellerNick, shop.ShopKey, item.Item1, item.Item2);
+                        EnsureRollbackRetryScheduled(shop.SellerNick, shop.ShopId, item.Item1, item.Item2);
                 }
                 catch (Exception ex)
                 {
                     Log.ErrorWithMaxCount("Reception Agent启动回滚恢复扫描失败：shopRef="
-                        + MyWebSocketServer.DiagnosticRef("shop", shop.ShopKey) + ", " + ex.Message, 10);
+                        + MyWebSocketServer.DiagnosticRef("shop", shop.ShopId) + ", " + ex.Message, 10);
                 }
             }
         }
@@ -173,11 +173,11 @@ namespace Bot.ChromeNs
         }
 
         private static List<OrderSnapshot> LoadRecentNonterminalOrders(
-            string seller, string buyer, string shopKey)
+            string seller, string buyer, string shopId)
         {
-            return OrderGuidanceDeliveryGuard.GetRecentOrderSnapshots(seller, buyer, 12, shopKey)
+            return OrderGuidanceDeliveryGuard.GetRecentOrderSnapshots(seller, buyer, 12, shopId)
                 .Where(x => x != null
-                    && string.Equals(x.ShopKey, shopKey, StringComparison.Ordinal)
+                    && string.Equals(x.ShopKey, shopId, StringComparison.Ordinal)
                     && string.Equals(x.Seller, seller, StringComparison.OrdinalIgnoreCase)
                     && string.Equals(x.Buyer, buyer, StringComparison.OrdinalIgnoreCase)
                     && !string.IsNullOrWhiteSpace(x.OrderId)
@@ -192,11 +192,11 @@ namespace Bot.ChromeNs
         }
 
         private static List<OrderSnapshot> LoadRecentOrderSnapshots(
-            string seller, string buyer, string shopKey)
+            string seller, string buyer, string shopId)
         {
-            return OrderGuidanceDeliveryGuard.GetRecentOrderSnapshots(seller, buyer, 20, shopKey)
+            return OrderGuidanceDeliveryGuard.GetRecentOrderSnapshots(seller, buyer, 20, shopId)
                 .Where(x => x != null
-                    && string.Equals(x.ShopKey, shopKey, StringComparison.Ordinal)
+                    && string.Equals(x.ShopKey, shopId, StringComparison.Ordinal)
                     && string.Equals(x.Seller, seller, StringComparison.OrdinalIgnoreCase)
                     && string.Equals(x.Buyer, buyer, StringComparison.OrdinalIgnoreCase)
                     && !string.IsNullOrWhiteSpace(x.OrderId))
@@ -236,8 +236,8 @@ namespace Bot.ChromeNs
 
         private static string RuntimePath(ShopContext shop)
         {
-            if (shop == null || string.IsNullOrWhiteSpace(shop.ShopKey) || !shop.HasStableSellerId)
-                throw new InvalidOperationException("Reception Agent runtime requires a stable ShopKey");
+            if (shop == null || string.IsNullOrWhiteSpace(shop.ShopId) || !shop.HasStableSellerId)
+                throw new InvalidOperationException("Reception Agent runtime requires a stable ShopId");
             using (ShopSettingsScope.Enter(shop))
             {
                 var directory = Path.GetDirectoryName(BusinessPolicyProfileService.GetUserPath());
@@ -247,16 +247,16 @@ namespace Bot.ChromeNs
             }
         }
 
-        private static ShopContext ResolveShop(string seller, string shopKey)
+        private static ShopContext ResolveShop(string seller, string shopId)
         {
             seller = (seller ?? string.Empty).Trim();
-            shopKey = (shopKey ?? string.Empty).Trim();
-            if (shopKey.Length == 0) throw new InvalidOperationException("ShopKey is required");
-            var shop = ShopContextLocator.ResolveRuntimeByShopKey(shopKey);
-            if (shop == null || !string.Equals(shop.ShopKey, shopKey, StringComparison.Ordinal)
+            shopId = (shopId ?? string.Empty).Trim();
+            if (shopId.Length == 0) throw new InvalidOperationException("ShopId is required");
+            var shop = ShopContextLocator.ResolveRuntimeByShopId(shopId);
+            if (shop == null || !string.Equals(shop.ShopId, shopId, StringComparison.Ordinal)
                 || !shop.HasStableSellerId
                 || (seller.Length > 0 && !string.Equals(shop.SellerNick, seller, StringComparison.OrdinalIgnoreCase)))
-                throw new InvalidOperationException("Seller/ShopKey mismatch");
+                throw new InvalidOperationException("Seller/ShopId mismatch");
             return shop;
         }
 
@@ -344,13 +344,13 @@ namespace Bot.ChromeNs
             }
         }
 
-        private static CatalogIndex LoadCatalog(string seller, string shopKey)
+        private static CatalogIndex LoadCatalog(string seller, string shopId)
         {
-            var raw = ReceptionWorkflowCatalogService.GetActiveJson(seller, shopKey);
+            var raw = ReceptionWorkflowCatalogService.GetActiveJson(seller, shopId);
             var document = JObject.Parse(raw);
             var revision = document.Value<long>("catalog_revision");
             CatalogIndex cached;
-            if (CatalogCache.TryGetValue(shopKey, out cached) && cached != null && cached.Revision == revision)
+            if (CatalogCache.TryGetValue(shopId, out cached) && cached != null && cached.Revision == revision)
                 return TouchCatalog(cached);
 
             var flows = (document["flows"] as JArray ?? new JArray())
@@ -361,8 +361,8 @@ namespace Bot.ChromeNs
                 LastAccessUtcTicks = DateTime.UtcNow.Ticks,
                 Flows = flows
             };
-            CatalogCache.AddOrUpdate(shopKey, updated, (_, __) => updated);
-            TrimCatalogCache(shopKey);
+            CatalogCache.AddOrUpdate(shopId, updated, (_, __) => updated);
+            TrimCatalogCache(shopId);
             return updated;
         }
 
@@ -408,12 +408,12 @@ namespace Bot.ChromeNs
             }
         }
 
-        internal static void InvalidateShop(string shopKey)
+        internal static void InvalidateShop(string shopId)
         {
-            shopKey = (shopKey ?? string.Empty).Trim();
-            if (shopKey.Length == 0) return;
+            shopId = (shopId ?? string.Empty).Trim();
+            if (shopId.Length == 0) return;
             CatalogIndex ignored;
-            CatalogCache.TryRemove(shopKey, out ignored);
+            CatalogCache.TryRemove(shopId, out ignored);
         }
 
         internal static ReceptionWorkflowDecision EvaluateText(BuyerMessageBurst burst)
@@ -449,7 +449,7 @@ namespace Bot.ChromeNs
                 if (snapshot.EventTime.Kind == DateTimeKind.Utc)
                     snapshot.EventTime = snapshot.EventTime.ToLocalTime();
                 var shop = ResolveShop(snapshot.Seller, snapshot.ShopKey);
-                if (shop == null || !string.Equals(shop.ShopKey, snapshot.ShopKey, StringComparison.Ordinal))
+                if (shop == null || !string.Equals(shop.ShopId, snapshot.ShopKey, StringComparison.Ordinal))
                     throw new InvalidOperationException("订单事件ShopKey无法再次验证");
                 using (ShopSettingsScope.Enter(shop))
                     OrderGuidanceDeliveryGuard.ObserveOrder(snapshot);
@@ -523,14 +523,14 @@ namespace Bot.ChromeNs
         }
 
         private static bool QueueHandoff(
-            ShopContext shop, string seller, string buyer, string question, string shopKey, string flowId)
+            ShopContext shop, string seller, string buyer, string question, string shopId, string flowId)
         {
             if (shop == null) return false;
             try
             {
                 using (ShopSettingsScope.Enter(shop))
                     return HandoffNotificationService.QueueReceptionWorkflowHandoff(
-                        seller, buyer, question, shopKey, flowId);
+                        seller, buyer, question, shopId, flowId);
             }
             catch (Exception ex)
             {
@@ -540,12 +540,12 @@ namespace Bot.ChromeNs
         }
 
         private static ReceptionWorkflowDecision Suppressed(
-            string seller, string buyer, string shopKey, string flowId, int flowVersion,
+            string seller, string buyer, string shopId, string flowId, int flowVersion,
             long revision, string state, string nextState, string action, string sourceKey, string reason)
         {
             return new ReceptionWorkflowDecision
             {
-                Seller = seller, Buyer = buyer, ShopKey = shopKey, FlowId = flowId,
+                Seller = seller, Buyer = buyer, ShopKey = shopId, FlowId = flowId,
                 FlowVersion = flowVersion, CatalogRevision = revision,
                 State = state, NextState = nextState, Action = action,
                 SourceKey = sourceKey, SuppressReply = true, RequiresSend = false, Reason = reason
@@ -553,37 +553,37 @@ namespace Bot.ChromeNs
         }
 
         private static ReceptionWorkflowDecision Evaluate(
-            string seller, string buyer, string shopKey, string question,
+            string seller, string buyer, string shopId, string question,
             string messageKey, bool isImage, string visualSummary, bool orderEventTrigger = false)
         {
             seller = (seller ?? string.Empty).Trim();
             buyer = (buyer ?? string.Empty).Trim();
-            shopKey = (shopKey ?? string.Empty).Trim();
+            shopId = (shopId ?? string.Empty).Trim();
             question = (question ?? string.Empty).Trim();
-            if (seller.Length == 0 || buyer.Length == 0 || shopKey.Length == 0) return null;
+            if (seller.Length == 0 || buyer.Length == 0 || shopId.Length == 0) return null;
 
             var sourceMaterial = string.IsNullOrWhiteSpace(messageKey)
                 ? DateTime.UtcNow.Ticks.ToString(CultureInfo.InvariantCulture)
                 : messageKey;
-            var sourceKey = Digest(shopKey + "|" + sourceMaterial
+            var sourceKey = Digest(shopId + "|" + sourceMaterial
                 + "|" + Digest(question) + "|" + (isImage ? "image" : "text"));
-            var buyerKey = Digest(shopKey + "|" + seller + "|" + buyer);
+            var buyerKey = Digest(shopId + "|" + seller + "|" + buyer);
 
             ShopContext shop = null;
             CatalogIndex catalog;
             var orders = new List<OrderSnapshot>();
             try
             {
-                shop = ResolveShop(seller, shopKey);
+                shop = ResolveShop(seller, shopId);
                 using (ShopSettingsScope.Enter(shop))
-                    catalog = LoadCatalog(seller, shopKey);
+                    catalog = LoadCatalog(seller, shopId);
             }
             catch (Exception ex)
             {
                 Log.ErrorWithMaxCount("Reception Agent运行时无法确认本店策略或流程目录：" + ex.Message, 10);
                 if (shop == null) return null;
-                var queued = QueueHandoff(shop, seller, buyer, question, shopKey, "runtime-bootstrap-error");
-                return Suppressed(seller, buyer, shopKey, "runtime-bootstrap-error", 1,
+                var queued = QueueHandoff(shop, seller, buyer, question, shopId, "runtime-bootstrap-error");
+                return Suppressed(seller, buyer, shopId, "runtime-bootstrap-error", 1,
                     0, string.Empty, string.Empty, queued ? "HANDOFF" : "WAIT", sourceKey,
                     queued
                         ? "已启用接待流程，但本店流程目录暂时不可用；已阻止普通AI绕过流程并通知人工"
@@ -596,8 +596,8 @@ namespace Bot.ChromeNs
                 {
                     using (ShopSettingsScope.Enter(shop))
                         orders = orderEventTrigger
-                            ? LoadRecentOrderSnapshots(seller, buyer, shopKey)
-                            : LoadRecentNonterminalOrders(seller, buyer, shopKey);
+                            ? LoadRecentOrderSnapshots(seller, buyer, shopId)
+                            : LoadRecentNonterminalOrders(seller, buyer, shopId);
                 }
                 catch (Exception ex)
                 {
@@ -619,7 +619,7 @@ namespace Bot.ChromeNs
             // Read the visual ledger before taking the cross-process state lock. SQLite I/O
             // must not extend the buyer/flow transaction lock or stall other shop conversations.
             List<VisualKnowledgeObservationEntity> recentVisual;
-            try { recentVisual = RecentVisualContextService.GetRecentWorkflowEvidence(shopKey, seller, buyer, 8); }
+            try { recentVisual = RecentVisualContextService.GetRecentWorkflowEvidence(shopId, seller, buyer, 8); }
             catch (Exception ex)
             {
                 recentVisual = new List<VisualKnowledgeObservationEntity>();
@@ -636,7 +636,7 @@ namespace Bot.ChromeNs
                 try
                 {
                     RecentVisualContextService.TryGetRecentAccountEvidence(
-                        shopKey, seller, buyer, out accountEvidence);
+                        shopId, seller, buyer, out accountEvidence);
                 }
                 catch (Exception ex)
                 {
@@ -731,10 +731,10 @@ namespace Bot.ChromeNs
                         {
                             using (ShopSettingsScope.Enter(shop))
                                 queued = HandoffNotificationService.QueueReceptionWorkflowHandoff(
-                                    seller, buyer, question, shopKey, "ambiguous-active-flows");
+                                    seller, buyer, question, shopId, "ambiguous-active-flows");
                         }
                         catch { queued = false; }
-                        return Suppressed(seller, buyer, shopKey, "ambiguous", 1,
+                        return Suppressed(seller, buyer, shopId, "ambiguous", 1,
                             catalog.Revision, string.Empty, string.Empty,
                             queued ? "HANDOFF" : "WAIT", sourceKey,
                             "同一买家存在多个已推进的接待流程，已停止自动选择以避免跨流程串线");
@@ -748,10 +748,10 @@ namespace Bot.ChromeNs
                         {
                             using (ShopSettingsScope.Enter(shop))
                                 queued = HandoffNotificationService.QueueReceptionWorkflowHandoff(
-                                    seller, buyer, question, shopKey, "ambiguous-trigger-flows");
+                                    seller, buyer, question, shopId, "ambiguous-trigger-flows");
                         }
                         catch { queued = false; }
-                        return Suppressed(seller, buyer, shopKey, "ambiguous", 1,
+                        return Suppressed(seller, buyer, shopId, "ambiguous", 1,
                             catalog.Revision, string.Empty, string.Empty,
                             queued ? "HANDOFF" : "WAIT", sourceKey,
                             "当前消息同时匹配多个接待流程，已停止自动选择以避免错误执行");
@@ -782,9 +782,9 @@ namespace Bot.ChromeNs
                             // A previous rollback attempt may have failed because the file lock,
                             // backup file or process was temporarily unavailable. Quarantine stops
                             // sends, but it must not permanently suppress recovery retries.
-                            EnsureRollbackRetryScheduled(seller, shopKey, flowId, catalog.Revision);
-                            QueueHandoff(shop, seller, buyer, question, shopKey, flowId);
-                            return Suppressed(seller, buyer, shopKey, flowId, flowVersion,
+                            EnsureRollbackRetryScheduled(seller, shopId, flowId, catalog.Revision);
+                            QueueHandoff(shop, seller, buyer, question, shopId, flowId);
+                            return Suppressed(seller, buyer, shopId, flowId, flowVersion,
                                 catalog.Revision, currentState, currentState, "HANDOFF", sourceKey,
                                 "当前流程版本已隔离，等待修复或回滚，不再自动执行");
                         }
@@ -792,8 +792,8 @@ namespace Bot.ChromeNs
                         var deliveryUncertain = record != null && record.Value<bool?>("delivery_uncertain") == true;
                         if (deliveryUncertain)
                         {
-                            QueueHandoff(shop, seller, buyer, question, shopKey, flowId);
-                            return Suppressed(seller, buyer, shopKey, flowId, flowVersion,
+                            QueueHandoff(shop, seller, buyer, question, shopId, flowId);
+                            return Suppressed(seller, buyer, shopId, flowId, flowVersion,
                                 catalog.Revision, currentState, currentState, "HANDOFF", sourceKey,
                                 "上一条流程回复发送结果不确定，已停止自动重发并等待人工确认");
                         }
@@ -811,19 +811,19 @@ namespace Bot.ChromeNs
                                 record["pending_source_key"] = string.Empty;
                                 record["pending_started_utc_ticks"] = 0;
                                 record["updated_utc_ticks"] = DateTime.UtcNow.Ticks;
-                                QueueHandoff(shop, seller, buyer, question, shopKey, flowId);
-                                return Suppressed(seller, buyer, shopKey, flowId, flowVersion,
+                                QueueHandoff(shop, seller, buyer, question, shopId, flowId);
+                                return Suppressed(seller, buyer, shopId, flowId, flowVersion,
                                     catalog.Revision, currentState, currentState, "HANDOFF", sourceKey,
                                     "检测到重启或超时遗留的待发送流程，交由人工确认，禁止重复发送");
                             }
-                            return Suppressed(seller, buyer, shopKey, flowId, flowVersion,
+                            return Suppressed(seller, buyer, shopId, flowId, flowVersion,
                                 catalog.Revision, currentState, currentState, "WAIT", sourceKey,
                                 "上一条流程回复仍在发送或等待提交，本轮暂缓避免并发重复");
                         }
 
                         if (record != null
                             && string.Equals(Convert.ToString(record["last_source_key"]), sourceKey, StringComparison.Ordinal))
-                            return Suppressed(seller, buyer, shopKey, flowId, flowVersion,
+                            return Suppressed(seller, buyer, shopId, flowId, flowVersion,
                                 catalog.Revision, currentState, currentState, "WAIT", sourceKey,
                                 "同一来源消息已处理，防止流程重复执行");
 
@@ -1014,11 +1014,11 @@ namespace Bot.ChromeNs
                         if (action == "REPLY" || action == "REPLY_REVIEWED")
                         {
                             if (!hasManual || !required.Any(x => Convert.ToString(x) == "manual_correction"))
-                                return Suppressed(seller, buyer, shopKey, flowId, flowVersion,
+                                return Suppressed(seller, buyer, shopId, flowId, flowVersion,
                                     catalog.Revision, currentState, currentState, "HANDOFF", sourceKey,
                                     "runtime_failure:reply_step_missing_human_evidence");
                             if (reply.Length == 0)
-                                return Suppressed(seller, buyer, shopKey, flowId, flowVersion,
+                                return Suppressed(seller, buyer, shopId, flowId, flowVersion,
                                     catalog.Revision, currentState, currentState, "HANDOFF", sourceKey,
                                     "runtime_failure:missing_reply_template");
                             action = "REPLY_REVIEWED";
@@ -1042,14 +1042,14 @@ namespace Bot.ChromeNs
                             if (eventStateChanged || (record.Value<long?>("state_entered_utc_ticks") ?? 0) <= 0)
                                 record["state_entered_utc_ticks"] = DateTime.UtcNow.Ticks;
                             record["updated_utc_ticks"] = DateTime.UtcNow.Ticks;
-                            return Suppressed(seller, buyer, shopKey, flowId, flowVersion,
+                            return Suppressed(seller, buyer, shopId, flowId, flowVersion,
                                 catalog.Revision, currentState, currentState, "WAIT", sourceKey,
                                 "订单状态已主动重新评估；客户回复等待下一条买家消息进入统一发送链路");
                         }
 
                         if (action != "WAIT" && action != "HANDOFF"
                             && action != "ASK_EVIDENCE" && action != "REPLY_REVIEWED")
-                            return Suppressed(seller, buyer, shopKey, flowId, flowVersion,
+                            return Suppressed(seller, buyer, shopId, flowId, flowVersion,
                                 catalog.Revision, currentState, currentState, "HANDOFF", sourceKey,
                                 "runtime_failure:unsupported_workflow_action");
 
@@ -1073,7 +1073,7 @@ namespace Bot.ChromeNs
                                 record["updated_utc_ticks"] = DateTime.UtcNow.Ticks;
                                 return new ReceptionWorkflowDecision
                                 {
-                                    Seller = seller, Buyer = buyer, Question = question, ShopKey = shopKey,
+                                    Seller = seller, Buyer = buyer, Question = question, ShopKey = shopId,
                                     FlowId = flowId, FlowVersion = flowVersion, CatalogRevision = catalog.Revision,
                                     State = currentState, NextState = nextState, Action = action,
                                     ReplyText = reply, SourceKey = sourceKey, OrderFingerprint = orderFingerprint,
@@ -1097,7 +1097,7 @@ namespace Bot.ChromeNs
                             if (missingEvidenceStateChanged || (record.Value<long?>("state_entered_utc_ticks") ?? 0) <= 0)
                                 record["state_entered_utc_ticks"] = DateTime.UtcNow.Ticks;
                             record["updated_utc_ticks"] = DateTime.UtcNow.Ticks;
-                            return Suppressed(seller, buyer, shopKey, flowId, flowVersion,
+                            return Suppressed(seller, buyer, shopId, flowId, flowVersion,
                                 catalog.Revision, currentState, currentState, "WAIT", sourceKey,
                                 "流程所需证据尚未齐全，已阻止未验证的自动答复");
                         }
@@ -1111,11 +1111,11 @@ namespace Bot.ChromeNs
                                 {
                                     using (ShopSettingsScope.Enter(shop))
                                         queued = HandoffNotificationService.QueueReceptionWorkflowHandoff(
-                                            seller, buyer, question, shopKey, flowId);
+                                            seller, buyer, question, shopId, flowId);
                                 }
                                 catch { queued = false; }
                                 if (!queued)
-                                    return Suppressed(seller, buyer, shopKey, flowId, flowVersion,
+                                    return Suppressed(seller, buyer, shopId, flowId, flowVersion,
                                         catalog.Revision, currentState, currentState, "HANDOFF", sourceKey,
                                         "runtime_failure:handoff_notification_unavailable");
                             }
@@ -1137,7 +1137,7 @@ namespace Bot.ChromeNs
                             record["completed_order_fingerprint"] = transitionTerminal ? orderFingerprint : string.Empty;
                             record["state_entered_utc_ticks"] = DateTime.UtcNow.Ticks;
                             record["updated_utc_ticks"] = DateTime.UtcNow.Ticks;
-                            return Suppressed(seller, buyer, shopKey, flowId, flowVersion,
+                            return Suppressed(seller, buyer, shopId, flowId, flowVersion,
                                 catalog.Revision, currentState, nextState, action, sourceKey,
                                 action == "HANDOFF" ? "流程已交由人工客服处理" : "流程要求等待下一项证据");
                         }
@@ -1146,7 +1146,7 @@ namespace Bot.ChromeNs
                         {
                             if (reply.Length == 0)
                             {
-                                return Suppressed(seller, buyer, shopKey, flowId, flowVersion,
+                                return Suppressed(seller, buyer, shopId, flowId, flowVersion,
                                     catalog.Revision, currentState, currentState, "HANDOFF", sourceKey,
                                     "runtime_failure:missing_reply_template");
                             }
@@ -1166,7 +1166,7 @@ namespace Bot.ChromeNs
                             record["updated_utc_ticks"] = DateTime.UtcNow.Ticks;
                             return new ReceptionWorkflowDecision
                             {
-                                Seller = seller, Buyer = buyer, Question = question, ShopKey = shopKey,
+                                Seller = seller, Buyer = buyer, Question = question, ShopKey = shopId,
                                 FlowId = flowId, FlowVersion = flowVersion, CatalogRevision = catalog.Revision,
                                 State = currentState, NextState = nextState, Action = action,
                                 ReplyText = reply, SourceKey = sourceKey, OrderFingerprint = orderFingerprint,
@@ -1192,9 +1192,9 @@ namespace Bot.ChromeNs
                 if (decision != null && (decision.Reason ?? string.Empty).StartsWith(
                     "runtime_failure:", StringComparison.Ordinal))
                 {
-                    RegisterFailure(seller, shopKey, decision.FlowId, decision.CatalogRevision,
+                    RegisterFailure(seller, shopId, decision.FlowId, decision.CatalogRevision,
                         decision.Reason.Substring("runtime_failure:".Length));
-                    var handoffQueued = QueueHandoff(shop, seller, buyer, question, shopKey, decision.FlowId);
+                    var handoffQueued = QueueHandoff(shop, seller, buyer, question, shopId, decision.FlowId);
                     decision.Reason = handoffQueued
                         ? "流程运行异常已记录并通知人工；连续异常达到阈值后将自动回滚"
                         : "流程运行异常已记录，但当前转人工通知渠道不可用；连续异常达到阈值后将自动回滚";
@@ -1204,10 +1204,10 @@ namespace Bot.ChromeNs
             catch (Exception ex)
             {
                 Log.ErrorWithMaxCount("Reception Agent状态机执行失败，未直接发送或修改订单：" + ex.Message, 10);
-                QueueHandoff(shop, seller, buyer, question, shopKey, "runtime-storage-error");
+                QueueHandoff(shop, seller, buyer, question, shopId, "runtime-storage-error");
                 return new ReceptionWorkflowDecision
                 {
-                    ShopKey = shopKey, Seller = seller, Buyer = buyer,
+                    ShopKey = shopId, Seller = seller, Buyer = buyer,
                     SuppressReply = true, RequiresSend = false, Action = "HANDOFF",
                     Reason = "接待流程状态存储异常，已停止自动执行"
                 };
@@ -1371,10 +1371,10 @@ namespace Bot.ChromeNs
         }
 
         private static bool RegisterFailure(
-            string seller, string shopKey, string flowId, long revision, string reason)
+            string seller, string shopId, string flowId, long revision, string reason)
         {
             ShopContext shop;
-            try { shop = ResolveShop(seller, shopKey); }
+            try { shop = ResolveShop(seller, shopId); }
             catch { return false; }
             var shouldRollback = false;
             try
@@ -1431,8 +1431,8 @@ namespace Bot.ChromeNs
                 try
                 {
                     ReceptionWorkflowCatalogService.RollbackToPreviousPublished(
-                        seller, shopKey, revision);
-                    InvalidateShop(shopKey);
+                        seller, shopId, revision);
+                    InvalidateShop(shopId);
                     UpdateRollbackRetryState(shop, flowId, revision, false, true, false, 0, string.Empty);
                     Log.ErrorWithMaxCount("Reception Agent检测到同一目录版本连续异常，已自动回滚：flow="
                         + flowId + ", revision=" + revision, 10);
@@ -1449,16 +1449,16 @@ namespace Bot.ChromeNs
                     {
                         Log.ErrorWithMaxCount("Reception Agent回滚重试状态持久化失败：" + stateError.Message, 10);
                     }
-                    EnsureRollbackRetryScheduled(seller, shopKey, flowId, revision);
+                    EnsureRollbackRetryScheduled(seller, shopId, flowId, revision);
                     Log.ErrorWithMaxCount("Reception Agent自动回滚暂未执行；当前流程保持隔离并已安排持久化重试：" + ex.Message, 10);
                 }
             }
             return false;
         }
 
-        private static string RollbackRetryKey(string shopKey, string flowId, long revision)
+        private static string RollbackRetryKey(string shopId, string flowId, long revision)
         {
-            return (shopKey ?? string.Empty) + "|" + (flowId ?? string.Empty) + "|"
+            return (shopId ?? string.Empty) + "|" + (flowId ?? string.Empty) + "|"
                 + revision.ToString(CultureInfo.InvariantCulture);
         }
 
@@ -1510,10 +1510,10 @@ namespace Bot.ChromeNs
         }
 
         private static void EnsureRollbackRetryScheduled(
-            string seller, string shopKey, string flowId, long revision)
+            string seller, string shopId, string flowId, long revision)
         {
-            var workerKey = RollbackRetryKey(shopKey, flowId, revision);
-            if (string.IsNullOrWhiteSpace(seller) || string.IsNullOrWhiteSpace(shopKey)
+            var workerKey = RollbackRetryKey(shopId, flowId, revision);
+            if (string.IsNullOrWhiteSpace(seller) || string.IsNullOrWhiteSpace(shopId)
                 || string.IsNullOrWhiteSpace(flowId) || !RollbackRetryWorkers.TryAdd(workerKey, 0)) return;
 
             Task.Run(async () =>
@@ -1525,7 +1525,7 @@ namespace Bot.ChromeNs
                     {
                         await Task.Delay(delay).ConfigureAwait(false);
                         ShopContext shop;
-                        try { shop = ResolveShop(seller, shopKey); }
+                        try { shop = ResolveShop(seller, shopId); }
                         catch { return; }
 
                         long retryAfter;
@@ -1549,7 +1549,7 @@ namespace Bot.ChromeNs
                         try
                         {
                             var currentCatalog = JObject.Parse(
-                                ReceptionWorkflowCatalogService.GetActiveJson(seller, shopKey));
+                                ReceptionWorkflowCatalogService.GetActiveJson(seller, shopId));
                             var currentRevision = currentCatalog.Value<long?>("catalog_revision") ?? 0;
                             if (currentRevision != revision)
                             {
@@ -1558,8 +1558,8 @@ namespace Bot.ChromeNs
                                 return;
                             }
 
-                            ReceptionWorkflowCatalogService.RollbackToPreviousPublished(seller, shopKey, revision);
-                            InvalidateShop(shopKey);
+                            ReceptionWorkflowCatalogService.RollbackToPreviousPublished(seller, shopId, revision);
+                            InvalidateShop(shopId);
                             UpdateRollbackRetryState(shop, flowId, revision, false, true, false, 0, string.Empty);
                             Log.ErrorWithMaxCount("Reception Agent持久化回滚重试成功：flow="
                                 + flowId + ", failedRevision=" + revision, 10);
