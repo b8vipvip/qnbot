@@ -80,7 +80,7 @@ def test_server_trace_storage_and_admin_query_are_shop_aware():
     assert '/api/admin/message-processing-conversations/export' in text
     assert 'conversation_date: str = Query("", max_length=10)' in text
     assert 'where.append(_beijing_day_expr("t") + "=?")' in text
-    assert 'shop_id != str(client.get("shop_id") or "")' in text
+    assert 'shop_id != str(client.get("shop_id") or client.get("shop_key") or "")' in text
     assert '20_000' in text
 
 
