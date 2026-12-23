@@ -113,7 +113,7 @@ def test_reception_policy_cache_and_knowledge_detection_are_shopkey_scoped():
     assert "ShopContextLocator.ResolveCurrentOrBySellerNick(seller)" in policy
     assert "current.SellerNick" in locator
     assert "current.DisplayName" in locator
-    assert "请求的ShopKey与当前店铺作用域不一致" in locator
+    assert "请求的ShopId与当前店铺作用域不一致" in locator
     assert "请求的卖家与当前店铺作用域不一致" in locator
 
 
