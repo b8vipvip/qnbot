@@ -389,7 +389,7 @@ namespace Bot.Knowledge
                                 "logs/backup/cache 与临时文件",
                                 "params.db、云同步 revision/hash、远程暂停和已处理命令")
                             : new JArray(
-                                "本店 ShopId",
+                                "本店 ShopAccessKey",
                                 "DPAPI settings.json（改为逻辑设置导出）",
                                 "profile.json 和全局 shops.json",
                                 "logs/backup/cache 与临时文件",
@@ -994,7 +994,7 @@ namespace Bot.Knowledge
                 if (!string.Equals(backupSchema, "qnbot.shop-data-backup", StringComparison.Ordinal)
                     && !string.Equals(backupSchema, LegacyBackupSchema, StringComparison.Ordinal))
                     throw new Exception("云端文件不是店铺隔离版千牛 Bot 数据备份");
-                if (!string.Equals(Convert.ToString(manifest["shopId"]), shop.ShopId, StringComparison.Ordinal))
+                if (!string.Equals(Convert.ToString(manifest["shopId"] ?? manifest["shopKey"]), shop.ShopId, StringComparison.Ordinal))
                     throw new Exception("云备份 ShopId 与当前店铺不匹配，已阻止跨店恢复");
 
                 var settingsEntry = zip.GetEntry("settings.json");
@@ -1173,9 +1173,9 @@ namespace Bot.Knowledge
             serverUrl = connection.GetServerUrl();
             string error;
             if (!connection.TryGetToken(out token, out error))
-                throw new Exception(string.IsNullOrWhiteSpace(error) ? "请先配置本店 ShopId。" : error);
+                throw new Exception(string.IsNullOrWhiteSpace(error) ? "请先配置本店 ShopAccessKey。" : error);
             if (string.IsNullOrWhiteSpace(serverUrl)) throw new Exception("请先配置统一 API 服务地址。");
-            if (string.IsNullOrWhiteSpace(token)) throw new Exception("请先配置本店 ShopId。");
+            if (string.IsNullOrWhiteSpace(token)) throw new Exception("请先配置本店 ShopAccessKey。");
         }
 
         internal static void RestartApplication()
