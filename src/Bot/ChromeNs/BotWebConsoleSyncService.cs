@@ -1108,6 +1108,7 @@ namespace Bot.ChromeNs
             {
                 var create = new JObject
                 {
+                    ["shop_id"] = shopKey,
                     ["shop_key"] = shopKey,
                     ["seller"] = seller,
                     ["image_id"] = entityId,
