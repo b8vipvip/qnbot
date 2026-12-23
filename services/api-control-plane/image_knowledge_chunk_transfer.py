@@ -106,6 +106,11 @@ def _session(conn, client_id: int, shop_key: str, upload_id: str):
     return row
 
 
+def _request_shop_id(request):
+    from bot_shop_authorization import request_shop_id
+    return request_shop_id(request)
+
+
 @router.post("/api/runtime/v1/bot-web/image-knowledge/uploads")
 def create_upload(
     data: CreateUploadInput,
@@ -113,7 +118,7 @@ def create_upload(
     client: Dict[str, Any] = Depends(core._runtime_client),
 ):
     client_id = int(client["id"])
-    if (request.headers.get("x-shop-key") or "").strip() != data.shop_key:
+    if _request_shop_id(request) != data.shop_key:
         raise HTTPException(status_code=409, detail="X-Shop-Key 与图片上传载荷不一致")
     if not re.fullmatch(r"[0-9a-fA-F]{64}", data.image_sha256):
         raise HTTPException(status_code=400, detail="图片 SHA-256 格式无效")
@@ -149,7 +154,7 @@ def upload_status(
     client: Dict[str, Any] = Depends(core._runtime_client),
 ):
     client_id = int(client["id"])
-    shop_key = (request.headers.get("x-shop-key") or "").strip()
+    shop_key = _request_shop_id(request)
     if not shop_key:
         raise HTTPException(status_code=400, detail="缺少 X-Shop-Key")
     with core._cp.db() as conn:
@@ -180,6 +185,7 @@ async def upload_chunk(
     client: Dict[str, Any] = Depends(core._runtime_client),
 ):
     client_id = int(client["id"])
+    x_shop_key = _request_shop_id(request)
     if not x_shop_key:
         raise HTTPException(status_code=400, detail="缺少 X-Shop-Key")
     if offset < 0 or offset % _CHUNK_BYTES != 0:
@@ -240,7 +246,7 @@ def complete_upload(
     client: Dict[str, Any] = Depends(core._runtime_client),
 ):
     client_id = int(client["id"])
-    shop_key = (request.headers.get("x-shop-key") or "").strip()
+    shop_key = _request_shop_id(request)
     if not shop_key:
         raise HTTPException(status_code=400, detail="缺少 X-Shop-Key")
     with _LOCK:
@@ -300,7 +306,7 @@ def cancel_upload(
     client: Dict[str, Any] = Depends(core._runtime_client),
 ):
     client_id = int(client["id"])
-    shop_key = (request.headers.get("x-shop-key") or "").strip()
+    shop_key = _request_shop_id(request)
     with core._cp.db() as conn:
         conn.execute("BEGIN IMMEDIATE")
         row = _session(conn, client_id, shop_key, upload_id)
@@ -324,6 +330,7 @@ def download_image_range(
     client: Dict[str, Any] = Depends(core._runtime_client),
 ):
     client_id = int(client["id"])
+    x_shop_key = _request_shop_id(request)
     if not x_shop_key:
         raise HTTPException(status_code=400, detail="缺少 X-Shop-Key")
     with core._cp.db() as conn:
