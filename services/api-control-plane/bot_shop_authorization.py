@@ -655,6 +655,7 @@ def admin_delete_shop_authorization(runtime_client_id: int, _: str = Depends(_ad
 def admin_shop_identity_audit(
     shop_identity_key: str = "",
     _: str = Depends(_admin),
+    client_token_fingerprint: str = "",
 ) -> Dict[str, Any]:
     """Read-only inventory of identity, runtime-principal and shop-scoped rows.
 
@@ -664,11 +665,17 @@ def admin_shop_identity_audit(
     requested = (shop_identity_key or "").strip()
     if not requested or len(requested) > 128:
         raise HTTPException(status_code=422, detail="必须指定有效的 Shop ID，避免全库批量扫描")
+    fingerprint = (client_token_fingerprint or "").strip().lower()
+    if fingerprint and (
+        len(fingerprint) != 12
+        or any(character not in "0123456789abcdef" for character in fingerprint)
+    ):
+        raise HTTPException(status_code=422, detail="客户端授权指纹格式无效，必须为12位SHA-256十六进制前缀")
 
     with _cp.db() as conn:
         candidates = conn.execute("""
             SELECT c.shop_identity_key,c.runtime_client_id,c.shop_name,c.seller,
-                   c.discovered_at,a.enabled,a.key_prefix,a.auth_version,
+                   c.discovered_at,a.enabled,a.key_prefix,a.shop_key_hash,a.auth_version,
                    a.last_used_at,a.revoked_at
             FROM bot_shop_authorization_candidates c
             LEFT JOIN bot_shop_authorizations a ON a.shop_identity_key=c.shop_identity_key
@@ -678,7 +685,7 @@ def admin_shop_identity_audit(
         if not candidates:
             candidates = conn.execute("""
                 SELECT a.shop_identity_key,a.runtime_client_id,a.shop_name,a.seller,
-                       a.created_at AS discovered_at,a.enabled,a.key_prefix,a.auth_version,
+                       a.created_at AS discovered_at,a.enabled,a.key_prefix,a.shop_key_hash,a.auth_version,
                        a.last_used_at,a.revoked_at
                 FROM bot_shop_authorizations a
                 WHERE a.shop_identity_key=?
@@ -755,6 +762,11 @@ def admin_shop_identity_audit(
                 "seller": str(row["seller"] or ""),
                 "authorized": bool(row["key_prefix"]),
                 "enabled": bool(row["enabled"]) if row["enabled"] is not None else False,
+                "credential_fingerprint_matches": (
+                    bool(row["shop_key_hash"])
+                    and str(row["shop_key_hash"]).lower().startswith(fingerprint)
+                    if fingerprint else None
+                ),
                 "auth_version": int(row["auth_version"] or 0),
                 "last_used_at": row["last_used_at"],
                 "revoked_at": row["revoked_at"],
