@@ -83,10 +83,10 @@ class RuntimeAuthFailureTracker:
 
     def record(self, request: Request) -> None:
         reason, client_id, credential_id = self._source(request)
-        shop_key = self._header(bot_shop_authorization.request_shop_id(request), 80)
+        claimed_shop_id = self._header(bot_shop_authorization.request_shop_id(request), 80)
         agent = self._header(request.headers.get("user-agent", ""), 96) or "other"
         key = (
-            reason, client_id, credential_id, shop_key, agent,
+            reason, client_id, credential_id, claimed_shop_id, agent,
             request.method, request.url.path[:120],
         )
         minute = int(time.monotonic() // 60)
@@ -104,13 +104,13 @@ class RuntimeAuthFailureTracker:
             self._prune(minute)
             groups: List[Dict[str, Any]] = []
             for key, entry in self._groups.items():
-                reason, client_id, credential_id, shop_key, user_agent, method, path = key
+                reason, client_id, credential_id, claimed_shop_id, user_agent, method, path = key
                 groups.append({
                     "reason": reason,
                     "client_id": client_id or None,
                     "credential_id": credential_id,
-                    "claimed_shop_id": shop_key,
-                    "claimed_shop_key": shop_key,  # legacy response alias for the X-Shop-Key header
+                    "claimed_shop_id": claimed_shop_id,
+                    "claimed_shop_key": claimed_shop_id,  # legacy response alias for the X-Shop-Key header
                     "user_agent": user_agent,
                     "method": method,
                     "path": path,
