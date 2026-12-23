@@ -436,7 +436,7 @@ def test_active_shop_reassert_uses_exact_shopkey_and_cdp_session():
         coordinator.index("internal static void ObserveChatDialogActive")
     ]
     connected = locator[
-        locator.index("public static QN FindConnectedQnByShopKey"):
+        locator.index("public static QN FindConnectedQnByShopId"):
         locator.index("public static ShopContext ResolveCurrentForUi")
     ]
     assert "ShopContextLocator.FindConnectedQnByShopKey(shopKey, sessionId)" in reassert
@@ -474,7 +474,7 @@ def test_settings_and_diagnostic_actions_never_resolve_shop_by_display_name():
         diagnostic.index("private static async Task<ShopApiDiagnosticReport> SendDiagnosticAnswerAsync"):
         diagnostic.index("private static ShopApiDiagnosticReport Failure")
     ]
-    assert "FindConnectedQnByShopKey(shop.ShopKey)" in constructor
+    assert "FindConnectedQnByShopId(shop.ShopId)" in constructor
     assert "liveSellerNick" in constructor
     assert "savedSellerNick" in constructor
     assert "string.Equals(savedSellerNick, shop.ShopKey, StringComparison.Ordinal)" in constructor
@@ -486,7 +486,7 @@ def test_settings_and_diagnostic_actions_never_resolve_shop_by_display_name():
         "KnowledgeLearningService.AllowNextManualSend"
     )
     knowledge_window = read("src/Bot/Knowledge/KnowledgeCenterWindow.cs")
-    assert "ShowForSeller(this, Seller, _shop.ShopKey)" in settings_call
+    assert "ShowForSeller(this, Seller, _shop.ShopId)" in settings_call
     assert "Window owner, string seller, string shopKey =" in knowledge_window
 
 
@@ -718,7 +718,7 @@ def test_learning_history_uses_connected_cdp_wrapper_for_exact_shopkey():
         context.index("private static QN FindQn("):
         context.index("private static string RecordMessage")
     ]
-    assert "ShopContextLocator.FindConnectedQnByShopKey(shop.ShopKey)" in find_qn
+    assert "ShopContextLocator.FindConnectedQnByShopId(shop.ShopId)" in find_qn
     assert "string.Equals(resolved.ShopKey, shop.ShopKey, StringComparison.Ordinal)" in find_qn
     assert "foreach (var qn in qns)" not in find_qn
 
