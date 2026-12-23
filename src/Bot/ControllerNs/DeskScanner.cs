@@ -78,6 +78,11 @@ namespace Bot.ControllerNs
                                     Log.ErrorWithMaxCount("千牛窗口已有唯一ShopKey证据，但Desk绑定未完成: status=native_window_shopkey_bind_rejected"
                                         + ", pid=" + chatWnd.Pid + ", hwnd=" + chatWnd.Hwnd, 20);
                             }
+                            else
+                            {
+                                Log.ErrorWithMaxCount("千牛窗口ShopKey无法恢复有效规范店铺身份: status=native_window_canonical_seller_missing"
+                                    + ", pid=" + chatWnd.Pid + ", hwnd=" + chatWnd.Hwnd, 20);
+                            }
                         }
                         catch (Exception ex)
                         {
