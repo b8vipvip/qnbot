@@ -81,13 +81,13 @@ def test_buyer_alias_storage_is_scoped_to_a_verified_shopkey_and_rejects_ambiguo
         source.index("private static bool Same", source.index("private static string ScopeKey"))
     ]
 
-    assert "var shopId = ScopeKey(seller);" in observe
-    assert "if (shopId.Length == 0) return;" in observe
-    assert "Key(shopId, seller, internalNick)" in observe
+    assert "var shopKey = ScopeKey(seller);" in observe
+    assert "if (shopKey.Length == 0) return;" in observe
+    assert "Key(shopKey, seller, internalNick)" in observe
     assert "ShopContextLocator.ResolveCurrentOrBySellerNick(seller)" in scope
     assert "catch (AmbiguousShopIdentityException) { return string.Empty; }" in scope
     assert 'return "legacy-" + seller.ToLowerInvariant();' in scope
-    assert "private static string Key(string shopId, string seller, string alias)" in source
+    assert "private static string Key(string shopKey, string seller, string alias)" in source
 
 
 def test_runtime_safety_monitor_tracks_buyer_and_seller_turns_by_canonical_identity():
