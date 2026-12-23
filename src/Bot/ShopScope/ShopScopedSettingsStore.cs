@@ -271,7 +271,7 @@ namespace Bot.ShopScope
 
         private byte[] Entropy()
         {
-            return Encoding.UTF8.GetBytes("qianniu" + "-ai-bot|shop-settings|" + _shop.ShopId);
+            return Encoding.UTF8.GetBytes("qianniu" + "-ai-bot|shop-settings|" + _shop.ShopKey);
         }
 
         private void Validate(SettingsDocument document)
