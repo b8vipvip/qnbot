@@ -216,7 +216,7 @@ namespace Bot.ChromeNs
         private static ShopWebState GetState(ShopContext shop)
         {
             if (shop == null) throw new ArgumentNullException(nameof(shop));
-            var state = States.GetOrAdd(shop.ShopKey, _ => new ShopWebState { Shop = shop });
+            var state = States.GetOrAdd(shop.ShopId, _ => new ShopWebState { Shop = shop });
             state.Shop = shop;
             if (!state.Loaded) LoadSettings(state);
             return state;
@@ -332,7 +332,7 @@ namespace Bot.ChromeNs
                     CaptureConversation(state, burst);
                     if (state.RemotePause && burst.HasReplyableItem)
                     {
-                        Log.Info("Bot Web端已暂停本店智能自动回复: shop=" + shop.ShopKey
+                        Log.Info("Bot Web端已暂停本店智能自动回复: shop=" + shop.ShopId
                             + ", seller=" + Safe(burst.SellerNick, 80)
                             + ", buyer=" + Safe(burst.BuyerNick, 80));
                         return;
@@ -827,7 +827,7 @@ namespace Bot.ChromeNs
                     try
                     {
                         var shop = ResolveShopSnapshot(qn);
-                        if (shop != null) result[shop.ShopKey] = shop;
+                        if (shop != null) result[shop.ShopId] = shop;
                     }
                     catch { }
                 }
@@ -1538,7 +1538,7 @@ namespace Bot.ChromeNs
                     try
                     {
                         var current = ShopIdentityResolver.Resolve(qn.Seller);
-                        if (string.Equals(current.ShopKey, shop.ShopKey, StringComparison.Ordinal)) result.Add(qn);
+                        if (string.Equals(current.ShopId, shop.ShopId, StringComparison.Ordinal)) result.Add(qn);
                     }
                     catch { }
                 }
@@ -1721,7 +1721,7 @@ namespace Bot.ChromeNs
 
         private static string KnowledgeJournalScope(ShopContext shop, string serverUrl)
         {
-            return Hash(shop.ShopKey + "\n" + KnowledgeDeviceId.Value + "\n" + (serverUrl ?? string.Empty).TrimEnd('/'));
+            return Hash(shop.ShopId + "\n" + KnowledgeDeviceId.Value + "\n" + (serverUrl ?? string.Empty).TrimEnd('/'));
         }
 
         private static string KnowledgeJournalDirectory(string scope)
@@ -1926,7 +1926,7 @@ namespace Bot.ChromeNs
             var claim = (string)payload?["claim"];
             if (string.IsNullOrWhiteSpace(claim)) return;
             var shop = state.Shop;
-            if (shop == null || !shop.HasStableSellerId || (string)payload["shop_key"] != shop.ShopKey
+            if (shop == null || !shop.HasStableSellerId || (string)payload["shop_key"] != shop.ShopId
                 || string.IsNullOrEmpty(KnowledgeDeviceId.Value) || (string)payload["device_id"] != KnowledgeDeviceId.Value) return;
             var path = KnowledgeJournalPath(journalScope, id, claim);
             if (File.Exists(path))
