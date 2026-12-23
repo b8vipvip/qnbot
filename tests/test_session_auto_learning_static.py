@@ -809,7 +809,7 @@ def test_learning_report_ui_is_bound_to_one_verified_shop():
     ]
     assert "ShopContextLocator.ResolveCurrentForUi()" in refresh
     assert "GetReportsForShop(" in refresh
-    assert "shop.ShopKey, seller, 200" in refresh
+    assert "shop.ShopId, seller, 200" in refresh
     assert "ConversationSessionLearningService.GetReports(200)" not in refresh
     assert "_items.Clear();" in refresh
     assert "已隐藏学习记录" in refresh
