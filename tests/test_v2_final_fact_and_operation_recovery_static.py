@@ -13,7 +13,7 @@ def test_ai_final_send_rechecks_committed_context_and_current_business_policy():
     end = code.index("bool sendOk;", start)
     guard = code[start:end]
     assert "ShopReceptionPolicy.BlockOutgoing(" in guard
-    assert "burst.ShopKey, workflowDecision != null" in guard
+    assert "burst.ShopId, workflowDecision != null" in guard
     assert "IsContextKnowledgeCurrent(" in guard
     assert "BuyerReplyOutputGuard.TryNormalizeForBuyer" in guard
     assert "PreSendAnswerValidator.Validate(" in guard
@@ -48,7 +48,7 @@ def test_remote_scan_binds_exact_checkpoint_before_contact_work_and_recovers_no_
     scan = read("src/Bot/Knowledge/ChatHistoryScanService.cs")
     bound = scan.index("options.OnCheckpointBound(checkpoint.Id, evidence.Record.RunId)")
     assert scan.index("BuyerHistoryScanCheckpointStore.Save(seller, checkpoint);") < bound
-    assert bound < scan.index("FindConnectedQnByShopKey(shopKey)", bound)
+    assert bound < scan.index("FindConnectedQnByShopId(shopId)", bound)
     sync = read("src/Bot/ChromeNs/BotWebConsoleSyncService.cs")
     recovery = sync[sync.index("private static JObject RecoverInterruptedKnowledgeOperation"):sync.index("private static void StartKnowledgeOperation")]
     assert "ReadBoundRun(" in recovery
@@ -139,7 +139,7 @@ def test_rule_version_and_snapshot_generation_are_rechecked_on_send():
     visual = read("src/Bot/ChromeNs/VisualUnderstandingRuleService.cs")
     assert "best == null || tied" in visual
     assert "RuleFingerprint = RuleFingerprint(best)" in visual
-    assert "return TryMatch(shopKey, seller, ocrText, out current)" in visual
+    assert "return TryMatch(shopId, seller, ocrText, out current)" in visual
     vision = read("src/Bot/ChromeNs/VisionRequestService.cs")
     assert "VisualUnderstandingRuleService.IsMatchCurrent(" in vision
     assert "result.MatchedVisualRuleOcrText" in vision
@@ -402,7 +402,7 @@ def test_fact_memory_uses_source_event_order_not_worker_arrival_order():
     assert "query.ObservedAt = observationTime" in semantics
     assert "query.ObservedAt >= DateTime.Now.AddMinutes(-45)" in semantics
     public = read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Public.cs")
-    assert "ResolveBuyerMessageObservedAt(seller, buyer, shop.ShopKey, message)" in public
+    assert "ResolveBuyerMessageObservedAt(seller, buyer, shop.ShopId, message)" in public
     assert "sourceObservedAt.HasValue" in public
     assert "query.UserOriginal = buyerAuthoredMessage" in public
     assert "buyerAuthoredMessage" in read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Index.cs")
@@ -835,12 +835,12 @@ def test_cloud_sync_state_baselines_are_evicted_for_disabled_and_removed_shops()
     settings_start = cloud.index("internal static void SetEnabledForShop")
     settings_end = cloud.index("\n        }", settings_start) + len("\n        }")
     settings = cloud[settings_start:settings_end]
-    assert "EvictStateForShop(shop.ShopKey)" in settings
+    assert "EvictStateForShop(shop.ShopId)" in settings
     queue_all = cloud[cloud.index("private static void QueueAll"):cloud.index("private static void Queue(ShopContext")]
-    assert "retainedShopKeys" in queue_all and "EvictStateForShop(stateKey)" in queue_all
+    assert "retainedShopIds" in queue_all and "EvictStateForShop(stateKey)" in queue_all
     queue = cloud[cloud.index("private static void Queue(ShopContext"):cloud.index("internal static void QueueSync")]
-    assert "TryAcquireState(shop.ShopKey,state)" in queue
-    assert "ReleaseStateAfterSync(shop.ShopKey,state)" in queue
+    assert "TryAcquireState(shop.ShopId,state)" in queue
+    assert "ReleaseStateAfterSync(shop.ShopId,state)" in queue
     eviction = cloud[cloud.index("private static bool TryAcquireState"):cloud.index("private static async Task SyncOnce")]
     assert "CompareExchange(ref state.Syncing, -1, 0)" in eviction
     assert "ICollection<KeyValuePair<string,State>>" in eviction
