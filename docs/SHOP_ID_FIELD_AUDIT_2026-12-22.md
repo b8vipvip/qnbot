@@ -134,3 +134,8 @@
 3. 检查所有 API 响应、诊断和日志是否泄漏 RuntimePrincipalId 或 ShopAccessKey 明文。
 4. 对数据库各表逐项标注 tenant key、runtime principal FK、ShopAccessKey hash，确认不存在跨店分区混用。
 5. 完成全量 Python、Windows Static Gate、Windows x64 构建和真实双店铺验收后，再更新 Issue 完成状态。
+
+- 条件性业务建议 runtime routes 之前仍直接依赖 `X-Shop-Key` FastAPI 参数并比较 `client.shop_key`，会拒绝仅携带规范 `X-Shop-Id` 的客户端。现已统一调用 `request_shop_id(request)` 并与 `client.shop_id` 比较；保留旧参数仅为请求兼容，增加 canonical-only 和双头冲突回归。
+- AI proxy 路径参数与消息追踪写入逻辑之前把 ShopId 命名为 `shop_key` 并比较兼容别名。现改为 ShopId 本地变量/路径参数和 `client.shop_id`，响应保留旧 `shop_key` 别名；消息追踪的历史 SQLite 列名仍保留。
+- Bot 总开关同步现以 `shop_id` 本地变量校验和返回规范身份，同时保留数据库 `shop_key` 列及响应兼容别名。
+- Runtime auth failure diagnostics 内部将请求头身份变量改为 `claimed_shop_id`，对外 `claimed_shop_key` 保留为旧字段别名。
