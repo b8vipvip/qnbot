@@ -16,6 +16,8 @@ def test_process_level_seller_evidence_requires_one_reception_hwnd_in_that_proce
     assert "GetReceptionCandidateCount(pid) == 1" in seller
     assert "GetReceptionCandidateCount(pid) == 1" in shop
     assert "var processIds = processId > 0" in finder
+    assert "processId > 0 ? new[] { processId } : GetAliWorkbenchPids().ToArray()" in finder
+    assert "return GetReceptionCandidateCount(0);" in finder
     assert "GetReceptionCandidateCount(0)" in finder
 
     # A sibling window's process-level title evidence cannot be projected onto
