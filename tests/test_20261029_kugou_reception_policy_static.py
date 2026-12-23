@@ -285,13 +285,13 @@ def test_offline_shop_scope_uses_display_name_only_when_it_matches_the_exact_pro
     locator = src("src/Bot/ShopScope/ShopContextLocator.cs")
     resolver = locator[
         locator.index("public static ShopContext ResolveCurrentOrBySellerNick"):
-        locator.index("private static bool IsQianniuShopKey")
+        locator.index("private static bool IsQianniuShopId")
     ]
 
     assert "displayNameMatches" in resolver
     assert "sellerMatches" in resolver
     assert "if (!sellerMatches && !displayNameMatches)" in resolver
-    assert "return ResolveRuntimeByShopKey(sellerNick)" in resolver
+    assert "return ResolveRuntimeByShopId(sellerNick)" in resolver
 
 
 def test_expired_shop_detection_cache_entries_are_pruned_without_racing_refreshes():
