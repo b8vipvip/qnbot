@@ -58,7 +58,7 @@ namespace Bot.Options
                 // resolved from the owning desk/ShopKey. That scope is authoritative;
                 // comparing a legacy seller label to it can turn a valid ShopKey into
                 // a nickname lookup and disable every token-editing control.
-                if (scoped != null && !string.IsNullOrWhiteSpace(scoped.ShopKey))
+                if (scoped != null && !string.IsNullOrWhiteSpace(scoped.ShopId))
                     _shop = scoped;
                 else
                     _shop = ShopContextLocator.ResolveBySellerNick(_seller);
@@ -109,7 +109,7 @@ namespace Bot.Options
                 RefreshTokenStatus(false);
                 _status.Text = "本店配置已保存。当前 ShopId 的知识库云同步、规则、消息状态和业务数据均独立隔离。";
                 _status.Foreground = Brushes.SeaGreen;
-                Log.Info("本店配置已保存: shopKey=" + _shop.ShopKey
+                Log.Info("本店配置已保存: shopKey=" + _shop.ShopId
                     + ", stable=" + _shop.HasStableSellerId
                     + ", knowledgeCloud=" + (_knowledgeCloudSync.IsChecked == true));
             }
@@ -133,7 +133,7 @@ namespace Bot.Options
                 if (string.Equals(result.AuthMode, "legacy_client_token", StringComparison.OrdinalIgnoreCase))
                 {
                     MessageBox.Show(
-                        "当前输入的是旧版客户端令牌，服务端仅在迁移兼容期接受它；它不是新的一店一 ShopKey 授权凭证。请在服务端【店铺授权】中为本店生成 qns_ 开头的新 ShopKey，并替换此凭证。\n\n本次不会删除现有配置或数据。",
+                        "当前输入的是旧版客户端令牌，服务端仅在迁移兼容期接受它；它不是新的一店一 ShopAccessKey 授权凭证。请在服务端【店铺授权】中为本店生成 qns_ 开头的新 ShopAccessKey，并替换此凭证。\n\n本次不会删除现有配置或数据。",
                         "检测到旧版凭证", MessageBoxButton.OK, MessageBoxImage.Warning);
                 }
                 return true;
@@ -367,7 +367,7 @@ namespace Bot.Options
             RefreshDiagnosticButtons();
             _diagnosticStatus.Text = includeAiAnswer
                 ? "正在测试 API、Token、AI 获取答案以及当前买家的千牛真实发送链路..."
-                : "正在测试 API 网络、Token、ShopKey 和 Control Plane...";
+                : "正在测试 API 网络、Token、ShopId 和 ShopAccessKey...";
             _diagnosticStatus.Foreground = Brushes.SteelBlue;
             _diagnosticDetails.Text = includeAiAnswer
                 ? "正在执行完整链路。成功后会向当前千牛会话真实发送一条带“Bot链路测试”标记的消息。"
@@ -384,7 +384,7 @@ namespace Bot.Options
                 _diagnosticStatus.Text = result.Summary;
                 _diagnosticStatus.Foreground = result.Success ? Brushes.SeaGreen : Brushes.IndianRed;
                 _diagnosticDetails.Text = result.Details ?? string.Empty;
-                Log.Info("店铺API诊断完成: shopKey=" + _shop.ShopKey
+                Log.Info("店铺API诊断完成: shopKey=" + _shop.ShopId
                     + ", kind=" + (includeAiAnswer ? "answer-chain-real-send" : "connection")
                     + ", success=" + result.Success);
             }
@@ -482,10 +482,10 @@ namespace Bot.Options
             }
             if (!_connection.HasToken)
             {
-                _status.Text = "首次授权需要管理员从可信渠道登记本店身份并签发 ShopAccessKey。客户端不会向服务端提交可伪造的身份认领请求。请将下方内部身份 ID 通过可信渠道提供给管理员。";
+                _status.Text = "首次授权需要管理员从可信渠道登记本店身份并签发 ShopAccessKey。客户端不会向服务端提交可伪造的身份认领请求。请将下方ShopId 通过可信渠道提供给管理员。";
                 _status.Foreground = Brushes.DarkOrange;
                 MessageBox.Show(
-                    _status.Text + "\n\n内部身份 ID：" + _shop.ShopKey,
+                    _status.Text + "\n\nShopId：" + _shop.ShopId,
                     "需要管理员登记店铺",
                     MessageBoxButton.OK,
                     MessageBoxImage.Information);
@@ -604,7 +604,7 @@ namespace Bot.Options
                         + "\n原始数据：" + ClientDataCloudBackupService.FormatBytes(result.DataBytes)
                         + "\n导出文件：" + ClientDataCloudBackupService.FormatBytes(result.ArchiveBytes)
                         + "\n未导出文件：" + result.SkippedCount
-                        + "\n\n已排除店铺授权 ShopKey及其他敏感凭据。"
+                        + "\n\n已排除店铺 ShopAccessKey 及其他敏感凭据。"
                         + (result.SkippedCount > 0
                             ? "\n部分文件因大小限制或读取失败未能导出，详细列表位于备份包 manifest.json。"
                             : string.Empty),
@@ -634,7 +634,7 @@ namespace Bot.Options
             if (MessageBox.Show(
                 "将用备份文件完整覆盖当前店铺的本地配置、知识库、规则和本店业务数据。\n\n"
                     + "导入前会自动生成本机加密回滚包；当前 Bot 令牌、店铺身份、当前设备已有 API Key/密码等敏感凭据、其他店铺数据不会被覆盖。"
-                    + "\n备份必须属于当前 ShopKey。导入成功后客户端自动重启。\n\n是否继续？",
+                    + "\n备份必须属于当前 ShopId。导入成功后客户端自动重启。\n\n是否继续？",
                 "导入全店信息",
                 MessageBoxButton.YesNo,
                 MessageBoxImage.Warning,
@@ -745,7 +745,7 @@ namespace Bot.Options
         private string BuildIdentityText(ShopContext shop)
         {
             return "店铺：" + (string.IsNullOrWhiteSpace(shop.DisplayName) ? "（未提供显示名）" : shop.DisplayName)
-                + "\nShopId：" + shop.ShopKey
+                + "\nShopId：" + shop.ShopId
                 + "\n平台：" + shop.Platform
                 + "\n卖家身份：" + (shop.HasStableSellerId ? "TargetId（稳定凭据）" : "规范化昵称（兼容回退）")
                 + "\n店铺目录：" + _paths.GetShopRoot(shop);
@@ -789,7 +789,7 @@ namespace Bot.Options
             string suggestedToken,
             string readError)
         {
-            Title = "管理本店 ShopKey";
+            Title = "管理本店 ShopAccessKey";
             Width = 560;
             Height = 300;
             MinWidth = 520;
@@ -812,7 +812,7 @@ namespace Bot.Options
             root.Children.Add(new TextBlock
             {
                 Text = "店铺：" + (string.IsNullOrWhiteSpace(shopName) ? "当前店铺" : shopName)
-                    + "\nShopKey 仅保存在当前店铺的 DPAPI 加密文件中，不会显示在设置主页面或导出文件中。",
+                    + "\nShopAccessKey 仅保存在当前店铺的 DPAPI 加密文件中，不会显示在设置主页面或导出文件中。",
                 TextWrapping = TextWrapping.Wrap,
                 Foreground = Brushes.DimGray,
                 Margin = new Thickness(0, 0, 0, 12)
