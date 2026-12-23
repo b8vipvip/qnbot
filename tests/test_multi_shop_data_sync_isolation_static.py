@@ -28,7 +28,7 @@ def test_feature_cloud_and_runtime_settings_are_shop_encrypted():
     assert "ProtectedData.Protect" in settings
     assert "ProtectedData.Unprotect" in settings
     # Repository rename must not change DPAPI entropy or existing encrypted settings become unreadable.
-    assert '"qianniu" + "-ai-bot|shop-settings|" + _shop.ShopKey' in settings
+    assert '"qianniu" + "-ai-bot|shop-settings|" + _shop.ShopId' in settings
     assert 'Schema = "qnbot.shop-settings"' in settings
     assert "ExportValues" in settings
     assert "ReplaceValues" in settings
@@ -85,7 +85,7 @@ def test_cloud_backup_is_shop_portable_and_rejects_cross_shop_restore():
     source = read("src/Bot/Knowledge/ClientDataCloudBackupService.cs")
     assert 'Magic = "QABK2"' in source
     assert '"qnbot.shop-data-backup"' in source
-    assert '["shopKey"] = shop.ShopKey' in source
+    assert '["shopKey"] = shop.ShopId' in source
     assert "ShopScopedSettingsStore(shop, Paths).ExportValues" in source
     assert "ReplaceValues(current)" in source
     assert "云备份 ShopKey 与当前店铺不匹配" in source
