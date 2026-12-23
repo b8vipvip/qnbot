@@ -366,6 +366,6 @@ def test_scoped_settings_document_rejects_conflicting_shop_identity_aliases():
     source = read("src/Bot/ShopScope/ShopScopedSettingsStore.cs")
     assert 'JsonProperty("shop_id")' in source
     assert 'JsonProperty("shop_key")' in source
-    assert "LegacyShopKey" in source
+    assert "LegacyShopId" in source
     assert "NormalizeDocumentShopId(document)" in source
     assert "return false;" in source
