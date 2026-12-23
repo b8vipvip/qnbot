@@ -68,6 +68,7 @@ namespace Bot.Knowledge
                     request.Content = new ByteArrayContent(build.EncryptedBytes);
                     request.Content.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
                     request.Headers.TryAddWithoutValidation("X-Shop-Id", shop.ShopId);
+                    request.Headers.TryAddWithoutValidation("X-Shop-Key", shop.ShopKey);
                     request.Headers.TryAddWithoutValidation("X-Backup-Sha256", Sha256(build.EncryptedBytes));
                     request.Headers.TryAddWithoutValidation("X-Backup-Created-At", build.CreatedAt);
                     request.Headers.TryAddWithoutValidation("X-Backup-Device", Safe(Environment.MachineName, 100));
@@ -1154,6 +1155,7 @@ namespace Bot.Knowledge
             http.DefaultRequestHeaders.TryAddWithoutValidation("Accept", "application/json");
             http.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", "qianniu-bot-shop-data-backup/2.0");
             http.DefaultRequestHeaders.TryAddWithoutValidation("X-Shop-Id", shop.ShopId);
+            http.DefaultRequestHeaders.TryAddWithoutValidation("X-Shop-Key", shop.ShopKey);
             return http;
         }
 
