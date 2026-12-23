@@ -10,7 +10,7 @@ def test_settings_identity_failure_has_machine_readable_reason_and_safe_guidance
     assert '"seller_display_unresolved"' in source
     assert 'titleClass=' in source
     assert 'shopRef=none' in source
-    assert '稳定的 TargetId/Display 信息' in source
+    assert '稳定 TargetId/ShopKey 身份证据' in source
     assert '不能仅凭昵称猜测' in source
 
 
