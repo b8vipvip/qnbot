@@ -55,11 +55,26 @@ namespace Bot.AssistWindow.Widget
             if (string.IsNullOrWhiteSpace(seller) || string.IsNullOrWhiteSpace(shopKey)
                 || QnAccountFinder.IsGenericReceptionTitle(seller))
             {
+                var identityReason = string.IsNullOrWhiteSpace(shopKey)
+                    ? "shop_id_unresolved"
+                    : (string.IsNullOrWhiteSpace(seller) || QnAccountFinder.IsGenericReceptionTitle(seller)
+                        ? "seller_display_unresolved"
+                        : "identity_incomplete");
+                Log.Info("店铺设置入口拒绝：无法唯一解析当前Desk身份: status=settings_identity_unresolved"
+                    + ", reason=" + identityReason
+                    + ", processId=" + desk.ProcessId
+                    + ", hwnd=" + desk.Hwnd.Handle
+                    + ", titleClass=" + (QnAccountFinder.IsGenericReceptionTitle(desk.WndTitle) ? "generic" : "specific")
+                    + ", shopRef=none");
+                var guidance = identityReason == "shop_id_unresolved"
+                    ? "当前窗口没有提供可唯一映射的 ShopKey。请在该千牛接待窗口切换到对应店铺会话，或确认系统能通过稳定 TargetId/ShopKey 身份证据解析出对应店铺。"
+                    : "当前窗口的卖家显示身份不完整。请确认千牛账号已登录，并在对应接待窗口切换一次店铺会话。";
                 MessageBox.Show(
-                    "当前千牛接待窗口已经检测到，但尚未能唯一确认对应的店铺身份。\n\n"
-                    + "请确保该窗口标题或当前活动会话能够提供对应的店铺身份信息。若多个店铺使用相同昵称，系统必须依靠稳定 TargetId/ShopKey 区分，不能仅凭昵称猜测。\n"
+                    "当前千牛接待窗口已经检测到，但尚未能唯一确认对应的店铺身份。\\n\\n"
+                    + guidance + "\\n"
+                    + "若多个店铺使用相同昵称，系统必须依靠稳定 TargetId/ShopKey 身份映射区分，不能仅凭昵称猜测。"
                     + "在身份确认前，Bot 不会打开可能属于其他店铺的设置，也不会放宽跨店安全校验。",
-                    "正在识别当前客服身份",
+                    "店铺身份尚未唯一确认",
                     MessageBoxButton.OK,
                     MessageBoxImage.Information);
                 return;
