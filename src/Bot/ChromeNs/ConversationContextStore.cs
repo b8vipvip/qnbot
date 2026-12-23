@@ -72,7 +72,6 @@ namespace Bot.ChromeNs
             // Activity time, not message time: remote history may contain old timestamps.
             public DateTime LastTouchedUtc = DateTime.UtcNow;
             public string ShopKey = string.Empty;
-            public string ShopId { get { return ShopKey; } set { ShopKey = value; } }
             public string Seller = string.Empty;
             public string Buyer = string.Empty;
             public PendingPresetReply PendingPreset;
@@ -150,11 +149,11 @@ namespace Bot.ChromeNs
             return BotReplyPresetService.IsPresetReply(seller, answer);
         }
 
-        public static void RefreshAndRecord(QNChatMessage message, string messageText, string shopId = null)
+        public static void RefreshAndRecord(QNChatMessage message, string messageText, string shopKey = null)
         {
             string ignoredMessageKey;
             string ignoredBuyer;
-            RefreshAndRecordForIngress(message, messageText, shopId, false,
+            RefreshAndRecordForIngress(message, messageText, shopKey, false,
                 out ignoredMessageKey, out ignoredBuyer);
         }
 
@@ -167,7 +166,7 @@ namespace Bot.ChromeNs
         internal static string RefreshAndRecordForIngress(
             QNChatMessage message,
             string messageText,
-            string shopId,
+            string shopKey,
             bool fromHistory,
             out string canonicalMessageKey,
             out string canonicalBuyer)
@@ -175,7 +174,7 @@ namespace Bot.ChromeNs
             canonicalMessageKey = string.Empty;
             canonicalBuyer = string.Empty;
             if (message == null) return string.Empty;
-            var seller = GetSellerNick(message, shopId);
+            var seller = GetSellerNick(message, shopKey);
             var buyer = GetBuyerNick(message, seller);
             if (string.IsNullOrWhiteSpace(seller) || string.IsNullOrWhiteSpace(buyer)) return string.Empty;
 
@@ -183,7 +182,7 @@ namespace Bot.ChromeNs
             ShopContext shop;
             try
             {
-                shop = ResolveShop(seller, shopId);
+                shop = ResolveShop(seller, shopKey);
             }
             catch (AmbiguousShopIdentityException ex)
             {
@@ -192,9 +191,9 @@ namespace Bot.ChromeNs
             }
             if (currentScope != null
                 && (shop == null
-                    || !string.Equals(currentScope.ShopId, shop.ShopId, StringComparison.Ordinal)))
+                    || !string.Equals(currentScope.ShopKey, shop.ShopKey, StringComparison.Ordinal)))
             {
-                Log.ErrorWithMaxCount("会话时间线拒绝与当前ShopId作用域不匹配的消息。", 10);
+                Log.ErrorWithMaxCount("会话时间线拒绝与当前ShopKey作用域不匹配的消息。", 10);
                 return string.Empty;
             }
 
@@ -250,11 +249,11 @@ namespace Bot.ChromeNs
             string buyer,
             QNChatMessage message,
             string messageText,
-            string shopId = null)
+            string shopKey = null)
         {
             string ignoredCanonicalMessageKey;
             return RecordObservedSellerMessage(
-                seller, buyer, message, messageText, shopId, out ignoredCanonicalMessageKey);
+                seller, buyer, message, messageText, shopKey, out ignoredCanonicalMessageKey);
         }
 
         internal static bool RecordObservedSellerMessage(
@@ -262,7 +261,7 @@ namespace Bot.ChromeNs
             string buyer,
             QNChatMessage message,
             string messageText,
-            string shopId,
+            string shopKey,
             out string canonicalMessageKey)
         {
             canonicalMessageKey = string.Empty;
@@ -271,7 +270,7 @@ namespace Bot.ChromeNs
             buyer = (buyer ?? string.Empty).Trim();
             if (seller.Length == 0 || buyer.Length == 0
                 || string.Equals(seller, buyer, StringComparison.Ordinal)) return false;
-            var shop = ResolveShop(seller, shopId);
+            var shop = ResolveShop(seller, shopKey);
             if (shop == null) return false;
             IDisposable scope = null;
             try
@@ -279,7 +278,7 @@ namespace Bot.ChromeNs
                 scope = ShopSettingsScope.Enter(shop);
                 // A seller echo is outbound evidence, not an alias-learning source.
                 // Only a previously verified inbound buyer message may establish the
-                // ShopId-scoped internal/display/targetId mapping.
+                // ShopKey-scoped internal/display/targetId mapping.
                 var from = message.fromid == null ? string.Empty
                     : (message.fromid.nick ?? string.Empty).Trim();
                 var to = message.toid == null ? string.Empty
@@ -392,13 +391,13 @@ namespace Bot.ChromeNs
             return match.Success ? match.Groups[1].Value : string.Empty;
         }
 
-        public static void RegisterProductLinkReply(QNChatMessage message, string messageText, string shopId = null)
+        public static void RegisterProductLinkReply(QNChatMessage message, string messageText, string shopKey = null)
         {
             if (message == null) return;
-            var seller = GetSellerNick(message, shopId);
+            var seller = GetSellerNick(message, shopKey);
             var buyer = GetBuyerNick(message, seller);
             if (string.IsNullOrWhiteSpace(seller) || string.IsNullOrWhiteSpace(buyer)) return;
-            var shop = ResolveShop(seller, shopId);
+            var shop = ResolveShop(seller, shopKey);
             if (shop == null) return;
 
             using (ShopSettingsScope.Enter(shop))
@@ -445,12 +444,12 @@ namespace Bot.ChromeNs
             string buyer,
             string question,
             out string reply,
-            string shopId = null)
+            string shopKey = null)
         {
             reply = string.Empty;
             seller = (seller ?? string.Empty).Trim();
             buyer = (buyer ?? string.Empty).Trim();
-            var shop = ResolveShop(seller, shopId);
+            var shop = ResolveShop(seller, shopKey);
             if (shop == null || buyer.Length == 0) return false;
             using (ShopSettingsScope.Enter(shop))
             {
@@ -497,10 +496,10 @@ namespace Bot.ChromeNs
             string buyer,
             string currentQuestion,
             int maxTurns,
-            string shopId = null)
+            string shopKey = null)
         {
             TimelineState state;
-            if (!States.TryGetValue(Key(seller, buyer, shopId), out state))
+            if (!States.TryGetValue(Key(seller, buyer, shopKey), out state))
                 return new List<ConversationContextTurn>();
             var normalizedCurrent = NormalizeText(currentQuestion);
             var now = DateTime.Now;
@@ -545,10 +544,10 @@ namespace Bot.ChromeNs
         }
 
         internal static IEnumerable<ConversationMirrorSnapshot> EnumerateMirrorConversationSnapshots(
-            string shopId, int maxTurns)
+            string shopKey, int maxTurns)
         {
-            shopId = (shopId ?? string.Empty).Trim();
-            if (shopId.Length == 0) yield break;
+            shopKey = (shopKey ?? string.Empty).Trim();
+            if (shopKey.Length == 0) yield break;
             var turnLimit = maxTurns <= 0 ? int.MaxValue : Math.Max(10, Math.Min(100, maxTurns));
             var now = DateTime.Now;
 
@@ -561,7 +560,7 @@ namespace Bot.ChromeNs
                 ConversationMirrorSnapshot snapshot = null;
                 lock (state.Sync)
                 {
-                    if (string.Equals(state.ShopId, shopId, StringComparison.Ordinal))
+                    if (string.Equals(state.ShopKey, shopKey, StringComparison.Ordinal))
                     {
                         Cleanup(state, now);
                         var eligible = state.Turns
@@ -595,12 +594,12 @@ namespace Bot.ChromeNs
         }
 
         public static List<ConversationMirrorSnapshot> GetMirrorConversationSnapshots(
-            string shopId,
+            string shopKey,
             int maxConversations,
             int maxTurns)
         {
-            shopId = (shopId ?? string.Empty).Trim();
-            if (shopId.Length == 0) return new List<ConversationMirrorSnapshot>();
+            shopKey = (shopKey ?? string.Empty).Trim();
+            if (shopKey.Length == 0) return new List<ConversationMirrorSnapshot>();
 
             // Zero/non-positive limits mean the complete retained mirror. The mirror
             // is already bounded by the timeline's explicit 7-day retention and
@@ -615,7 +614,7 @@ namespace Bot.ChromeNs
                 if (state == null) continue;
                 lock (state.Sync)
                 {
-                    if (!string.Equals(state.ShopId, shopId, StringComparison.Ordinal))
+                    if (!string.Equals(state.ShopKey, shopKey, StringComparison.Ordinal))
                         continue;
 
                     Cleanup(state, now);
@@ -814,7 +813,7 @@ namespace Bot.ChromeNs
                 if (messages == null)
                 {
                     Log.Info("千牛镜像历史读取未返回有效消息列表: shop="
-                        + (shop == null ? "unknown" : shop.ShopId));
+                        + (shop == null ? "unknown" : shop.ShopKey));
                     return;
                 }
 
@@ -826,14 +825,14 @@ namespace Bot.ChromeNs
                 }
                 lock (state.Sync) state.RemoteHistoryLoaded = true;
                 Log.Info("千牛镜像历史同步完成: shop="
-                    + (shop == null ? "unknown" : shop.ShopId)
+                    + (shop == null ? "unknown" : shop.ShopKey)
                     + ", fetched=" + messages.Count
                     + ", merged=" + merged
                     + ", filtered=" + Math.Max(0, messages.Count - merged));
             }
             catch (Exception ex)
             {
-                Log.Info("读取本店会话上下文失败: shop=" + (shop == null ? "unknown" : shop.ShopId)
+                Log.Info("读取本店会话上下文失败: shop=" + (shop == null ? "unknown" : shop.ShopKey)
                     + ", seller=" + seller + ", buyer=" + buyer + ", error=" + SafeLog(ex.Message));
             }
             finally
@@ -851,7 +850,7 @@ namespace Bot.ChromeNs
             // QNSet can temporarily contain the previous wrapper while Qianniu
             // replaces an injected WebSocket. Select through the shared ShopKey
             // router so an invalidated/stale CDP wrapper cannot win by list order.
-            var qn = ShopContextLocator.FindConnectedQnByShopId(shop.ShopId);
+            var qn = ShopContextLocator.FindConnectedQnByShopKey(shop.ShopKey);
             if (qn == null || qn.Seller == null || qn.CDP == null) return null;
             if (!string.Equals((qn.Seller.Nick ?? string.Empty).Trim(),
                 seller, StringComparison.Ordinal)) return null;
@@ -859,7 +858,7 @@ namespace Bot.ChromeNs
             try
             {
                 var resolved = ShopIdentityResolver.Resolve(qn.Seller);
-                return string.Equals(resolved.ShopId, shop.ShopId, StringComparison.Ordinal)
+                return string.Equals(resolved.ShopKey, shop.ShopKey, StringComparison.Ordinal)
                     ? qn
                     : null;
             }
@@ -1169,7 +1168,7 @@ namespace Bot.ChromeNs
         }
 
         // Typed access point for session learning. Never reconstruct a timeline
-        // dictionary key in a consumer: keys are ShopId#Seller#Buyer.
+        // dictionary key in a consumer: keys are ShopKey#Seller#Buyer.
         internal static object GetExistingLearningState(string seller, string buyer)
         {
             // Session finalization has already entered the exact persisted ShopKey
@@ -1190,7 +1189,7 @@ namespace Bot.ChromeNs
         // On restart GetState recreates the in-memory timeline before paging, so the
         // persisted pending-session report can safely reconstruct its transcript.
         internal static async Task<ConversationHistoryRefreshResult> RefreshLearningHistoryCompleteAsync(
-            string shopId,
+            string shopKey,
             string seller,
             string buyer,
             string ccode,
@@ -1204,11 +1203,11 @@ namespace Bot.ChromeNs
                 StopReason = string.Empty,
                 ErrorCode = string.Empty
             };
-            shopId = (shopId ?? string.Empty).Trim();
+            shopKey = (shopKey ?? string.Empty).Trim();
             seller = (seller ?? string.Empty).Trim();
             buyer = (buyer ?? string.Empty).Trim();
             ccode = (ccode ?? string.Empty).Trim();
-            if (shopId.Length == 0 || seller.Length == 0 || buyer.Length == 0 || ccode.Length == 0)
+            if (shopKey.Length == 0 || seller.Length == 0 || buyer.Length == 0 || ccode.Length == 0)
             {
                 result.ErrorCode = "missing_conversation_scope";
                 return result;
@@ -1222,7 +1221,7 @@ namespace Bot.ChromeNs
             ShopContext shop;
             try
             {
-                shop = ShopContextLocator.ResolveRuntimeByShopId(shopId);
+                shop = ShopContextLocator.ResolveRuntimeByShopKey(shopKey);
             }
             catch
             {
@@ -1231,7 +1230,7 @@ namespace Bot.ChromeNs
             }
 
             if (shop == null
-                || !string.Equals(shop.ShopId, shopId, StringComparison.Ordinal))
+                || !string.Equals(shop.ShopKey, shopKey, StringComparison.Ordinal))
             {
                 result.ErrorCode = "shop_scope_mismatch";
                 return result;
@@ -1241,7 +1240,7 @@ namespace Bot.ChromeNs
             {
                 using (ShopSettingsScope.Enter(shop))
                 {
-                    // Recreate the canonical ShopId#Seller#Buyer state after a process
+                    // Recreate the canonical ShopKey#Seller#Buyer state after a process
                     // restart instead of requiring an in-memory state to already exist.
                     var state = GetState(seller, buyer);
                     var qn = FindQn(shop, seller);
@@ -1488,14 +1487,14 @@ namespace Bot.ChromeNs
         {
             seller = (seller ?? string.Empty).Trim();
             buyer = (buyer ?? string.Empty).Trim();
-            var shopId = ScopeKey(seller);
-            var key = shopId + "#" + seller + "#" + buyer;
+            var shopKey = ScopeKey(seller);
+            var key = shopKey + "#" + seller + "#" + buyer;
             TimelineState state;
             while (true)
             {
                 state = States.GetOrAdd(key, _ => new TimelineState
                 {
-                    ShopId = shopId,
+                    ShopKey = shopKey,
                     Seller = seller,
                     Buyer = buyer
                 });
@@ -1506,7 +1505,7 @@ namespace Bot.ChromeNs
                     TimelineState current;
                     if (!States.TryGetValue(key, out current) || !ReferenceEquals(current, state))
                         continue;
-                    if (string.IsNullOrWhiteSpace(state.ShopId)) state.ShopId = shopId;
+                    if (string.IsNullOrWhiteSpace(state.ShopKey)) state.ShopKey = shopKey;
                     if (string.IsNullOrWhiteSpace(state.Seller)) state.Seller = seller;
                     if (string.IsNullOrWhiteSpace(state.Buyer)) state.Buyer = buyer;
                     state.LastTouchedUtc = DateTime.UtcNow;
@@ -1555,27 +1554,27 @@ namespace Bot.ChromeNs
                 Log.Info("会话上下文缓存清理: removed=" + removed + ", retained=" + States.Count);
         }
 
-        private static string Key(string seller, string buyer, string shopId = null)
+        private static string Key(string seller, string buyer, string shopKey = null)
         {
-            return ScopeKey(seller, shopId) + "#" + (seller ?? string.Empty).Trim()
+            return ScopeKey(seller, shopKey) + "#" + (seller ?? string.Empty).Trim()
                 + "#" + (buyer ?? string.Empty).Trim();
         }
 
-        private static string ScopeKey(string seller, string shopId = null)
+        private static string ScopeKey(string seller, string shopKey = null)
         {
-            shopId = (shopId ?? string.Empty).Trim();
-            if (shopId.Length > 0)
+            shopKey = (shopKey ?? string.Empty).Trim();
+            if (shopKey.Length > 0)
             {
-                var exact = ResolveShop(seller, shopId);
+                var exact = ResolveShop(seller, shopKey);
                 return exact == null
                     ? "unresolved:" + Guid.NewGuid().ToString("N")
-                    : exact.ShopId;
+                    : exact.ShopKey;
             }
             var current = ShopSettingsScope.Current;
             if (current != null)
                 return string.Equals((current.SellerNick ?? string.Empty).Trim(),
                     (seller ?? string.Empty).Trim(), StringComparison.Ordinal)
-                    ? current.ShopId
+                    ? current.ShopKey
                     : "unresolved:" + Guid.NewGuid().ToString("N");
             var resolved = ResolveShop(seller);
             // A missing or ambiguous seller nickname must never fall back to a shared
@@ -1583,18 +1582,18 @@ namespace Bot.ChromeNs
             // other's buyer timeline. Without a proven ShopKey, isolate this access.
             return resolved == null
                 ? "unresolved:" + Guid.NewGuid().ToString("N")
-                : resolved.ShopId;
+                : resolved.ShopKey;
         }
 
-        private static ShopContext ResolveShop(string seller, string shopId = null)
+        private static ShopContext ResolveShop(string seller, string shopKey = null)
         {
             seller = (seller ?? string.Empty).Trim();
-            shopId = (shopId ?? string.Empty).Trim();
-            if (shopId.Length > 0)
+            shopKey = (shopKey ?? string.Empty).Trim();
+            if (shopKey.Length > 0)
             {
                 try
                 {
-                    var exact = ShopContextLocator.ResolveRuntimeByShopId(shopId);
+                    var exact = ShopContextLocator.ResolveRuntimeByShopKey(shopKey);
                     return string.Equals((exact.SellerNick ?? string.Empty).Trim(),
                         seller, StringComparison.Ordinal) ? exact : null;
                 }
@@ -1612,16 +1611,16 @@ namespace Bot.ChromeNs
             catch { return null; }
         }
 
-        private static string GetSellerNick(QNChatMessage message, string shopId = null)
+        private static string GetSellerNick(QNChatMessage message, string shopKey = null)
         {
             if (message == null) return string.Empty;
             var loginNick = message.loginid == null ? string.Empty : (message.loginid.nick ?? string.Empty).Trim();
-            shopId = (shopId ?? string.Empty).Trim();
-            if (shopId.Length > 0)
+            shopKey = (shopKey ?? string.Empty).Trim();
+            if (shopKey.Length > 0)
             {
                 try
                 {
-                    var shop = ShopContextLocator.ResolveRuntimeByShopId(shopId);
+                    var shop = ShopContextLocator.ResolveRuntimeByShopKey(shopKey);
                     if (shop == null || !DirectOrderIdentityResolver.IsMessageFromShop(message, shop))
                         return string.Empty;
                     return shop.SellerNick.Trim();
