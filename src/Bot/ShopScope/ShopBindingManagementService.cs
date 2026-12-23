@@ -69,7 +69,7 @@ namespace Bot.ShopScope
                 {
                     status.Status = "检查异常";
                     status.Detail = ex.Message;
-                    Log.Info("本地店铺 ShopKey 验证失败: shopId=" + profile.ShopId + ", error=" + ex.Message);
+                    Log.Info("本地店铺 ShopAccessKey 验证失败: shopId=" + profile.ShopId + ", error=" + ex.Message);
                 }
                 result.Add(status);
             }
