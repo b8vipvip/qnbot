@@ -73,7 +73,7 @@ def test_web_console_state_commands_and_qn_lookup_are_shop_bound():
     source = read("src/Bot/ChromeNs/BotWebConsoleSyncService.cs")
     assert "ConcurrentDictionary<string, ShopWebState>" in source
     assert "ShopControlPlaneConnectionStore" in source
-    assert 'request.Headers.TryAddWithoutValidation("X-Shop-Key", state.Shop.ShopKey)' in source
+    assert 'request.Headers.TryAddWithoutValidation("X-Shop-Key", state.Shop.ShopId)' in source
     assert "FindQns(state.Shop)" in source
     assert "ShopIdentityResolver.Resolve(qn.Seller)" in source
     assert "current.ShopKey" in source
