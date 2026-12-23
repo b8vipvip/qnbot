@@ -413,9 +413,15 @@ namespace Bot.ChromeNs
             lock (Sync) return _activeSeller;
         }
 
-        internal static string GetActiveShopKey()
+        internal static string GetActiveShopId()
         {
             lock (Sync) return _activeShopKey;
+        }
+
+        internal static string GetActiveShopKey()
+        {
+            // Compatibility alias; the returned value is the non-secret ShopId.
+            return GetActiveShopId();
         }
 
         internal static string GetActiveSessionId()
