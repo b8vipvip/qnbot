@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import bot_shop_authorization as shop_authorization
+
 import json
 from typing import Any, Dict, List
 
