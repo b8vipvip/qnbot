@@ -105,8 +105,8 @@ namespace Bot.ChromeNs
                             }
                         }
                         var seller = Seller(qn);
-                        var shopKey = ShopKey(qn);
-                        var desk = DeskSellerBindingRegistry.FindSellerDesk(seller, shopKey);
+                        var shopId = ShopId(qn);
+                        var desk = DeskSellerBindingRegistry.FindSellerDesk(seller, shopId);
                         if (qn.Rpa != null && ActiveShopSessionRegistry.IsActive(qn)
                             && (desk == null || DeskSellerBindingRegistry.IsSellerForDesk(desk, seller, shopKey)))
                             qn.Rpa.EnsureSellerDeskBinding();
@@ -375,9 +375,9 @@ namespace Bot.ChromeNs
                 assist.Dispatcher.BeginInvoke(DispatcherPriority.Background, action);
         }
 
-        private static string ShopKey(QN qn)
+        private static string ShopId(QN qn)
         {
-            try { return qn == null ? string.Empty : (ShopContextLocator.ResolveRuntimeBySeller(qn).ShopKey ?? string.Empty).Trim(); }
+            try { return qn == null ? string.Empty : (ShopContextLocator.ResolveRuntimeBySeller(qn).ShopId ?? string.Empty).Trim(); }
             catch { return string.Empty; }
         }
 
@@ -389,7 +389,7 @@ namespace Bot.ChromeNs
 
     /// <summary>
     /// Source of truth for the seller currently owning the visible Bot panel/native composer.
-    /// Identity is ShopKey/TargetId + CDP session; the AliWorkbench HWND is only a shared container.
+    /// Identity is ShopId/TargetId + CDP session; the AliWorkbench HWND is only a shared container.
     /// </summary>
     internal static class ActiveShopSessionRegistry
     {
@@ -645,13 +645,13 @@ namespace Bot.ChromeNs
                 if (qn == null)
                 {
                     QN.CurQN = null;
-                    Log.Info("活动ShopKey尚无匹配CDP会话，已清除过期全局QN引用: activeShopKey="
+                    Log.Info("活动ShopId尚无匹配CDP会话，已清除过期全局QN引用: activeShopId="
                         + shopId + ", reason=" + (reason ?? string.Empty));
                 }
                 else
                 {
                     QN.CurQN = qn;
-                    Log.Info("已按ShopKey/CDP会话纠正全局当前店铺，阻止后台WebView抢占: seller="
+                    Log.Info("已按ShopId/CDP会话纠正全局当前店铺，阻止后台WebView抢占: seller="
                         + seller + ", shopId=" + shopId + ", reason=" + (reason ?? string.Empty));
                 }
             }
