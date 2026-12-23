@@ -1,3 +1,4 @@
+import bot_shop_authorization as shop_authorization
 from __future__ import annotations
 
 import csv
