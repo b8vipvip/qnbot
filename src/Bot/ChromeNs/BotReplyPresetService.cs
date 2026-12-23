@@ -250,14 +250,14 @@ namespace Bot.ChromeNs
             return preset != null;
         }
 
-        public static string ResolveSourceLabel(string seller, string answer, string shopId = null)
+        public static string ResolveSourceLabel(string seller, string answer, string shopKey = null)
         {
-            shopId = (shopId ?? string.Empty).Trim();
-            if (shopId.Length > 0)
+            shopKey = (shopKey ?? string.Empty).Trim();
+            if (shopKey.Length > 0)
             {
                 try
                 {
-                    var shop = ShopContextLocator.ResolveRuntimeByShopId(shopId);
+                    var shop = ShopContextLocator.ResolveRuntimeByShopKey(shopKey);
                     if (shop == null
                         || !string.Equals((shop.SellerNick ?? string.Empty).Trim(), (seller ?? string.Empty).Trim(), StringComparison.Ordinal))
                         return "内置话术（来源待核实）";
@@ -301,7 +301,7 @@ namespace Bot.ChromeNs
             if (current != null)
             {
                 if (!string.Equals((current.SellerNick ?? string.Empty).Trim(), seller, StringComparison.Ordinal))
-                    throw new InvalidOperationException("当前ShopId与话术卖家不匹配。");
+                    throw new InvalidOperationException("当前ShopKey与话术卖家不匹配。");
                 shop = current;
             }
             else
