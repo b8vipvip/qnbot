@@ -136,7 +136,7 @@ namespace Bot.AssistWindow.NotifyIcon.MenuCreator
                         {
                             var index = grid.Rows.Add(
                                 row.DisplayName,
-                                row.Shop.ShopKey,
+                                row.Shop.ShopId,
                                 string.IsNullOrWhiteSpace(row.AuthorizationStatus)
                                     ? (row.Bound ? "已授权" : "尚未验证")
                                     : row.AuthorizationStatus);
@@ -216,10 +216,10 @@ namespace Bot.AssistWindow.NotifyIcon.MenuCreator
                     copyIdentity.Click += (s, args) =>
                     {
                         var row = selected();
-                        if (row == null || string.IsNullOrWhiteSpace(row.Shop.ShopKey)) return;
+                        if (row == null || string.IsNullOrWhiteSpace(row.Shop.ShopId)) return;
                         try
                         {
-                            Clipboard.SetText(row.Shop.ShopKey);
+                            Clipboard.SetText(row.Shop.ShopId);
                             MessageBox.Show(dialog,
                                 "店铺内部身份 ID 已复制。若状态为“服务端尚未登记该店铺身份 ID 或当前授权密钥无效”，请在服务端店铺授权中使用此身份 ID 登记并签发该店铺专属授权密钥。",
                                 "复制成功", MessageBoxButtons.OK, MessageBoxIcon.Information);
@@ -251,7 +251,7 @@ namespace Bot.AssistWindow.NotifyIcon.MenuCreator
             {
                 ShopAuthorizationStatus status;
                 if (row == null || row.Shop == null) continue;
-                if (byShop.TryGetValue(row.Shop.ShopKey, out status))
+                if (byShop.TryGetValue(row.Shop.ShopId, out status))
                 {
                     row.Bound = status.Bound;
                     row.AuthorizationStatus = status.Status;
