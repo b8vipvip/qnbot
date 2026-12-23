@@ -316,3 +316,14 @@ def test_shop_binding_settings_labels_canonical_identity_and_secret_separately()
     assert 'ShopAccessKey 仅保存在当前店铺的 DPAPI 加密文件中' in source
     assert '内部身份 ID' not in source
     assert '生成 qns_ 开头的新 ShopKey' not in source
+
+
+def test_shop_authorization_status_uses_shop_id_and_classifies_current_server_errors():
+    source = read("src/Bot/ShopScope/ShopBindingManagementService.cs")
+    assert "public string ShopId { get; set; }" in source
+    assert "public string ShopKey" in source
+    assert "GetBoundShopIdsAsync" in source
+    assert "return GetBoundShopIdsAsync(ignored, tokenOverride)" in source
+    assert 'detail.IndexOf("ShopAccessKey 不存在或未授权"' in source
+    assert 'detail.IndexOf("ShopId 与当前店铺身份不匹配"' in source
+    assert 'detail.IndexOf("ShopKey 不存在或未授权"' in source
