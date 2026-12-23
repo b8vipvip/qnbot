@@ -99,7 +99,7 @@ def test_status_bar_uses_shop_control_plane_status_not_legacy_local_ai_endpoint_
     assert 'txtStatusApi.Text = "服务端：" + status' in status
     assert "ShopTokenBindingService.GetStatusText" in status
     assert "ShopScopedUiBridge.Get(Window.GetWindow(this))" in status
-    assert "ShopContextLocator.ResolveRuntimeByShopKey(activeShopKey)" in status
+    assert "ShopContextLocator.ResolveRuntimeByShopId(activeShopId)" in status
     assert "_rightPanel.ResolvePanelShopContext()" in status
     assert "_rightPanel.RefreshSwitches()" in status
     assert "_diagnosticsTimer.Interval = TimeSpan.FromSeconds(5)" in status
@@ -171,15 +171,15 @@ def test_attached_bot_auto_reply_toggle_reads_and_writes_exact_shop_scope():
     )[0]
 
     assert "ShopScopedUiBridge.Get(window)" in resolver
-    assert "ActiveShopSessionRegistry.GetActiveShopKey()" in resolver
-    assert "ResolveRuntimeByShopKey(activeShopKey)" in resolver
+    assert "ActiveShopSessionRegistry.GetActiveShopId()" in resolver
+    assert "ResolveRuntimeByShopId(activeShopId)" in resolver
     assert "DeskSellerBindingRegistry.GetShopKey(desk)" in resolver
     assert "IsMappedToDeskForReadOnlyUi(desk, activeShop)" in resolver
-    assert "activeShopKey.Length > 0" in resolver
+    assert "activeShopId.Length > 0" in resolver
     assert "IsBoundToDeskForReadOnlyUi(desk, seller, boundShopKey)" in resolver
     assert "ResolveRuntimeByShopKey(boundShopKey)" in resolver
     assert "stale previous tab" in resolver
-    assert resolver.index("GetActiveShopKey()") < resolver.index(
+    assert resolver.index("GetActiveShopId()") < resolver.index(
         "if (attached != null) return attached;"
     )
     assert "ShopSettingsScope.Enter(shop, false)" in refresh
@@ -229,7 +229,7 @@ def test_attached_panel_refreshes_from_authenticated_active_shopkey_during_focus
     assert "IsAuthenticatedShop(shop.SellerNick, shop.ShopKey)" in mapped
     assert "ShopToHwnd.TryGetValue(shop.ShopKey, out mappedHwnd)" in mapped
     assert "mappedHwnd == desk.Hwnd.Handle" in mapped
-    assert resolver.index("GetActiveShopKey()") < resolver.index("GetSeller(desk)")
+    assert resolver.index("GetActiveShopId()") < resolver.index("GetSeller(desk)")
     assert "IsMappedToDeskForReadOnlyUi(desk, activeShop)" in resolver
     assert "if (_rightPanel != null) _rightPanel.RefreshSwitches();" in status
     assert "_rightPanel.ResolvePanelShopContext()" in status
