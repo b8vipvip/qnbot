@@ -341,7 +341,7 @@ def test_pending_session_resume_does_not_leave_ambiguous_or_duplicate_rows_pendi
 def test_bot_answer_mirror_refresh_stays_on_owning_qn_shop():
     robot = read("src/Bot/AssistWindow/Widget/Robot/CtlRobot.xaml.cs")
     assert "var activeQn = _preQN ?? QN.CurQN;" in robot
-    assert "if (!string.Equals(activeShopId, shopId, StringComparison.Ordinal))" in robot
+    assert "if (!string.Equals(activeShopId, shop.ShopId, StringComparison.Ordinal))" in robot
     assert "catch { activeShopId = string.Empty; }" in robot
 
 
@@ -509,7 +509,7 @@ def test_bot_mirror_and_history_restore_follow_active_shopkey_not_stale_qn():
     assert "ActiveShopSessionRegistry.GetActiveShopId()" in resolver
     assert "ShopIdentityResolver.Resolve(qn.Seller).ShopId" in resolver
     assert "ActiveShopSessionRegistry.GetActiveSessionId()" in resolver
-    assert "ShopContextLocator.FindConnectedQnByShopKey(" in resolver
+    assert "ShopContextLocator.FindConnectedQnByShopId(" in resolver
     assert "activeShopId, activeSessionId" in resolver
     assert "ActiveShopSessionRegistry.IsCurrentSessionForReadOnlyUi(qn)" in resolver
     assert "ActiveShopSessionRegistry.IsCurrentSessionForReadOnlyUi(current)" in resolver
@@ -556,8 +556,8 @@ def test_manual_reply_ai_optimization_records_are_shop_scoped_end_to_end():
     assert "GetRecords(\n            string shopId, string seller, int maxCount)" in service
     assert '"where ShopKey = ? and Seller = ?' in service
     assert "alter table AiOptimizationRecordEntity add column ShopKey text" in service
-    assert "BuildManualTurnKey(\n            string shopKey, string seller, string buyer, string question)" in service
-    assert "BuildManualTurnKey(shopKey, seller, buyer, question)" in service
+    assert "BuildManualTurnKey(\n            string shopId, string seller, string buyer, string question)" in service
+    assert "BuildManualTurnKey(shopId, seller, buyer, question)" in service
     assert "ShopKey = shopKey" in service
     assert "ResolveRuntimeBySeller(qn)" in bridge
     assert "DirectOrderIdentityResolver.IdentityEquals(qnSeller, seller)" in bridge
@@ -1099,7 +1099,7 @@ def test_manual_reply_optimization_distinguishes_empty_bot_history_from_storage_
     assert "where (ShopKey is null or ShopKey = '') and Seller = ? and Buyer = ?" in load
     assert "SendDeliveryWatchdog.ConfirmObservedSellerEcho(seller, buyer, variant, shopId, message, receivedAt)" in bridge
     assert "BotOutboundMessageFormatter.EnsureAiMarker(StripAi(variant))" in bridge
-    assert "BotConversationHistoryStore.TryLoadRecent(shopKey, seller, buyer, 30, out recent)" in bridge
+    assert "BotConversationHistoryStore.TryLoadRecent(shopId, seller, buyer, 30, out recent)" in bridge
     assert "Normalize(StripAi(x.Answer))" in bridge
     assert "return true; // Unknown history is not proof that this was a human-authored reply." in bridge
     assert "catch { return true; }" in bridge
