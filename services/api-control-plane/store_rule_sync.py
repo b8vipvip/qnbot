@@ -6,10 +6,11 @@ import re
 import threading
 from typing import Any, Dict, List, Optional, Tuple
 
-from fastapi import APIRouter, Depends, Header, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from pydantic import BaseModel, Field
 
 import bot_web_console as core
+import bot_shop_authorization
 
 
 router = APIRouter()
@@ -112,14 +113,14 @@ def _state(client_id: int) -> Dict[str, Any]:
     return _state_from_row(row)
 
 
-def _require_shop_scope(conn, client_id: int, shop_key: Optional[str]) -> str:
-    shop_key = _clean_text(shop_key, 64)
-    if not shop_key:
-        raise HTTPException(status_code=400, detail="缺少 X-Shop-Key")
+def _require_shop_scope(conn, client_id: int, shop_id: Optional[str]) -> str:
+    shop_id = _clean_text(shop_id, 64)
+    if not shop_id:
+        raise HTTPException(status_code=400, detail="缺少 ShopId（X-Shop-Id）")
     bound = core._shop_identity_for_runtime_client(conn, client_id)
-    if not bound or bound != shop_key:
-        raise HTTPException(status_code=403, detail="当前 ShopKey 授权主体与请求店铺不匹配")
-    return shop_key
+    if not bound or bound != shop_id:
+        raise HTTPException(status_code=403, detail="当前 ShopId 授权主体与请求店铺不匹配")
+    return shop_id
 
 
 def _require_string(value: Any, field: str, limit: int) -> None:
@@ -664,12 +665,14 @@ def runtime_store_rule_sync(
     data: StoreRuleSyncInput,
     x_shop_key: Optional[str] = Header(default=None),
     client: Dict[str, Any] = Depends(core._runtime_client),
+    request: Request = None,
 ) -> Dict[str, Any]:
     client_id = int(client["id"])
+    shop_id = bot_shop_authorization.request_shop_id(request) if request is not None else (x_shop_key or "")
     now = _now()
     with _STORE_RULE_LOCK, core._cp.db() as conn:
         conn.execute("BEGIN IMMEDIATE")
-        _require_shop_scope(conn, client_id, x_shop_key)
+        _require_shop_scope(conn, client_id, shop_id)
         row = conn.execute(
             "SELECT * FROM bot_store_rule_state WHERE client_id=?",
             (client_id,),
