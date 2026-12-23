@@ -12,7 +12,7 @@ def test_windows_bridge_uses_each_shop_control_plane_token_only():
     source = read("src/Bot/ChromeNs/WeComAppBridgeClient.cs")
     assert "ShopControlPlaneConnectionStore" in source
     assert "SnapshotOnlineShops" in source
-    assert '"X-Shop-Key"' in source
+    assert '"X-Shop-Id"' in source
     assert "ControlPlaneClientToken" not in source
     assert "WECOM_APP_SECRET" not in source
     assert "WECOM_CALLBACK_AES_KEY" not in source
