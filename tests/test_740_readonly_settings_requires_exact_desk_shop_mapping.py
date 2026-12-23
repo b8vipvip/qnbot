@@ -25,5 +25,6 @@ def test_readonly_settings_entry_uses_exact_shop_context_and_native_desk_mapping
     assert "desk.IsForeground" not in readonly
     assert "ActiveShopSessionRegistry" not in readonly
 
-    assert "ValidateNativeSend" in registry
-    assert "IsSellerForDesk" in registry
+    native_send = (ROOT / "src" / "Bot" / "ChromeNs" / "QNRpa.MultiShopDeskBinding.cs").read_text(encoding="utf-8-sig")
+    assert "ValidateNativeSend(_qn" in native_send
+    assert "IsSellerForDesk(desk, seller, shopKey)" in native_send
