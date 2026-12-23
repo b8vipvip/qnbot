@@ -729,7 +729,7 @@ namespace Bot.ChromeNs
             try
             {
                 return qn == null || qn.Seller == null ? string.Empty
-                    : (ShopIdentityResolver.Resolve(qn.Seller).ShopKey ?? string.Empty).Trim();
+                    : (ShopIdentityResolver.Resolve(qn.Seller).ShopId ?? string.Empty).Trim();
             }
             catch { return string.Empty; }
         }
