@@ -92,8 +92,8 @@ def test_bot_conversation_history_and_source_echoes_are_shop_scoped():
     assert "where ShopKey = ? and Seller = ? and Buyer = ?" in history
     assert "ShopKey text" in history
     assert "ShopKey = _shopKey ?? string.Empty" in control
-    assert "BuildConversationKey(shopId, seller, buyer)" in robot
-    assert "BuildConversationKey(shopId, seller, buyer)" in mirror
+    assert "BuildConversationKey(shopKey, seller, buyer)" in robot
+    assert "BuildConversationKey(shopKey, seller, buyer)" in mirror
     assert "LoadRecent(shopKey, seller, buyer" in mirror
 
 
