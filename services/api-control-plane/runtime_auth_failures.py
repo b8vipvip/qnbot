@@ -1,3 +1,4 @@
+import bot_shop_authorization as shop_authorization
 """Bounded, admin-only runtime 401 attribution, without retaining credentials."""
 from __future__ import annotations
 
@@ -31,7 +32,7 @@ class RuntimeAuthFailureTracker:
         if not token:
             return "missing", 0, "none"
         digest = self._cp.hash_token(token)
-        shop_identity = (request.headers.get("x-shop-key") or "").strip()
+        shop_identity = shop_authorization.request_shop_id(request)
         with self._cp.db() as conn:
             tables = conn.execute(
                 "SELECT 1 FROM sqlite_master WHERE type='table' AND name='bot_shop_authorizations'"
