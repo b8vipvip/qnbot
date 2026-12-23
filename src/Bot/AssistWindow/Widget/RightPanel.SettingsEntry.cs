@@ -16,15 +16,15 @@ namespace Bot.AssistWindow.Widget
             if (desk == null || desk.Hwnd == null) return;
 
             var seller = DeskSellerBindingRegistry.GetSeller(desk);
-            var shopId = DeskSellerBindingRegistry.GetShopId(desk);
+            var shopId = DeskSellerBindingRegistry.GetShopKey(desk);
             // Settings are read-only: when the exact authenticated ShopId->HWND mapping
             // already exists, do not block on a transient CDP focus-probe gap.
             // Native send authorization continues to require the focused WebView proof.
             if (string.IsNullOrWhiteSpace(shopId))
-                shopId = DeskSellerBindingRegistry.ResolveMappedShopIdForReadOnlyUi(desk);
+                shopId = DeskSellerBindingRegistry.ResolveMappedShopKeyForReadOnlyUi(desk);
             if (string.IsNullOrWhiteSpace(shopId))
             {
-                shopId = QnAccountFinder.ResolveShopIdForWindow(
+                shopId = QnAccountFinder.ResolveShopKeyForWindow(
                     desk.ProcessId, desk.Hwnd.Handle, desk.WndTitle);
                 if (!string.IsNullOrWhiteSpace(shopId))
                 {
