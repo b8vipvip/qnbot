@@ -227,7 +227,7 @@ def test_read_only_bot_panel_identity_checks_do_not_require_qianniu_foreground()
         "\n        private static ", 1
     )[0]
     assert "ActiveShopSessionRegistry.IsCurrentSessionForReadOnlyUi(qn)" in sync_ui
-    assert "IsBoundToDeskForReadOnlyUi(desk, seller, shopKey)" in sync_ui
+    assert "IsBoundToDeskForReadOnlyUi(desk, seller, shopId)" in sync_ui
     assert "ActiveShopSessionRegistry.IsActive(qn)" not in sync_ui
 
 def test_message_mirror_preserves_last_good_timeline_only_for_same_identity_probe_failure():
