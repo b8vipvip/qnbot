@@ -122,20 +122,20 @@ namespace Bot.ChromeNs
         }
 
         internal static void Enqueue(
-            string shopKey, string seller, string buyer, string messageKey, LocalOcrResult ocr)
+            string shopId, string seller, string buyer, string messageKey, LocalOcrResult ocr)
         {
-            if (ocr == null || !ocr.Success || string.IsNullOrWhiteSpace(shopKey)
+            if (ocr == null || !ocr.Success || string.IsNullOrWhiteSpace(shopId)
                 || string.IsNullOrWhiteSpace(seller) || string.IsNullOrWhiteSpace(buyer)
                 || string.IsNullOrWhiteSpace(messageKey))
                 return;
 
             InitializeForApp();
-            shopKey = (shopKey ?? string.Empty).Trim();
+            shopId = (shopId ?? string.Empty).Trim();
             seller = (seller ?? string.Empty).Trim();
             buyer = (buyer ?? string.Empty).Trim();
             messageKey = (messageKey ?? string.Empty).Trim();
             var now = DateTime.Now.Ticks;
-            var jobId = Sha256(shopKey + "|" + messageKey);
+            var jobId = Sha256(shopId + "|" + messageKey);
 
             lock (Sync)
             {
@@ -156,7 +156,7 @@ namespace Bot.ChromeNs
                     // predicate prevents a heartbeat or fresh claim racing the earlier read.
                     var refreshed = DbHelper.Db.Execute(
                         "update VisualImageKnowledgeAutoImportJob set ShopKey = ?, Seller = ?, Buyer = ?, MessageKey = ?, OcrText = ?, OcrImageSha256 = ?, OcrConfidence = ?, OcrEngine = ?, Status = 'pending', LeaseToken = '', NextAttemptAtTicks = ?, UpdatedAtTicks = ?, LastError = '' where JobId = ? and Status not in ('completed','cancelled','suppressed') and (Status <> 'processing' or UpdatedAtTicks < ?)",
-                        shopKey, seller, buyer, messageKey, ocrText, imageSha, confidence, engine,
+                        shopId, seller, buyer, messageKey, ocrText, imageSha, confidence, engine,
                         now, now, jobId, staleBefore);
                     if (refreshed != 1) return;
                 }
@@ -166,7 +166,7 @@ namespace Bot.ChromeNs
                     // row another process has already claimed or completed.
                     DbHelper.Db.Execute(
                         "insert or ignore into VisualImageKnowledgeAutoImportJob (JobId,ShopKey,Seller,Buyer,MessageKey,OcrText,OcrImageSha256,OcrConfidence,OcrEngine,Status,LeaseToken,Attempts,NextAttemptAtTicks,CreatedAtTicks,UpdatedAtTicks,LastError) values (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                        jobId, shopKey, seller, buyer, messageKey, ocrText, imageSha, confidence, engine,
+                        jobId, shopId, seller, buyer, messageKey, ocrText, imageSha, confidence, engine,
                         "pending", string.Empty, 0, now, now, now, string.Empty);
                 }
             }
@@ -244,12 +244,12 @@ namespace Bot.ChromeNs
         private static async Task ProcessJobAsync(VisualImageKnowledgeAutoImportJob job)
         {
             if (!IsLeaseCurrent(job)) return;
-            var shop = ShopContextLocator.ResolveRuntimeByShopKey(job.ShopKey);
+            var shop = ShopContextLocator.ResolveRuntimeByShopId(job.ShopKey);
             if (shop == null
-                || !string.Equals(shop.ShopKey, job.ShopKey, StringComparison.Ordinal)
+                || !string.Equals(shop.ShopId, job.ShopKey, StringComparison.Ordinal)
                 || !string.Equals((shop.SellerNick ?? string.Empty).Trim(),
                     (job.Seller ?? string.Empty).Trim(), StringComparison.Ordinal))
-                throw new InvalidOperationException("无法确认任务所属ShopKey及卖家身份，稍后重试。");
+                throw new InvalidOperationException("无法确认任务所属ShopId及卖家身份，稍后重试。");
 
             if (TryFinalizeWithdrawnJob(job, "原始图片消息已撤回")) return;
 
@@ -276,7 +276,7 @@ namespace Bot.ChromeNs
                 if (!MarkTerminal(job, existingWasWithdrawn ? "cancelled" : "completed",
                     existingWasWithdrawn
                         ? "原始图片消息已撤回，已完成关联知识失效"
-                        : "相同ShopKey下已存在相同图片，保留现有人工配置"))
+                        : "相同ShopId下已存在相同图片，保留现有人工配置"))
                     return;
                 Log.Info("图片知识自动导入去重完成：shopRef="
                     + MyWebSocketServer.DiagnosticRef("shop", job.ShopKey)
@@ -290,7 +290,7 @@ namespace Bot.ChromeNs
             {
                 if (!IsLeaseCurrent(job)) return;
                 if (!MarkTerminal(job, "completed",
-                    "当前ShopKey下已存在OCR结果相同的图片知识，跳过自动新增"))
+                    "当前ShopId下已存在OCR结果相同的图片知识，跳过自动新增"))
                     return;
                 Log.Info("图片知识自动导入OCR去重完成：shopRef="
                     + MyWebSocketServer.DiagnosticRef("shop", job.ShopKey)
@@ -390,7 +390,7 @@ namespace Bot.ChromeNs
                 + ", descriptionChars=" + (saved.Description == null ? 0 : saved.Description.Length));
         }
 
-        private static void NotifyKnowledgeCreated(string shopKey)
+        private static void NotifyKnowledgeCreated(string shopId)
         {
             var handlers = KnowledgeCreated;
             if (handlers == null) return;
@@ -398,7 +398,7 @@ namespace Bot.ChromeNs
             {
                 var listener = callback as Action<string>;
                 if (listener == null) continue;
-                try { listener(shopKey ?? string.Empty); }
+                try { listener(shopId ?? string.Empty); }
                 catch (Exception ex)
                 {
                     Log.ErrorWithMaxCount("图片知识自动入库通知界面刷新失败: " + ex.GetType().Name, 5);
@@ -447,15 +447,15 @@ namespace Bot.ChromeNs
         }
 
         internal static async Task<Tuple<bool, string, string>> AnalyzeForManualAsync(
-            string shopKey, string seller, string imagePath, string ocrText)
+            string shopId, string seller, string imagePath, string ocrText)
         {
             var fallbackHitInfo = BuildOcrFallbackHitInfo(ocrText);
             var fallbackDescription = string.Empty;
             try
             {
-                var shop = ShopContextLocator.ResolveRuntimeByShopKey(shopKey);
+                var shop = ShopContextLocator.ResolveRuntimeByShopKey(shopId);
                 if (shop == null || !shop.HasStableSellerId
-                    || !string.Equals(shop.ShopKey, shopKey ?? string.Empty, StringComparison.Ordinal)
+                    || !string.Equals(shop.ShopKey, shopId ?? string.Empty, StringComparison.Ordinal)
                     || (!DirectOrderIdentityResolver.IdentityEquals(shop.SellerNick, seller)
                         && !DirectOrderIdentityResolver.IdentityEquals(shop.DisplayName, seller)))
                     throw new InvalidOperationException("无法确认手动图片知识所属店铺身份。");
