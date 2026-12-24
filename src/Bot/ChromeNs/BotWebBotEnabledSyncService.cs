@@ -38,7 +38,7 @@ namespace Bot.ChromeNs
         }
 
         // A short proxy/upstream outage can affect several unrelated control-plane
-        // endpoints at once. Keep this poller from hammering the same ShopKey every
+        // endpoints at once. Keep this poller from hammering the same ShopId every
         // 2.5 seconds while preserving automatic recovery after the service returns.
         private static readonly ConcurrentDictionary<string, TransientRetryState> TransientRetries =
             new ConcurrentDictionary<string, TransientRetryState>(StringComparer.Ordinal);
@@ -50,7 +50,7 @@ namespace Bot.ChromeNs
         {
             if (Interlocked.Exchange(ref _initialized, 1) != 0) return new object();
             _timer = new Timer(_ => QueueAll(), null, 1800, 2500);
-            Log.Info("Web端 Bot 总开关同步已启动：每个 ShopKey 独立下发并回传 Windows 当前状态。" );
+            Log.Info("Web端 Bot 总开关同步已启动：每个 ShopId 独立下发并回传 Windows 当前状态。" );
             return new object();
         }
 
@@ -59,8 +59,8 @@ namespace Bot.ChromeNs
             foreach (var shop in SnapshotActiveShops())
             {
                 if (!ShopTokenBindingService.ShouldAttemptSync(shop)
-                    || !IsTransientRetryDue(shop.ShopKey)
-                    || !Syncing.TryAdd(shop.ShopKey, 0)) continue;
+                    || !IsTransientRetryDue(shop.ShopId)
+                    || !Syncing.TryAdd(shop.ShopId, 0)) continue;
                 var captured = shop;
                 Task.Run(async () =>
                 {
@@ -75,7 +75,7 @@ namespace Bot.ChromeNs
                     finally
                     {
                         byte ignored;
-                        Syncing.TryRemove(captured.ShopKey, out ignored);
+                        Syncing.TryRemove(captured.ShopId, out ignored);
                     }
                 });
             }
@@ -93,7 +93,7 @@ namespace Bot.ChromeNs
                     try
                     {
                         var shop = Profiles.GetOrCreate(ShopIdentityResolver.Resolve(qn.Seller)).ToContext();
-                        result[shop.ShopKey] = shop;
+                        result[shop.ShopId] = shop;
                     }
                     catch { }
                 }
@@ -137,8 +137,8 @@ namespace Bot.ChromeNs
                                 request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", requestToken);
                                 request.Headers.TryAddWithoutValidation("Accept", "application/json");
                                 request.Headers.TryAddWithoutValidation("User-Agent", "qianniu-bot-enabled-sync/1.0");
-                                request.Headers.TryAddWithoutValidation("X-Shop-Id", shop.ShopKey);
-                                request.Headers.TryAddWithoutValidation("X-Shop-Key", shop.ShopKey);
+                                request.Headers.TryAddWithoutValidation("X-Shop-Id", shop.ShopId);
+                                request.Headers.TryAddWithoutValidation("X-Shop-Key", shop.ShopId);
                                 request.Content = new StringContent(payload.ToString(Formatting.None), Encoding.UTF8, "application/json");
                                 return await http.SendAsync(request).ConfigureAwait(false);
                             }
@@ -147,7 +147,7 @@ namespace Bot.ChromeNs
                         var body = await response.Content.ReadAsStringAsync();
                         if (response.StatusCode == HttpStatusCode.Conflict)
                         {
-                            var bound = ExtractBoundShopKey(body);
+                            var bound = ExtractBoundShopId(body);
                             ShopTokenBindingService.ReportConflict(shop, bound, body);
                             ShopTokenBindingService.QueueConflictPrompt(shop, token, bound);
                             return;
@@ -160,29 +160,29 @@ namespace Bot.ChromeNs
                         }
 
                         ShopTokenBindingService.ReportSuccess(shop);
-                        ResetTransientRetry(shop.ShopKey);
+                        ResetTransientRetry(shop.ShopId);
                         var root = JObject.Parse(body);
                         var desired = root.Value<bool?>("desired_enabled");
                         if (!desired.HasValue || desired.Value == currentEnabled) return;
 
                         Params.Robot.CanUseRobot = desired.Value;
-                        Log.Info("本店 Web端 Bot 总开关已应用: shop=" + shop.ShopKey
+                        Log.Info("本店 Web端 Bot 总开关已应用: shop=" + shop.ShopId
                             + ", enabled=" + desired.Value);
                     }
                 }
             }
         }
 
-        private static bool IsTransientRetryDue(string shopKey)
+        private static bool IsTransientRetryDue(string shopId)
         {
             TransientRetryState state;
-            return !TransientRetries.TryGetValue(shopKey ?? string.Empty, out state)
+            return !TransientRetries.TryGetValue(shopId ?? string.Empty, out state)
                 || state.RetryAtUtc <= DateTime.UtcNow;
         }
 
         private static void ScheduleTransientRetry(ShopContext shop, string error)
         {
-            if (shop == null || string.IsNullOrWhiteSpace(shop.ShopKey)) return;
+            if (shop == null || string.IsNullOrWhiteSpace(shop.ShopId)) return;
             var safeError = (error ?? string.Empty);
             // Credential failures have their own long backoff in
             // ShopTokenBindingService. Conflicts require operator reconciliation.
@@ -195,7 +195,7 @@ namespace Bot.ChromeNs
 
             TransientRetryState next = null;
             TransientRetries.AddOrUpdate(
-                shop.ShopKey,
+                shop.ShopId,
                 _ => next = new TransientRetryState { Attempts = 1 },
                 (_, previous) => next = new TransientRetryState
                 {
@@ -207,25 +207,25 @@ namespace Bot.ChromeNs
                 : attempts == 3 ? 20
                 : attempts == 4 ? 40 : 60;
             var retryAt = DateTime.UtcNow.AddSeconds(delaySeconds);
-            TransientRetries[shop.ShopKey] = new TransientRetryState
+            TransientRetries[shop.ShopId] = new TransientRetryState
             {
                 Attempts = attempts,
                 RetryAtUtc = retryAt
             };
             using (ShopSettingsScope.Enter(shop))
-                Log.Info("本店 Web Bot 总开关同步进入临时退避: shop=" + shop.ShopKey
+                Log.Info("本店 Web Bot 总开关同步进入临时退避: shop=" + shop.ShopId
                     + ", retrySeconds=" + delaySeconds + ", attempt=" + attempts
                     + ", reason=" + Safe(safeError, 180));
         }
 
-        private static void ResetTransientRetry(string shopKey)
+        private static void ResetTransientRetry(string shopId)
         {
             TransientRetryState ignored;
-            if (!string.IsNullOrWhiteSpace(shopKey))
-                TransientRetries.TryRemove(shopKey, out ignored);
+            if (!string.IsNullOrWhiteSpace(shopId))
+                TransientRetries.TryRemove(shopId, out ignored);
         }
 
-        private static string ExtractBoundShopKey(string body)
+        private static string ExtractBoundShopId(string body)
         {
             try
             {
