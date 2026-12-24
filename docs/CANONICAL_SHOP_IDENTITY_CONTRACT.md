@@ -115,3 +115,8 @@ The internal command-claim helper uses canonical `shop_id` terminology for its t
 ## 2026-12-24 — Shop Reception Config
 
 The reception configuration service uses `ShopContext.ShopId` for stable identity validation and cache invalidation. It still scopes file access through the exact `ShopContext` and existing `ShopSettingsScope`, preserving current per-shop profile paths and legacy backup migration. No profile schema or current v3 user data is changed. The pre-existing V1/V2 migration behavior remains intact; only the migration-note terminology now says ShopId.
+
+
+## 2026-12-24 — Knowledge Center V2 UI scope
+
+Knowledge Center V2 pages use canonical ShopId for their private in-memory shop identity and resolve through `ResolveRuntimeByShopId`. `KnowledgeCenterV2Context.ResolveShopId` is the preferred helper; `ResolveShopKey` remains an alias for older source callers. Historical serialized knowledge-package fields and the attached-window `RequestedShopKey` compatibility input are intentionally unchanged. No storage schema, JSON wire format, path, credential, or shop-isolation boundary changes.
