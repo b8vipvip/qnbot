@@ -21,7 +21,7 @@ def test_server_ocr_reuses_shop_control_plane_credentials():
 def test_ocr_first_passes_seller_scope():
     text = read("src/Bot/ChromeNs/OcrFirstKnowledgeDecisionService.cs")
     assert "task.SellerNick," in text
-    assert "task.ShopKey," in text
+    assert "task.ShopId," in text
     assert "LocalOcrService.TryRecognizeAsync" in text
 
 

@@ -39,7 +39,7 @@ def test_ocr_direct_answer_carries_selected_knowledge_to_last_mile_guard():
     assert "decision.SelectedMatch ?? decision.Matches" in typed
     assert "SelectedKnowledgeDecision = decision" in ocr
     assert "decision.SelectedMatch.Score" in ocr
-    assert "IsSelectedKnowledgeCurrent(knowledgeSeller, task.ShopKey, decision)" in ocr
+    assert "IsSelectedKnowledgeCurrent(knowledgeSeller, task.ShopId, decision)" in ocr
     assert "trustedOcrKnowledge && !IsOcrSelectedKnowledgeCurrent(burst, result)" in vision
     assert "result.SelectedKnowledgeDecision = null;" in vision
     assert "burst.SellerNick, burst.ShopKey, result.SelectedKnowledgeDecision" in vision

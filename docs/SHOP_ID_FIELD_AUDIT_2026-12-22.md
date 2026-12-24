@@ -235,3 +235,8 @@ The standalone/legacy Chat History scan window now stores its private scope as `
 ## 2026-12-24 — Knowledge Center window entrypoints
 
 The Knowledge Center window now exposes `RequestedShopId`, `ShowForSellerByShopId`, and `ShowManagerAndLocateByShopId` as canonical entrypoints. The old `RequestedShopKey` property and method names forward the same non-secret ShopId for compatibility. Window scope resolution and AI optimization history reads now use `ResolveShopId` / `ResolveRuntimeByShopId`; user-facing scope labels identify ShopId. Historical AI optimization entity fields and SQL columns named `ShopKey` remain unchanged as persisted compatibility schema.
+
+
+## 2026-12-24 — Vision reply task scope
+
+The internal `VisionReplyTask` now exposes canonical `ShopId` as its stored scope property. Vision request, OCR-first knowledge lookup, timeline context, and reception evidence consumers read `task.ShopId`. The legacy in-process `ShopKey` property remains an explicit forwarding alias; the incoming burst's historical `ShopKey` value is copied only at the boundary and continues to represent ShopId. No persisted task schema, image cache key, authorization credential, buyer/session ownership rule, or cross-shop gate is changed.

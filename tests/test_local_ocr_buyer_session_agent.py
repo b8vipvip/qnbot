@@ -24,7 +24,7 @@ def test_server_ocr_client_is_compiled_cached_authenticated_and_used_by_vision()
     assert "timeout.CancelAfter(safeTimeout)" in service
     assert '"/api/runtime/v1/ocr"' in service
     assert "LocalOcrWorker.exe" not in service
-    assert "image.LocalCachePath, task.SellerNick, task.ShopKey, cts.Token" in vision
+    assert "image.LocalCachePath, task.SellerNick, task.ShopId, cts.Token" in vision
     assert "LocalOcrService.BuildPromptEvidence(localOcr)" in vision
     assert "服务端OCR预识别，仅作辅助证据" in service
 
