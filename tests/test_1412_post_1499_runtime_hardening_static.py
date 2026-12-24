@@ -74,7 +74,7 @@ def test_shop_log_seller_ref_aliases_fail_closed_when_nickname_maps_to_multiple_
     )[0]
     assert "var ambiguousSellerRefs = new HashSet<string>(StringComparer.Ordinal);" in refresh
     assert "void AddSellerRefAlias(string sellerRef, ShopContext shop)" in refresh
-    assert "existing.ShopKey, shop.ShopKey" in refresh
+    assert "existing.ShopId, shop.ShopId" in refresh
     assert "nextBySellerRef.Remove(sellerRef);" in refresh
     assert "ambiguousSellerRefs.Add(sellerRef);" in refresh
     assert "AddSellerRefAlias(sellerRef, shop);" in refresh
