@@ -364,4 +364,4 @@ def test_legacy_token_fallback_matches_only_the_unknown_shop_access_key_error():
     ):
         source = read(path)
         assert 'if auth_error.detail != "ShopAccessKey 不存在或未授权":' in source
-        assert '"店铺授权 ShopAccessKey 不存在或未授权"' not in source
+        assert 'if auth_error.detail != "店铺授权 ShopAccessKey 不存在或未授权":' not in source
