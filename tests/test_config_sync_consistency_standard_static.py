@@ -37,7 +37,9 @@ def test_bidirectional_configuration_modules_follow_the_consistency_standard():
     assert "_require_shop_scope(conn, client_id, shop_id)" in store_server
     assert "latestLocalHash" in store_client
     assert "跳过旧响应" in store_client
-    assert 'request.Headers.TryAddWithoutValidation("X-Shop-Key", shop.ShopKey)' in store_client
+    assert 'request.Headers.TryAddWithoutValidation("X-Shop-Id", shop.ShopId)' in store_client
+    assert 'request.Headers.TryAddWithoutValidation("X-Shop-Key", shop.ShopId)' in store_client
+    assert "shop.ShopKey" not in store_client
 
     auto_server = read("services/api-control-plane/bot_web_auto_reply_rules.py")
     auto_client = read("src/Bot/ChromeNs/BotWebAutoReplyRulesSyncService.cs")

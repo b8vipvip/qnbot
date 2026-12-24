@@ -52,7 +52,7 @@ namespace Bot.Knowledge
             {
                 StorePromptProfileService.ProfileChanged += OnProfileChanged;
                 _timer = new Timer(_ => QueueAll(), null, 7000, 8000);
-                Log.Info("店铺规则云同步服务已启动：每个 ShopKey 使用独立 revision/hash 和本店令牌。");
+                Log.Info("店铺规则云同步服务已启动：每个 ShopId 使用独立 revision/hash 和本店令牌。");
             }
             return new object();
         }
@@ -177,8 +177,8 @@ namespace Bot.Knowledge
                                 request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", requestToken);
                                 request.Headers.TryAddWithoutValidation("Accept", "application/json");
                                 request.Headers.TryAddWithoutValidation("User-Agent", "qianniu-bot-store-rule-cloud/1.0");
-                                request.Headers.TryAddWithoutValidation("X-Shop-Id", shop.ShopKey);
-                                request.Headers.TryAddWithoutValidation("X-Shop-Key", shop.ShopKey);
+                                request.Headers.TryAddWithoutValidation("X-Shop-Id", shop.ShopId);
+                                request.Headers.TryAddWithoutValidation("X-Shop-Key", shop.ShopId);
                                 request.Content = new StringContent(payload.ToString(Formatting.None), Encoding.UTF8, "application/json");
                                 return await http.SendAsync(request).ConfigureAwait(false);
                             }
@@ -197,7 +197,7 @@ namespace Bot.Knowledge
                         var latestLocalHash = Hash(latestLocalProfile);
                         if (!string.Equals(latestLocalHash, localHash, StringComparison.OrdinalIgnoreCase))
                         {
-                            Log.Info("本地店铺规则在云同步请求期间再次保存，跳过旧响应并在下一轮重新合并: shop=" + shop.ShopKey);
+                            Log.Info("本地店铺规则在云同步请求期间再次保存，跳过旧响应并在下一轮重新合并: shop=" + shop.ShopId);
                             return;
                         }
 
@@ -222,7 +222,7 @@ namespace Bot.Knowledge
                             : conflicts.OfType<JObject>().Count(x => !(x.Value<bool?>("resolved") ?? false));
                         if (unresolvedConflicts > 0)
                             Log.Info("本店店铺规则云同步检测到字段冲突，已保留双方副本: shop="
-                                + shop.ShopKey + ", conflicts=" + unresolvedConflicts);
+                                + shop.ShopId + ", conflicts=" + unresolvedConflicts);
                         if (normalizedCloudProfile != null
                             && !string.IsNullOrWhiteSpace(cloudHash)
                             && !cloudMatchesLocal)
@@ -231,7 +231,7 @@ namespace Bot.Knowledge
                             StorePromptProfileService.ApplyCloudPayload(normalizedCloudProfile);
                             PersistentParams.TrySaveParam2Key(LastHashKey, Scope, cloudHash);
                             PersistentParams.TrySaveParam2Key(RevisionKey, Scope, cloudRevision.ToString());
-                            Log.Info("本店店铺规则云同步已应用云端版本: shop=" + shop.ShopKey
+                            Log.Info("本店店铺规则云同步已应用云端版本: shop=" + shop.ShopId
                                 + ", revision=" + cloudRevision
                                 + ", backup=" + Path.GetFileName(backup));
                             return;
@@ -242,7 +242,7 @@ namespace Bot.Knowledge
                             Scope,
                             string.IsNullOrWhiteSpace(cloudHash) ? localHash : cloudHash);
                         PersistentParams.TrySaveParam2Key(RevisionKey, Scope, cloudRevision.ToString());
-                        Log.Info("本店店铺规则云同步正常: shop=" + shop.ShopKey
+                        Log.Info("本店店铺规则云同步正常: shop=" + shop.ShopId
                             + ", revision=" + cloudRevision);
                     }
                 }
@@ -262,7 +262,7 @@ namespace Bot.Knowledge
 
         private static ShopSyncState GetState(ShopContext shop)
         {
-            return States.GetOrAdd(shop.ShopKey, _ => new ShopSyncState());
+            return States.GetOrAdd(shop.ShopId, _ => new ShopSyncState());
         }
 
         private static string Hash(JObject value)

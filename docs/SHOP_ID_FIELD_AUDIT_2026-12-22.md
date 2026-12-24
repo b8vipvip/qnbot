@@ -171,3 +171,10 @@
 ## 2026-12-24 — Bot Web conversation sync payload
 
 The `/api/runtime/v1/bot-web/sync` request body previously required the legacy `shop_key` property even though the Windows client already sent both `shop_id` and `shop_key`. The model now validates both aliases, rejects missing/conflicting identities and normalizes both to one ShopId. Route-level scope validation, device registration, tenant lookup and command polling use canonical `data.shop_id`. Historical database columns and message/device keys remain unchanged; no authorization or data migration is performed.
+
+
+## 2026-12-24 — Store Rule Cloud Sync canonical ShopId call-site
+
+`StoreRuleCloudSyncService` now uses `ShopContext.ShopId` for its per-shop in-process synchronization state key, diagnostics, and request identity headers. It continues sending both `X-Shop-Id` and the legacy `X-Shop-Key` header with the exact same non-secret ShopId value during the compatibility window. The Bearer ShopAccessKey remains sourced only from the per-shop credential store and is passed only to Authorization by `ShopRuntimeCredentialAuthority`.
+
+The historical persistent parameter scope/key names (`shop-cloud`, `StoreRuleCloudRevision`, `StoreRuleCloudLastHash`) and shop-scoped backup paths are unchanged. This is a source-semantic cleanup only: no local profile, revision, hash, backup, authorization credential, or server state is rewritten.

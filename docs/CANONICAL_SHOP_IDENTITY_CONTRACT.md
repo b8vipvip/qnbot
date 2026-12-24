@@ -90,3 +90,8 @@ The route now:
 - preserves the old JSON field and all existing database columns/keys for rolling upgrades.
 
 No ShopAccessKey, authorization state, message key, database schema or historical row is changed by this payload migration.
+
+
+## 2026-12-24 — Store Rule Cloud Sync
+
+The Windows Store Rule Cloud Sync caller now takes its tenant identifier from `ShopContext.ShopId` for state partitioning, logs, and HTTP identity headers. It dual-sends `X-Shop-Id` and legacy `X-Shop-Key` with the same ShopId; the bearer ShopAccessKey remains in Authorization only. Local revision/hash persistence names and shop-scoped backup layout remain unchanged.
