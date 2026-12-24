@@ -46,7 +46,7 @@
 2. `shop_key` 在大多数业务表、查询参数、响应兼容字段中表示 ShopId；但 `bot_shop_authorizations.shop_key_hash` 表示 ShopAccessKey 哈希；admin create/rotate 响应中的一次性 `shop_key` 是 ShopAccessKey 旧别名。
 3. 部分设置表没有显式 ShopId 列，依赖 `runtime_client_id UNIQUE` 与 `shop_identity_key UNIQUE` 的一对一关系。若以后放宽为一个 ShopId 多个运行时主体，必须先迁移这些表的租户键，否则会出现跨设备数据断层或合并。
 4. Knowledge V2 同时存在旧的 `(client_id, shop_key)` token-local 表和新的 `tenant_id` 租户表。迁移、回滚、游标、回执、设备注册都必须保留来源主体和 ShopId 关系。
-5. 图片知识数据、同步状态、墓碑和分块上传会话使用显式 `(client_id, shop_key)` 复合范围。图片知识保存/同步/旧数据迁移请求体已支持 `shop_id` 与旧 `shop_key` 一致性校验（PR #751）；分块上传创建端点同样支持双字段（PR #?）。普通 Bot Web 对话同步请求体在 PR #754 中增加 `shop_id`、旧字段兼容及冲突拒绝。历史 SQL 列仍保留。
+5. 图片知识数据、同步状态、墓碑和分块上传会话使用显式 `(client_id, shop_key)` 复合范围。图片知识保存/同步/旧数据迁移请求体已支持 `shop_id` 与旧 `shop_key` 一致性校验（PR #751）；分块上传创建端点同样支持双字段。普通 Bot Web 对话同步请求体在 PR #754 中增加 `shop_id`、旧字段兼容及冲突拒绝。历史 SQL 列仍保留。
 6. 本矩阵覆盖已审阅的核心授权、绑定、知识、Bot 开关、AI 设置、规则、消息追踪、AI 请求、图片、分块上传和条件业务建议模块；不代表全仓库所有表已经完成盘点。人工交接、消息回显和云备份已补入；订单、店铺画像、消息回显以外的回显日志、其它插件模块仍需逐表加入。
 
 ## 变更纪律
