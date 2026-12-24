@@ -23,7 +23,7 @@ def test_settings_left_knowledge_opens_real_v2_directly():
 def test_shopkey_and_seller_are_preserved_on_open():
     assert 'internal static KnowledgeCenterWindow ShowForSeller(' in CENTER
     assert 'Window owner, string seller, string shopKey =' in CENTER
-    assert 'ShopContextLocator.ResolveRuntimeByShopKey(shopKey)' in CENTER
+    assert 'ShopContextLocator.ResolveRuntimeByShopId(shopId)' in CENTER
     assert 'RequestedSeller = seller' in CENTER
     assert 'ShopScopedUiBridge.Attach(window, shop);' in CENTER
     assert 'if (owner != null) window.Owner = owner;' in CENTER
