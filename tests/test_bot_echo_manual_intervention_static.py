@@ -24,7 +24,7 @@ def test_explicit_bot_echo_is_checked_before_human_observation():
     assert "ResponseProgressTracker.MarkDeliveryConfirmed" not in monitor
     assert "BuyerSessionAgent记录人工客服回复作为学习证据" in bridge
     assert "ShopContextLocator.ResolveRuntimeBySeller(qn)" in monitor
-    assert "var shopKey = shop.ShopKey;" in monitor
+    assert "var shopKey = shop.ShopId;" in monitor
     assert "ShopSettingsScope.Enter(shop)" in monitor
 
 
