@@ -10,7 +10,7 @@ def test_qianniu_one_hwnd_can_host_multiple_authenticated_sellers():
     )
 
     assert "ActiveSellerByHwnd" in source
-    assert "ShopToHwnd[shopKey] = desk.Hwnd.Handle;" in source
+    assert "ShopIdToHwnd[shopId] = desk.Hwnd.Handle;" in source
     assert "同一Desk不能绑定两个seller" not in source
     assert "desk.Dispose();" not in source
     assert "new QnChatWnd(seller, hwnd, pid)" not in source
@@ -23,7 +23,7 @@ def test_native_rpa_is_gated_by_active_seller_not_only_shared_hwnd():
     )
 
     assert "ActiveShopSessionRegistry.ValidateNativeSend(_qn" in source
-    assert "DeskSellerBindingRegistry.IsSellerForDesk(desk, seller, shopKey)" in source
+    assert "DeskSellerBindingRegistry.IsSellerForDeskByShopId(desk, seller, shopId)" in source
     assert "当前可见千牛输入框不属于目标seller" in source
     assert "禁止跨客服写入/发送" in source
     assert "RPA已绑定当前活动客服的千牛窗口" in source

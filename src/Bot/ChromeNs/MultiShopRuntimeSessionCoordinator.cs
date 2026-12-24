@@ -64,11 +64,11 @@ namespace Bot.ChromeNs
 
         internal static bool EnsureShopBinding(ShopContext shop)
         {
-            if (shop == null || string.IsNullOrWhiteSpace(shop.ShopKey)) return false;
+            if (shop == null || string.IsNullOrWhiteSpace(shop.ShopId)) return false;
             // DisplayName is presentation data and may differ from Nick or be
-            // shared by several shops. Resolve the exact persisted identity instead
+            // shared by several shops. Resolve the exact persisted ShopId instead
             // of selecting an arbitrary QN instance by a display string.
-            var qn = ShopContextLocator.FindConnectedQnByShopKey(shop.ShopKey);
+            var qn = ShopContextLocator.FindConnectedQnByShopId(shop.ShopId);
             if (qn == null || qn.Rpa == null || !ActiveShopSessionRegistry.IsActive(qn)) return false;
             var ok = qn.Rpa.EnsureSellerDeskBinding(true);
             SyncAttachedUi(qn);
@@ -106,9 +106,9 @@ namespace Bot.ChromeNs
                         }
                         var seller = Seller(qn);
                         var shopId = ShopId(qn);
-                        var desk = DeskSellerBindingRegistry.FindSellerDesk(seller, shopId);
+                        var desk = DeskSellerBindingRegistry.FindSellerDeskByShopId(seller, shopId);
                         if (qn.Rpa != null && ActiveShopSessionRegistry.IsActive(qn)
-                            && (desk == null || DeskSellerBindingRegistry.IsSellerForDesk(desk, seller, shopId)))
+                            && (desk == null || DeskSellerBindingRegistry.IsSellerForDeskByShopId(desk, seller, shopId)))
                             qn.Rpa.EnsureSellerDeskBinding();
                         SyncAttachedUi(qn);
                     }
@@ -331,9 +331,9 @@ namespace Bot.ChromeNs
             {
                 var seller = Seller(qn);
                 var shopId = ShopId(qn);
-                var desk = DeskSellerBindingRegistry.FindSellerDesk(seller, shopId);
+                var desk = DeskSellerBindingRegistry.FindSellerDeskByShopId(seller, shopId);
                 if (qn.Rpa != null && ActiveShopSessionRegistry.IsActive(qn)
-                    && (desk == null || DeskSellerBindingRegistry.IsSellerForDesk(desk, seller, shopId)))
+                    && (desk == null || DeskSellerBindingRegistry.IsSellerForDeskByShopId(desk, seller, shopId)))
                     qn.Rpa.EnsureSellerDeskBinding(force);
                 SyncAttachedUi(qn);
             }
@@ -352,7 +352,7 @@ namespace Bot.ChromeNs
             // the assistant panel while the Qianniu Desk remains the same bound shop.
             if (seller.Length == 0 || shopId.Length == 0
                 || !ActiveShopSessionRegistry.IsCurrentSessionForReadOnlyUi(qn)) return;
-            var desk = DeskSellerBindingRegistry.FindSellerDesk(seller, shopId);
+            var desk = DeskSellerBindingRegistry.FindSellerDeskByShopId(seller, shopId);
             if (desk == null
                 || !DeskSellerBindingRegistry.IsBoundToDeskForReadOnlyUi(desk, seller, shopId)) return;
             var assist = desk.AssistWindow;
@@ -580,9 +580,9 @@ namespace Bot.ChromeNs
             // Sync (the Desk registry also reads the active-session registry) to avoid
             // lock inversion. This is an independent, live native-window proof, not a TTL
             // extension: it must be the foreground Desk mapped to this exact seller/ShopKey.
-            var desk = DeskSellerBindingRegistry.FindSellerDesk(seller, shopId);
+            var desk = DeskSellerBindingRegistry.FindSellerDeskByShopId(seller, shopId);
             var foregroundDeskProvesSeller = desk != null
-                && DeskSellerBindingRegistry.IsSellerForDesk(desk, seller, shopId);
+                && DeskSellerBindingRegistry.IsSellerForDeskByShopId(desk, seller, shopId);
 
             // Resolve buyer aliases outside the global active-session lock. Alias resolution
             // may consult the shop profile store; never hold Sync across that work.

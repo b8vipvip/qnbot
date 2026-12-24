@@ -187,7 +187,7 @@ def test_message_mirror_recovers_using_exact_active_shop_and_cdp_session():
 def test_read_only_bot_panel_identity_checks_do_not_require_qianniu_foreground():
     registry = read("src/Bot/Automation/ChatDeskNs/DeskSellerBindingRegistry.cs")
     native_binding = registry.split(
-        "internal static bool IsSellerForDesk(Desk desk, string seller, string shopKey)", 1
+        "internal static bool IsSellerForDeskByShopId(Desk desk, string seller, string shopId)", 1
     )[1].split("internal static bool IsBoundToDeskForReadOnlyUi", 1)[0]
     read_only_binding = registry.split(
         "internal static bool IsBoundToDeskForReadOnlyUi", 1
@@ -197,8 +197,8 @@ def test_read_only_bot_panel_identity_checks_do_not_require_qianniu_foreground()
     # stable HWND + ShopKey + seller ownership for read-only assistant rendering.
     assert "desk.IsForeground" in native_binding
     assert "desk.IsForeground" not in read_only_binding
-    assert "ShopToHwnd.TryGetValue(shopKey" in read_only_binding
-    assert "ActiveShopByHwnd.TryGetValue(hwnd" in read_only_binding
+    assert "ShopIdToHwnd.TryGetValue(shopId" in read_only_binding
+    assert "ActiveShopIdByHwnd.TryGetValue(hwnd" in read_only_binding
     assert "ActiveSellerByHwnd.TryGetValue(hwnd" in read_only_binding
 
     mirror = read("src/Bot/AssistWindow/Widget/Robot/CtlRobot.MessageMirror.cs")

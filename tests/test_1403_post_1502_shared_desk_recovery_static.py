@@ -15,9 +15,9 @@ def test_active_shop_can_recover_lost_shared_desk_mapping_without_guessing():
     assert "Desk.Snapshot().Where(x => x != null && x.IsAlive).ToList()" in src
     assert "if (desks.Count != 1) return null;" in src
     assert '"active-session-single-desk-recovery"' in src
-    assert "DeskSellerBindingRegistry.BindResolvedSeller" in src
+    assert "DeskSellerBindingRegistry.BindResolvedSellerByShopId" in src
     assert "if (!desks[0].IsForeground) return null;" in src
-    assert "if (!DeskSellerBindingRegistry.IsSellerForDesk(desk, seller, shopKey)) return null;" in src
+    assert "if (!DeskSellerBindingRegistry.IsSellerForDeskByShopId(desk, seller, shopId)) return null;" in src
 
 
 def test_recovery_stays_fail_closed_for_background_or_ambiguous_windows():

@@ -68,8 +68,8 @@ def test_expired_webview_focus_can_only_fall_back_to_exact_foreground_desk_bindi
         coordinator.index("internal static bool ValidateNativeSend"):
         coordinator.index("internal static void ReassertCurrent")
     ]
-    assert "DeskSellerBindingRegistry.FindSellerDesk(seller, shopId)" in native
-    assert "DeskSellerBindingRegistry.IsSellerForDesk(desk, seller, shopId)" in native
+    assert "DeskSellerBindingRegistry.FindSellerDeskByShopId(seller, shopId)" in native
+    assert "DeskSellerBindingRegistry.IsSellerForDeskByShopId(desk, seller, shopId)" in native
     assert "foregroundDeskProvesSeller" in native
     assert "if (!HasFreshFocusProofLocked() && !foregroundDeskProvesSeller)" in native
     assert "_activeTargetId" in native
