@@ -120,12 +120,12 @@ namespace Bot.ShopScope
 
                 var endpoint = new
                 {
-                    Id = "control-plane-" + shop.ShopKey,
+                    Id = "control-plane-" + shop.ShopId,
                     Name = "Bot服务端统一AI",
                     Type = "ControlPlane",
                     BaseUrl = serverUrl.TrimEnd('/')
                         + "/api/runtime/v1/ai-proxy/"
-                        + Uri.EscapeDataString(shop.ShopKey),
+                        + Uri.EscapeDataString(shop.ShopId),
                     ApiKey = token.Trim(),
                     Model = "text-default",
                     TextModel = "text-default",

@@ -136,20 +136,20 @@ namespace Bot.ChromeNs
                 };
                 // A cache hit is still a completed server-OCR result for this exact
                 // buyer message. Re-enqueueing is safe because the durable job key is
-                // ShopKey + native message identity.
+                // ShopId + native message identity.
                 VisionImageCacheService.OnOcrCompleted(imagePath, sellerNick, shopKey, cachedResult);
                 return cachedResult;
             }
 
             // The cache is content-addressed, but the in-flight key also includes the authoritative
-            // ShopKey so two shops never share an authenticated OCR request or its failure state.
+            // ShopId so two shops never share an authenticated OCR request or its failure state.
             var currentShop = ShopSettingsScope.Current;
             var scopeKey = !string.IsNullOrWhiteSpace(shopKey)
                 ? shopKey.Trim()
                 : (!string.IsNullOrWhiteSpace(sellerNick)
                     ? "seller:" + sellerNick.Trim()
-                    : (currentShop != null && !string.IsNullOrWhiteSpace(currentShop.ShopKey)
-                        ? currentShop.ShopKey
+                    : (currentShop != null && !string.IsNullOrWhiteSpace(currentShop.ShopId)
+                        ? currentShop.ShopId
                         : "unscoped:" + Guid.NewGuid().ToString("N")));
             var inFlightKey = scopeKey + "|" + sha256;
             var candidate = new Lazy<Task<LocalOcrResult>>(
@@ -215,7 +215,7 @@ namespace Bot.ChromeNs
             if (endpoint == null)
             {
                 Log.ErrorWithMaxCount(
-                    "服务端OCR未发起：当前ShopKey无法解析本店控制面连接或令牌: shopRef="
+                    "服务端OCR未发起：当前ShopId无法解析本店控制面连接或令牌: shopRef="
                     + MyWebSocketServer.DiagnosticRef("shop", shopKey)
                     + ", sha256=" + ShortHash(sha256), 20);
                 return Failure("未找到当前店铺可用的服务端控制面连接或令牌", startedAt, sha256);
@@ -371,11 +371,11 @@ namespace Bot.ChromeNs
                 ShopContext shop = null;
                 if (shopKey.Length > 0)
                 {
-                    shop = ShopContextLocator.ResolveRuntimeByShopKey(shopKey);
+                    shop = ShopContextLocator.ResolveRuntimeByShopId(shopKey);
                     // The supplied ShopKey is the authoritative identity. Resolve and enter
                     // that exact scope even when another shop is the ambient AsyncLocal context.
                     if (shop == null
-                        || !string.Equals(shop.ShopKey, shopKey, StringComparison.Ordinal))
+                        || !string.Equals(shop.ShopId, shopKey, StringComparison.Ordinal))
                         return null;
                 }
                 else if (current != null)
@@ -385,15 +385,15 @@ namespace Bot.ChromeNs
                 else if (sellerNick.Length > 0)
                 {
                     // Seller nickname is only a compatibility lookup. Ambiguous nicknames
-                    // must fail closed; runtime OCR callers pass the authoritative ShopKey.
+                    // must fail closed; runtime OCR callers pass the authoritative ShopId.
                     shop = ShopContextLocator.ResolveRuntimeBySellerNick(sellerNick);
                 }
 
-                if (shop == null || string.IsNullOrWhiteSpace(shop.ShopKey)
+                if (shop == null || string.IsNullOrWhiteSpace(shop.ShopId)
                     || (shopKey.Length == 0 && sellerNick.Length > 0
                         && !string.Equals((shop.SellerNick ?? string.Empty).Trim(), sellerNick, StringComparison.Ordinal))
                     || (shopKey.Length > 0
-                        && !string.Equals(shop.ShopKey, shopKey, StringComparison.Ordinal)))
+                        && !string.Equals(shop.ShopId, shopKey, StringComparison.Ordinal)))
                     return null;
 
                 using (ShopSettingsScope.Enter(shop, false))

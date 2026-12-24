@@ -499,7 +499,7 @@ def test_windows_sync_only_mutates_whitelisted_non_secret_rule_fields():
     assert "OrderPlacedReplyDelaySettings.GetSeconds()" in text
     assert "cfg.KnowledgeDirectReplyDelaySeconds =" in text
     assert "cfg.OrderPlacedReplyDelaySeconds =" in text
-    assert "FirstInquiryFixedReplyService.Load(shop.SellerNick, shop.ShopKey)" in text
+    assert "FirstInquiryFixedReplyService.Load(shop.SellerNick, shop.ShopId)" in text
     assert "FirstInquiryFixedReplyService.Save(" in text
     assert "first_inquiry_fixed_reply_delay_seconds" in text
     assert "knowledge_direct_reply_delay_seconds" in text

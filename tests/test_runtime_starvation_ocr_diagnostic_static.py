@@ -11,7 +11,7 @@ def read(rel):
 def test_server_ocr_reuses_shop_control_plane_credentials():
     text = read("src/Bot/ChromeNs/LocalOcrService.cs")
     assert "ShopControlPlaneConnectionStore" in text
-    assert "ResolveRuntimeByShopKey(shopKey)" in text
+    assert "ResolveRuntimeByShopId(shopKey)" in text
     assert "ResolveRuntimeBySellerNick" in text
     assert 'Source = "shop-control-plane"' in text
     assert "AiEndpointStore.GetEnabledEndpoints" in text  # compatibility fallback only

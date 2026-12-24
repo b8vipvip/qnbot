@@ -66,7 +66,7 @@ namespace Bot.ChromeNs
         {
             foreach (var shop in SnapshotActiveShops())
             {
-                var state = States.GetOrAdd(shop.ShopKey, _ => new ShopRuleState { Shop = shop });
+                var state = States.GetOrAdd(shop.ShopId, _ => new ShopRuleState { Shop = shop });
                 state.Shop = shop;
                 if (DateTime.UtcNow < state.NextSyncUtc) continue;
                 state.NextSyncUtc = DateTime.UtcNow.AddSeconds(SyncIntervalSeconds);
@@ -86,7 +86,7 @@ namespace Bot.ChromeNs
                     try
                     {
                         var shop = Profiles.GetOrCreate(ShopIdentityResolver.Resolve(qn.Seller)).ToContext();
-                        result[shop.ShopKey] = shop;
+                        result[shop.ShopId] = shop;
                     }
                     catch { }
                 }
@@ -141,8 +141,8 @@ namespace Bot.ChromeNs
                     request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
                     request.Headers.TryAddWithoutValidation("Accept", "application/json");
                     request.Headers.TryAddWithoutValidation("User-Agent", "qianniu-bot-web-auto-reply-rules/3.0");
-                    request.Headers.TryAddWithoutValidation("X-Shop-Id", state.Shop.ShopKey);
-                    request.Headers.TryAddWithoutValidation("X-Shop-Key", state.Shop.ShopKey);
+                    request.Headers.TryAddWithoutValidation("X-Shop-Id", state.Shop.ShopId);
+                    request.Headers.TryAddWithoutValidation("X-Shop-Key", state.Shop.ShopId);
                     request.Content = new StringContent(payload.ToString(Formatting.None), Encoding.UTF8, "application/json");
                     using (var response = await http.SendAsync(request))
                     {
@@ -192,7 +192,7 @@ namespace Bot.ChromeNs
                         var latestCurrent = BuildCurrentSettings(state.Shop);
                         if (!JToken.DeepEquals(latestCurrent, sentCurrent))
                         {
-                            Log.Info("自动回复规则在云同步请求期间再次保存，跳过旧响应并在下一轮重新合并: shop=" + state.Shop.ShopKey);
+                            Log.Info("自动回复规则在云同步请求期间再次保存，跳过旧响应并在下一轮重新合并: shop=" + state.Shop.ShopId);
                             return;
                         }
                         try
@@ -224,10 +224,10 @@ namespace Bot.ChromeNs
 
         private static JObject BuildCurrentSettings(ShopContext shop)
         {
-            if (shop == null || string.IsNullOrWhiteSpace(shop.ShopKey) || string.IsNullOrWhiteSpace(shop.SellerNick))
+            if (shop == null || string.IsNullOrWhiteSpace(shop.ShopId) || string.IsNullOrWhiteSpace(shop.SellerNick))
                 throw new InvalidOperationException("自动回复规则同步缺少稳定ShopKey。");
             var cfg = BotFeatureStore.GetAutoReplyRules() ?? AutoReplyRuleConfig.Default();
-            var firstInquiry = FirstInquiryFixedReplyService.Load(shop.SellerNick, shop.ShopKey);
+            var firstInquiry = FirstInquiryFixedReplyService.Load(shop.SellerNick, shop.ShopId);
             if (firstInquiry == null)
                 throw new InvalidOperationException("无法读取当前ShopKey的首条咨询延迟配置。");
             // Reading current settings is side-effect free. Background polling
@@ -254,7 +254,7 @@ namespace Bot.ChromeNs
 
         private static void ApplyDesiredSettings(JObject desired, ShopContext shop)
         {
-            if (shop == null || string.IsNullOrWhiteSpace(shop.ShopKey) || string.IsNullOrWhiteSpace(shop.SellerNick))
+            if (shop == null || string.IsNullOrWhiteSpace(shop.ShopId) || string.IsNullOrWhiteSpace(shop.SellerNick))
                 throw new InvalidOperationException("自动回复规则下发缺少稳定ShopKey。");
             var cfg = BotFeatureStore.GetAutoReplyRules() ?? AutoReplyRuleConfig.Default();
             var changed = false;
@@ -326,13 +326,13 @@ namespace Bot.ChromeNs
 
             if (desired["first_inquiry_fixed_reply_delay_seconds"] != null)
             {
-                var firstInquiry = FirstInquiryFixedReplyService.Load(shop.SellerNick, shop.ShopKey);
+                var firstInquiry = FirstInquiryFixedReplyService.Load(shop.SellerNick, shop.ShopId);
                 if (firstInquiry == null)
                     throw new InvalidOperationException("无法确认当前店铺的首条咨询配置，已拒绝应用云端延迟。");
                 var delay = NormalizeDelay(desired.Value<int>("first_inquiry_fixed_reply_delay_seconds"));
                 if (firstInquiry.DelaySeconds != delay)
                     FirstInquiryFixedReplyService.Save(
-                        shop.SellerNick, firstInquiry.Enabled, firstInquiry.Answer, delay, shop.ShopKey);
+                        shop.SellerNick, firstInquiry.Enabled, firstInquiry.Answer, delay, shop.ShopId);
             }
 
             // Only the explicitly whitelisted fields above are changed. Notification webhooks,

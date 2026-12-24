@@ -103,11 +103,11 @@ namespace Bot.ChromeNs
                 ShopContext shop = null;
                 if (shopKey.Length > 0)
                 {
-                    shop = ShopContextLocator.ResolveRuntimeByShopKey(shopKey);
+                    shop = ShopContextLocator.ResolveRuntimeByShopId(shopKey);
                     // The supplied ShopKey is the authoritative identity. Resolve and enter
                     // that exact scope even when another shop is the ambient AsyncLocal context.
                     if (shop == null
-                        || !string.Equals(shop.ShopKey, shopKey, StringComparison.Ordinal))
+                        || !string.Equals(shop.ShopId, shopKey, StringComparison.Ordinal))
                         return null;
                 }
                 else if (current != null)
@@ -119,11 +119,11 @@ namespace Bot.ChromeNs
                     shop = ShopContextLocator.ResolveRuntimeBySellerNick(sellerNick);
                 }
 
-                if (shop == null || string.IsNullOrWhiteSpace(shop.ShopKey)
+                if (shop == null || string.IsNullOrWhiteSpace(shop.ShopId)
                     || (shopKey.Length == 0 && sellerNick.Length > 0
                         && !string.Equals((shop.SellerNick ?? string.Empty).Trim(), sellerNick, StringComparison.Ordinal))
                     || (shopKey.Length > 0
-                        && !string.Equals(shop.ShopKey, shopKey, StringComparison.Ordinal)))
+                        && !string.Equals(shop.ShopId, shopKey, StringComparison.Ordinal)))
                     return null;
 
                 using (ShopSettingsScope.Enter(shop, false))

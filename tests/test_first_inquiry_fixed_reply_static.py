@@ -328,7 +328,7 @@ def test_first_inquiry_delay_is_shop_scoped_persisted_and_verified_before_cloud_
     assert "Read back all three" in save
     assert "_firstInquiryFixedReplyDelaySeconds" in options
     assert "FirstInquiryFixedReplyService.Save(" in options
-    assert "FirstInquiryFixedReplyService.Load(shop.SellerNick, shop.ShopKey)" in sync
+    assert "FirstInquiryFixedReplyService.Load(shop.SellerNick, shop.ShopId)" in sync
     assert '"first_inquiry_fixed_reply_delay_seconds"' in sync
 
 

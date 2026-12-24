@@ -187,7 +187,7 @@ namespace Bot.ShopScope
 
         private static LogWriter GetOrCreateWriter(ShopContext shop)
         {
-            return Writers.GetOrAdd(shop.ShopKey, key =>
+            return Writers.GetOrAdd(shop.ShopId, key =>
             {
                 var path = Path.Combine(Paths.GetLogRoot(shop), "runtime.txt");
                 return new LogWriter(path, true, 8 * 1024 * 1024)
@@ -199,12 +199,12 @@ namespace Bot.ShopScope
 
         private static void EnsureShopLogWriters()
         {
-            foreach (var shop in ShopByKey.Values.Where(x => x != null && !string.IsNullOrWhiteSpace(x.ShopKey)).ToList())
+            foreach (var shop in ShopByKey.Values.Where(x => x != null && !string.IsNullOrWhiteSpace(x.ShopId)).ToList())
             {
                 try
                 {
                     var writer = GetOrCreateWriter(shop);
-                    if (LogReadyMarkers.TryAdd(shop.ShopKey, 0))
+                    if (LogReadyMarkers.TryAdd(shop.ShopId, 0))
                     {
                         try
                         {
@@ -215,7 +215,7 @@ namespace Bot.ShopScope
                             // Do not permanently mark a failed writer as initialized. The next
                             // timer pass must retry after a transient path/IO failure.
                             byte ignored;
-                            LogReadyMarkers.TryRemove(shop.ShopKey, out ignored);
+                            LogReadyMarkers.TryRemove(shop.ShopId, out ignored);
                             throw;
                         }
                     }
@@ -284,7 +284,7 @@ namespace Bot.ShopScope
                         || ambiguousSellerRefs.Contains(sellerRef)) return;
                     ShopContext existing;
                     if (nextBySellerRef.TryGetValue(sellerRef, out existing)
-                        && !string.Equals(existing.ShopKey, shop.ShopKey, StringComparison.Ordinal))
+                        && !string.Equals(existing.ShopId, shop.ShopId, StringComparison.Ordinal))
                     {
                         // A nickname/display name is not a ShopKey. Never route a log by a
                         // sellerRef that resolves to more than one shop.
@@ -299,8 +299,8 @@ namespace Bot.ShopScope
                     try
                     {
                         var shop = profile.ToContext();
-                        if (shop == null || string.IsNullOrWhiteSpace(shop.ShopKey)) continue;
-                        nextByKey[shop.ShopKey] = shop;
+                        if (shop == null || string.IsNullOrWhiteSpace(shop.ShopId)) continue;
+                        nextByKey[shop.ShopId] = shop;
                         // Keep both the authenticated seller nick and the UI display alias.
                         // DisplayName can be a shortened label and is not always the login nick.
                         AddSellerRefAlias(StableSellerRef(profile.SellerNick), shop);
@@ -308,7 +308,7 @@ namespace Bot.ShopScope
                     }
                     catch (Exception ex)
                     {
-                        var failedKey = (profile.ShopKey ?? string.Empty).Trim();
+                        var failedKey = (profile.ShopId ?? string.Empty).Trim();
                         if (failedKey.Length > 0) failedShopKeys.Add(failedKey);
                         var failedRef = StableSellerRef(profile.DisplayName);
                         if (failedRef.Length > 0) failedSellerRefs.Add(failedRef);
@@ -329,8 +329,8 @@ namespace Bot.ShopScope
                         {
                             if (seller.Length == 0) continue;
                             var shop = ShopIdentityResolver.Resolve(qn.Seller);
-                            if (shop == null || string.IsNullOrWhiteSpace(shop.ShopKey)) continue;
-                            nextByKey[shop.ShopKey] = shop;
+                            if (shop == null || string.IsNullOrWhiteSpace(shop.ShopId)) continue;
+                            nextByKey[shop.ShopId] = shop;
                             AddSellerRefAlias(sellerRef, shop);
                         }
                         catch (Exception ex)
@@ -365,7 +365,7 @@ namespace Bot.ShopScope
                 // snapshot. Current collisions above still remove and suppress ambiguous refs.
                 foreach (var pair in ShopBySellerRef)
                     if (!ambiguousSellerRefs.Contains(pair.Key)
-                        && nextByKey.ContainsKey(pair.Value.ShopKey)
+                        && nextByKey.ContainsKey(pair.Value.ShopId)
                         && !nextBySellerRef.ContainsKey(pair.Key))
                         nextBySellerRef[pair.Key] = pair.Value;
 

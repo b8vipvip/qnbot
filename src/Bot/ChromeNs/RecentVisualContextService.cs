@@ -89,7 +89,7 @@ namespace Bot.ChromeNs
         public static string BuildPromptAddon(string seller, string buyer, string currentQuestion)
         {
             var shop = ResolveShop(string.Empty, seller);
-            return shop == null ? string.Empty : BuildPromptAddon(shop.ShopKey, seller, buyer, currentQuestion);
+            return shop == null ? string.Empty : BuildPromptAddon(shop.ShopId, seller, buyer, currentQuestion);
         }
 
         public static string BuildPromptAddon(string shopKey, string seller, string buyer, string currentQuestion)
@@ -97,8 +97,8 @@ namespace Bot.ChromeNs
             var shop = ResolveShop(shopKey, seller);
             if (shop == null) return string.Empty;
             var allowWithdrawnContext = ExplicitlyReferencesWithdrawnImage(currentQuestion);
-            var items = LoadRecent(shop.ShopKey, seller, buyer, DateTime.Now.AddMinutes(-PromptWindowMinutes), DateTime.Now.AddMinutes(2), 12)
-                .Where(x => allowWithdrawnContext || !IsWithdrawnObservation(shop.ShopKey, seller, buyer, x))
+            var items = LoadRecent(shop.ShopId, seller, buyer, DateTime.Now.AddMinutes(-PromptWindowMinutes), DateTime.Now.AddMinutes(2), 12)
+                .Where(x => allowWithdrawnContext || !IsWithdrawnObservation(shop.ShopId, seller, buyer, x))
                 .OrderByDescending(x => SafeTime(x.ObservedAtTicks))
                 .Take(MaxPromptObservations)
                 .OrderBy(x => SafeTime(x.ObservedAtTicks))
@@ -115,7 +115,7 @@ namespace Bot.ChromeNs
                 var summary = CleanForPrompt(item.VisualSummary, 520);
                 var tags = CleanForPrompt(item.VisualTags, 220);
                 if (summary.Length == 0) continue;
-                var withdrawn = IsWithdrawnObservation(shop.ShopKey, seller, buyer, item);
+                var withdrawn = IsWithdrawnObservation(shop.ShopId, seller, buyer, item);
                 sb.Append("\n[").Append(at == DateTime.MinValue ? "时间未知" : at.ToString("HH:mm:ss"))
                     .Append(" 图片分析")
                     .Append(withdrawn ? "（已撤回，仅限买家明确引用时使用）" : string.Empty)
@@ -174,23 +174,23 @@ namespace Bot.ChromeNs
             var shop = ResolveShop(shopKey, seller);
             if (shop == null) return null;
             var observation = VisualKnowledgeLearningService.GetObservationForMessageKeys(
-                shop.ShopKey, seller, buyer, messageKeys);
+                shop.ShopId, seller, buyer, messageKeys);
             if (observation == null || string.IsNullOrWhiteSpace(observation.MessageKey)
                 || string.IsNullOrWhiteSpace(observation.MatchedImageKnowledgeId)
                 || string.IsNullOrWhiteSpace(observation.OcrImageSha256)
-                || IsWithdrawnObservation(shop.ShopKey, seller, buyer, observation))
+                || IsWithdrawnObservation(shop.ShopId, seller, buyer, observation))
                 return null;
 
             var imageMessageRef = VisualKnowledgeLearningService.BuildImageMessageEvidenceReference(
-                shop.ShopKey, observation.MessageKey);
+                shop.ShopId, observation.MessageKey);
             if (!VisualKnowledgeLearningService.IsCurrentMatchedImageEvidence(
-                shop.ShopKey, seller, observation.MatchedImageKnowledgeId,
+                shop.ShopId, seller, observation.MatchedImageKnowledgeId,
                 imageMessageRef, observation.OcrImageSha256))
                 return null;
 
             VisualImageKnowledgeMatch currentMatch;
             if (!VisualImageKnowledgeService.TryMatch(
-                    shop.ShopKey, seller, observation.OcrText, observation.OcrImageSha256,
+                    shop.ShopId, seller, observation.OcrText, observation.OcrImageSha256,
                     observation.OcrConfidence, out currentMatch)
                 || currentMatch == null
                 || !string.Equals(currentMatch.KnowledgeId, observation.MatchedImageKnowledgeId, StringComparison.Ordinal))
@@ -205,7 +205,7 @@ namespace Bot.ChromeNs
         {
             evidence = null;
             var shop = ResolveShop(string.Empty, seller);
-            return shop != null && TryGetRecentAccountEvidence(shop.ShopKey, seller, buyer, out evidence);
+            return shop != null && TryGetRecentAccountEvidence(shop.ShopId, seller, buyer, out evidence);
         }
 
         public static bool TryGetRecentAccountEvidence(
@@ -218,14 +218,14 @@ namespace Bot.ChromeNs
             var shop = ResolveShop(shopKey, seller);
             if (shop == null) return false;
             var items = LoadRecent(
-                    shop.ShopKey,
+                    shop.ShopId,
                     seller,
                     buyer,
                     DateTime.Now.AddMinutes(-PromptWindowMinutes),
                     DateTime.Now.AddMinutes(2),
                     20)
                 .Where(x => !string.IsNullOrWhiteSpace(x.MessageKey))
-                .Where(x => !IsWithdrawnObservation(shop.ShopKey, seller, buyer, x))
+                .Where(x => !IsWithdrawnObservation(shop.ShopId, seller, buyer, x))
                 .OrderByDescending(x => SafeTime(x.ObservedAtTicks))
                 .ToList();
 
@@ -235,7 +235,7 @@ namespace Bot.ChromeNs
                     (item.VisualSummary ?? string.Empty) + " " + (item.VisualTags ?? string.Empty),
                     1800);
                 string applicationName;
-                if (!HasConfiguredOfficialAppEvidence(shop.ShopKey, seller, combined, out applicationName))
+                if (!HasConfiguredOfficialAppEvidence(shop.ShopId, seller, combined, out applicationName))
                     continue;
 
                 var nicknameMatch = AccountNicknameRegex.Match(combined);
@@ -272,7 +272,7 @@ namespace Bot.ChromeNs
             evidence = string.Empty;
             var shop = ResolveShop(string.Empty, seller);
             return shop != null && TrySatisfyOrderPhotoRequirement(
-                shop.ShopKey, seller, buyer, guidanceText, orderEventTime,
+                shop.ShopId, seller, buyer, guidanceText, orderEventTime,
                 out evidence);
         }
 
@@ -316,7 +316,7 @@ namespace Bot.ChromeNs
             string humanEvidence;
             string humanApplicationName;
             if (TryFindHumanConfiguredAppConfirmation(
-                shop.ShopKey, seller, buyer, since, until,
+                shop.ShopId, seller, buyer, since, until,
                 out humanApplicationName, out humanEvidence))
             {
                 applicationName = humanApplicationName;
@@ -326,8 +326,8 @@ namespace Bot.ChromeNs
 
             // This is deliberately a read-only, non-blocking cache lookup. It never starts a
             // second vision request and never serializes order handling behind a slow AI task.
-            var items = LoadRecent(shop.ShopKey, seller, buyer, since, until, 20)
-                .Where(x => !IsWithdrawnObservation(shop.ShopKey, seller, buyer, x))
+            var items = LoadRecent(shop.ShopId, seller, buyer, since, until, 20)
+                .Where(x => !IsWithdrawnObservation(shop.ShopId, seller, buyer, x))
                 .OrderByDescending(x => SafeTime(x.ObservedAtTicks))
                 .ToList();
             foreach (var item in items)
@@ -336,14 +336,14 @@ namespace Bot.ChromeNs
                 VisualUnderstandingRuleEntity matchedRule;
                 string candidateApplicationName;
                 if (!VisualUnderstandingRuleService.TryResolveConfiguredApplication(
-                    shop.ShopKey, seller, combined, out candidateApplicationName, out matchedRule))
+                    shop.ShopId, seller, combined, out candidateApplicationName, out matchedRule))
                     continue;
 
                 // The newest observation for a configured application is authoritative.
                 // If it is a built-in, third-party or otherwise unverified UI, do not fall
                 // back to an older qualifying image from an earlier topic/device.
                 if (!HasConfiguredOfficialAppEvidence(
-                    shop.ShopKey, seller, combined, out candidateApplicationName))
+                    shop.ShopId, seller, combined, out candidateApplicationName))
                     return false;
 
                 applicationName = candidateApplicationName;
@@ -500,7 +500,7 @@ namespace Bot.ChromeNs
                     typeof(VisualKnowledgeObservationEntity),
                     "where ShopKey = ? and Seller = ? and ObservedAtTicks >= ? and ObservedAtTicks <= ? order by ObservedAtTicks desc limit "
                         + Math.Max(1, Math.Min(50, limit)),
-                    shop.ShopKey,
+                    shop.ShopId,
                     seller,
                     since.Ticks,
                     until.Ticks) ?? new List<object>())
@@ -528,7 +528,7 @@ namespace Bot.ChromeNs
             {
                 ShopContext shop;
                 if (shopKey.Length > 0)
-                    shop = ShopContextLocator.ResolveRuntimeByShopKey(shopKey);
+                    shop = ShopContextLocator.ResolveRuntimeByShopId(shopKey);
                 else
                 {
                     var current = ShopSettingsScope.Current;
@@ -537,9 +537,9 @@ namespace Bot.ChromeNs
                         ? current
                         : ShopContextLocator.ResolveRuntimeBySellerNick(seller);
                 }
-                if (shop == null || string.IsNullOrWhiteSpace(shop.ShopKey)
+                if (shop == null || string.IsNullOrWhiteSpace(shop.ShopId)
                     || !string.Equals(shop.SellerNick, seller, StringComparison.Ordinal)
-                    || (shopKey.Length > 0 && !string.Equals(shop.ShopKey, shopKey, StringComparison.Ordinal)))
+                    || (shopKey.Length > 0 && !string.Equals(shop.ShopId, shopKey, StringComparison.Ordinal)))
                     return null;
                 return shop;
             }

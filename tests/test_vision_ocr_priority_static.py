@@ -149,7 +149,7 @@ def test_ocr_and_priority_connections_use_authoritative_shopkey_not_ambient_nick
     local_ocr = read("src/Bot/ChromeNs/LocalOcrService.cs")
     priority = read("src/Bot/ChromeNs/VisionOcrPriorityService.cs")
     for source in (local_ocr, priority):
-        assert "ShopContextLocator.ResolveRuntimeByShopKey(shopKey)" in source
+        assert "ShopContextLocator.ResolveRuntimeByShopId(shopKey)" in source
         assert "shopKey.Length == 0 && sellerNick.Length > 0" in source
         assert "current != null && !string.Equals(current.ShopKey, shopKey" not in source
 

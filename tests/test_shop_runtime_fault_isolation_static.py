@@ -27,7 +27,7 @@ def test_single_shop_log_writer_failure_is_retried_without_blocking_other_shops(
     assert "foreach (var shop in ShopByKey.Values" in writers
     assert "catch (Exception ex)" in writers
     assert "单店运行日志初始化失败，继续处理其他店铺" in writers
-    assert "LogReadyMarkers.TryRemove(shop.ShopKey, out ignored);" in writers
+    assert "LogReadyMarkers.TryRemove(shop.ShopId, out ignored);" in writers
 
 
 def test_shopkey_validation_never_resets_or_rebinds_local_shop_data():
@@ -53,6 +53,6 @@ def test_shop_identity_cache_keeps_last_known_aliases_for_offline_but_registered
         "// Apply the completed snapshot", 1
     )[0]
     assert "foreach (var pair in ShopBySellerRef)" in preserve
-    assert "nextByKey.ContainsKey(pair.Value.ShopKey)" in preserve
+    assert "nextByKey.ContainsKey(pair.Value.ShopId)" in preserve
     assert "!ambiguousSellerRefs.Contains(pair.Key)" in preserve
     assert "runtimeSnapshotSucceeded" not in refresh
