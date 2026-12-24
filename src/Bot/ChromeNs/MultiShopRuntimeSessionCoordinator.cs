@@ -64,11 +64,11 @@ namespace Bot.ChromeNs
 
         internal static bool EnsureShopBinding(ShopContext shop)
         {
-            if (shop == null || string.IsNullOrWhiteSpace(shop.ShopKey)) return false;
+            if (shop == null || string.IsNullOrWhiteSpace(shop.ShopId)) return false;
             // DisplayName is presentation data and may differ from Nick or be
-            // shared by several shops. Resolve the exact persisted identity instead
+            // shared by several shops. Resolve the exact persisted ShopId instead
             // of selecting an arbitrary QN instance by a display string.
-            var qn = ShopContextLocator.FindConnectedQnByShopKey(shop.ShopKey);
+            var qn = ShopContextLocator.FindConnectedQnByShopId(shop.ShopId);
             if (qn == null || qn.Rpa == null || !ActiveShopSessionRegistry.IsActive(qn)) return false;
             var ok = qn.Rpa.EnsureSellerDeskBinding(true);
             SyncAttachedUi(qn);
