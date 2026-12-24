@@ -131,12 +131,20 @@ namespace Bot.Knowledge
             wnd.Show();
         }
 
+        // Legacy entry point retained; the supplied value is a non-secret ShopId.
         public static void ShowManagerAndLocate(
             Window owner, string seller, string buyer, string question, string answer,
             string shopKey = "")
         {
+            ShowManagerAndLocateByShopId(owner, seller, buyer, question, answer, shopKey);
+        }
+
+        public static void ShowManagerAndLocateByShopId(
+            Window owner, string seller, string buyer, string question, string answer,
+            string shopId = "")
+        {
             KnowledgeCenterV2UiBridge.ShowBotReplySearch(
-                owner, seller, buyer, question, answer, shopKey);
+                owner, seller, buyer, question, answer, shopId);
         }
     }
 
