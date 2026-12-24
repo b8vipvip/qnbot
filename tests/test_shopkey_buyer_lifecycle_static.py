@@ -147,8 +147,8 @@ def test_native_desk_registry_uses_shopkey_for_window_and_composer_ownership():
     desk = read("src/Bot/Automation/ChatDeskNs/Desk.cs")
     robot_ui = read("src/Bot/AssistWindow/Widget/Robot/CtlRobot.MultiShopSession.cs")
 
-    assert "ConcurrentDictionary<string, int> ShopToHwnd" in registry
-    assert "ConcurrentDictionary<int, string> ActiveShopByHwnd" in registry
+    assert "ConcurrentDictionary<string, int> ShopIdToHwnd" in registry
+    assert "ConcurrentDictionary<int, string> ActiveShopIdByHwnd" in registry
     assert "FindSellerDeskByShopId(seller, ResolveUniqueShopId(seller))" in registry
     assert "IsSellerForDeskByShopId(Desk desk, string seller, string shopId)" in registry
     assert "Desk desk, string seller, string evidence, string shopId, bool allowRebind = false" in registry
