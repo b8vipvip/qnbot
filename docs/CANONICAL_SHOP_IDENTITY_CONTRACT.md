@@ -130,3 +130,8 @@ Native Desk ownership and RPA binding use canonical ShopId for all internal map 
 ## 2026-12-24 — Knowledge Center V2 shell
 
 Knowledge Center V2 shell and overview routing use canonical ShopId for internal state, exact shop resolution, active-shop comparisons, and tenant-scoped service calls. `RequestedShopKey`, `ResolveShopKey`, and `RequireExactShop` remain compatibility boundaries only and carry ShopId, not ShopAccessKey. Historical persistence, file paths, JSON, and tenant keys remain unchanged.
+
+
+## 2026-12-24 — Chat History scan UI
+
+The Chat History scan UI uses canonical ShopId for its in-memory scope and exact tenant resolution. It refuses writes unless the seller and resolved ShopId match. Historical import and persistence schema remain unchanged.
