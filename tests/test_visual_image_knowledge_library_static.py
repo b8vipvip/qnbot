@@ -334,4 +334,3 @@ def test_auto_import_uses_canonical_shop_id_in_memory_and_legacy_shop_key_storag
     assert "public string ShopKey { get; set; }" in auto
     assert "ShopKey text not null" in auto
     assert "where JobId = ?" in auto
-    assert "where ShopKey = ?" not in auto or "ShopKey" in auto
