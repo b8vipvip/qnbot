@@ -54,7 +54,7 @@ def test_three_delays_round_trip_through_shop_scoped_web_sync():
     assert "cfg.KnowledgeDirectReplyDelaySeconds = v" in sync
     assert "cfg.OrderPlacedReplyDelaySeconds = v" in sync
     assert "FirstInquiryFixedReplyService.Save(" in sync
-    assert "shop.SellerNick, shop.ShopKey" in sync
+    assert "shop.SellerNick, shop.ShopId" in sync
     assert "qianniu-bot-web-auto-reply-rules/3.0" in sync
 
 
