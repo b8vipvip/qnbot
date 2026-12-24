@@ -30,6 +30,10 @@ namespace Bot.ChromeNs
         // The value is the canonical non-secret shop identity, never an access credential.
         [JsonProperty("ShopKey")]
         public string ShopId { get; set; }
+
+        // Source compatibility for older callers; the serialized field remains ShopKey.
+        [JsonIgnore]
+        public string ShopKey { get { return ShopId; } set { ShopId = value; } }
         public string Seller { get; set; }
         public string Buyer { get; set; }
         public string OrderId { get; set; }
