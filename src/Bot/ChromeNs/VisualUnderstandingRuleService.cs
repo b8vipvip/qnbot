@@ -47,23 +47,23 @@ namespace Bot.ChromeNs
         private static readonly object Sync = new object();
         private static bool _ready;
 
-        public static List<VisualUnderstandingRuleEntity> Load(string shopKey, string seller)
+        public static List<VisualUnderstandingRuleEntity> Load(string shopId, string seller)
         {
-            EnsureScope(shopKey, seller);
+            EnsureScope(shopId, seller);
             EnsureSchema();
-            EnsureDefaultMobileAccountTemplate(shopKey, seller);
+            EnsureDefaultMobileAccountTemplate(shopId, seller);
             lock (Sync)
                 return (DbHelper.Db.Select(typeof(VisualUnderstandingRuleEntity),
-                    "where ShopKey = ? and Seller = ? order by UpdatedAtTicks desc", shopKey, seller)
+                    "where ShopKey = ? and Seller = ? order by UpdatedAtTicks desc", shopId, seller)
                     ?? new List<object>()).OfType<VisualUnderstandingRuleEntity>().ToList();
         }
 
-        public static void Save(string shopKey, string seller, VisualUnderstandingRuleEntity rule)
+        public static void Save(string shopId, string seller, VisualUnderstandingRuleEntity rule)
         {
-            EnsureScope(shopKey, seller);
+            EnsureScope(shopId, seller);
             if (rule == null) throw new ArgumentNullException("rule");
             rule.EntityId = string.IsNullOrWhiteSpace(rule.EntityId) ? Guid.NewGuid().ToString("N") : rule.EntityId.Trim();
-            rule.ShopKey = shopKey;
+            rule.ShopKey = shopId;
             rule.Seller = seller;
             rule.Name = Clean(rule.Name, 120);
             rule.AppName = Clean(rule.AppName, 120);
@@ -83,7 +83,7 @@ namespace Bot.ChromeNs
             {
                 var old = (DbHelper.Db.Select(typeof(VisualUnderstandingRuleEntity),
                     "where EntityId = ? and ShopKey = ? and Seller = ? limit 1",
-                    rule.EntityId, shopKey, seller) ?? new List<object>())
+                    rule.EntityId, shopId, seller) ?? new List<object>())
                     .OfType<VisualUnderstandingRuleEntity>().FirstOrDefault();
                 var now = DateTime.Now.Ticks;
                 if (old == null) rule.CreatedAtTicks = now;
@@ -93,15 +93,15 @@ namespace Bot.ChromeNs
             }
         }
 
-        public static bool Delete(string shopKey, string seller, string id)
+        public static bool Delete(string shopId, string seller, string id)
         {
-            EnsureScope(shopKey, seller);
+            EnsureScope(shopId, seller);
             EnsureSchema();
             lock (Sync)
             {
                 var rows = (DbHelper.Db.Select(typeof(VisualUnderstandingRuleEntity),
                     "where EntityId = ? and ShopKey = ? and Seller = ? limit 1",
-                    (id ?? string.Empty).Trim(), shopKey, seller) ?? new List<object>())
+                    (id ?? string.Empty).Trim(), shopId, seller) ?? new List<object>())
                     .OfType<VisualUnderstandingRuleEntity>().ToList();
                 if (rows.Count == 0) return false;
                 // Keep the generic template as a disabled row so it is not silently
@@ -113,13 +113,13 @@ namespace Bot.ChromeNs
             }
         }
 
-        public static bool TryMatch(string shopKey, string seller, string ocrText, out VisualUnderstandingMatch match)
+        public static bool TryMatch(string shopId, string seller, string ocrText, out VisualUnderstandingMatch match)
         {
             match = null;
-            EnsureScope(shopKey, seller);
+            EnsureScope(shopId, seller);
             ocrText = (ocrText ?? string.Empty).Trim();
             if (ocrText.Length < 4) return false;
-            var rules = Load(shopKey, seller).Where(x => x.Enabled).ToList();
+            var rules = Load(shopId, seller).Where(x => x.Enabled).ToList();
             var normalizedOcrText = NormalizeApplicationText(ocrText);
             VisualUnderstandingRuleEntity best = null;
             double bestScore = 0;
@@ -161,7 +161,7 @@ namespace Bot.ChromeNs
                 ExtractedFields = fields,
                 ContextText = context
             };
-            Log.Info("OCR 命中视觉理解预设: shopRef=" + MyWebSocketServer.DiagnosticRef("shop", shopKey)
+            Log.Info("OCR 命中视觉理解预设: shopRef=" + MyWebSocketServer.DiagnosticRef("shop", shopId)
                 + ", ruleId=" + best.EntityId + ", fields=" + fields.Count);
             return true;
         }
@@ -174,17 +174,17 @@ namespace Bot.ChromeNs
                     .ToString(Newtonsoft.Json.Formatting.None)))).Replace("-", "").ToLowerInvariant();
         }
 
-        internal static bool IsMatchCurrent(string shopKey, string seller, string ocrText, string id, string fingerprint)
+        internal static bool IsMatchCurrent(string shopId, string seller, string ocrText, string id, string fingerprint)
         {
             if (string.IsNullOrWhiteSpace(id) || string.IsNullOrWhiteSpace(fingerprint)) return false;
             VisualUnderstandingMatch current;
-            return TryMatch(shopKey, seller, ocrText, out current)
+            return TryMatch(shopId, seller, ocrText, out current)
                 && string.Equals(current.RuleId, id, StringComparison.Ordinal)
                 && string.Equals(current.RuleFingerprint, fingerprint, StringComparison.Ordinal);
         }
 
         public static bool TryResolveConfiguredApplication(
-            string shopKey,
+            string shopId,
             string seller,
             string visualText,
             out string applicationName,
@@ -192,11 +192,11 @@ namespace Bot.ChromeNs
         {
             applicationName = string.Empty;
             matchedRule = null;
-            EnsureScope(shopKey, seller);
+            EnsureScope(shopId, seller);
             var normalizedText = NormalizeApplicationText(visualText);
             if (normalizedText.Length == 0) return false;
 
-            foreach (var rule in Load(shopKey, seller).Where(x => x != null && x.Enabled))
+            foreach (var rule in Load(shopId, seller).Where(x => x != null && x.Enabled))
             {
                 foreach (var name in SplitApplicationNames(rule.AppName))
                 {
@@ -291,22 +291,22 @@ namespace Bot.ChromeNs
                 .Select(x => x.Trim()).Where(x => x.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         }
 
-        private static void EnsureScope(string shopKey, string seller)
+        private static void EnsureScope(string shopId, string seller)
         {
-            shopKey = (shopKey ?? string.Empty).Trim();
+            shopId = (shopId ?? string.Empty).Trim();
             seller = (seller ?? string.Empty).Trim();
-            if (shopKey.Length == 0 || seller.Length == 0) throw new InvalidOperationException("缺少店铺身份，拒绝访问视觉理解规则。");
-            var shop = ShopContextLocator.ResolveRuntimeByShopKey(shopKey);
+            if (shopId.Length == 0 || seller.Length == 0) throw new InvalidOperationException("缺少店铺身份，拒绝访问视觉理解规则。");
+            var shop = ShopContextLocator.ResolveRuntimeByShopId(shopId);
             if (shop == null || !string.Equals(shop.SellerNick, seller, StringComparison.Ordinal))
-                throw new InvalidOperationException("视觉理解规则的 ShopKey 与店铺身份不匹配。");
+                throw new InvalidOperationException("视觉理解规则的 ShopId 与店铺身份不匹配。");
         }
 
-        private static void EnsureDefaultMobileAccountTemplate(string shopKey, string seller)
+        private static void EnsureDefaultMobileAccountTemplate(string shopId, string seller)
         {
             lock (Sync)
             {
                 var rules = (DbHelper.Db.Select(typeof(VisualUnderstandingRuleEntity),
-                    "where ShopKey = ? and Seller = ?", shopKey, seller) ?? new List<object>())
+                    "where ShopKey = ? and Seller = ?", shopId, seller) ?? new List<object>())
                     .OfType<VisualUnderstandingRuleEntity>().ToList();
 
                 // One-time conversion is limited to the byte-for-byte legacy seed values.
@@ -319,7 +319,7 @@ namespace Bot.ChromeNs
                     legacy.UpdatedAtTicks = DateTime.Now.Ticks;
                     DbHelper.Db.SaveRecordsInTransaction(new List<object> { legacy });
                     rules = (DbHelper.Db.Select(typeof(VisualUnderstandingRuleEntity),
-                        "where ShopKey = ? and Seller = ?", shopKey, seller) ?? new List<object>())
+                        "where ShopKey = ? and Seller = ?", shopId, seller) ?? new List<object>())
                         .OfType<VisualUnderstandingRuleEntity>().ToList();
                 }
 
@@ -330,7 +330,7 @@ namespace Bot.ChromeNs
                 var template = new VisualUnderstandingRuleEntity
                 {
                     EntityId = Guid.NewGuid().ToString("N"),
-                    ShopKey = shopKey,
+                    ShopKey = shopId,
                     Seller = seller,
                     CreatedAtTicks = now,
                     UpdatedAtTicks = now
