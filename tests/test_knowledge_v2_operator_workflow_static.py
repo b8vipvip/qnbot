@@ -76,7 +76,7 @@ def test_removed_ai_one_sentence_toolbar_keeps_parser_and_add_only_repository_sa
     recordsPage = read("src/Bot/Knowledge/KnowledgeCenterV2RecordsPage.cs")
     assert "KnowledgeEngineV2Repository.Save(seller, record)" not in ui
     assert "TryAddHistoryImportRecord(_seller, record)" in recordsPage
-    assert "ShopContextLocator.ResolveRuntimeByShopKey(_shopKey)" in recordsPage
+    assert "ShopContextLocator.ResolveRuntimeByShopId(_shopId)" in recordsPage
     assert "TryAddHistoryImportRecords(seller" in wrapper
     assert "LoadSuppressedKnowledgeRecords(state)" in batch
     assert "HasOverlappingSuppressedKnowledge(suppressedRecords, record)" in batch
