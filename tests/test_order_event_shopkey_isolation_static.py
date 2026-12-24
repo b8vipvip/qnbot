@@ -21,8 +21,8 @@ def test_order_event_hub_uses_canonical_shopid_without_changing_durable_json():
 def test_order_event_fallback_routes_to_exact_shop_and_qn():
     source = read("src/Bot/ChromeNs/BotActivityCoordinator.cs")
     assert "private static QN ResolveQn(string shopKey)" in source
-    assert "FindConnectedQnByShopKey(shopKey)" in source
-    assert "ResolveRuntimeByShopKey(snapshot.ShopKey)" in source
+    assert "FindConnectedQnByShopId(shopKey)" in source
+    assert "ResolveRuntimeByShopId(snapshot.ShopKey)" in source
     assert "runtimeShop.ShopKey, snapshot.ShopKey" in source
     assert "ShopKey = snapshot.ShopKey" in source
     assert "BuildOrderEventFallbackReservationKey(snapshot.ShopKey" in source
