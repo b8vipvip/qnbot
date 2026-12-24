@@ -280,7 +280,7 @@ namespace Bot.ChromeNs
 
         private CDPClient ResolvePreferredRuntimeClient()
         {
-            var shopId = (ShopId ?? string.Empty).Trim();
+            var shopKey = (ShopId ?? string.Empty).Trim();
             if (shopKey.Length == 0) return null;
 
             string preferredSession;
@@ -343,7 +343,7 @@ namespace Bot.ChromeNs
                 || DuplicateCdpInboundRecoveryBridge.IsSessionIdentityTransitioning(sessionId))
                 return false;
 
-            var shopId = (ShopId ?? string.Empty).Trim();
+            var shopKey = (ShopId ?? string.Empty).Trim();
             var server = MyWebSocketServer.WSocketSvrInst;
             return shopKey.Length > 0
                 && server != null
@@ -400,7 +400,7 @@ namespace Bot.ChromeNs
             {
                 var jo = JObject.Parse(response ?? "{}");
                 var sellerNick = Convert.ToString(jo["loginNick"] ?? string.Empty).Trim();
-                var shopId = (ShopId ?? string.Empty).Trim();
+                var shopKey = (ShopId ?? string.Empty).Trim();
                 if (shopKey.Length == 0) return;
                 var qn = QN.FindExistingByShopKey(shopKey);
                 if (qn == null) return;
@@ -726,7 +726,7 @@ namespace Bot.ChromeNs
             }
             catch { }
             var server = MyWebSocketServer.WSocketSvrInst;
-            var sessionShopId = (ShopId ?? string.Empty).Trim();
+            var sessionShopKey = (ShopId ?? string.Empty).Trim();
             if (server == null || shopKey.Length == 0
                 || !string.Equals(sessionShopKey, shopKey, StringComparison.Ordinal)
                 || !server.IsAuthoritativeShopSession(shopKey, SessionId))
@@ -764,7 +764,7 @@ namespace Bot.ChromeNs
             try { shop = ShopContextLocator.ResolveRuntimeBySellerIdentity(localUser.LoginID); }
             catch { return; }
             var server = MyWebSocketServer.WSocketSvrInst;
-            var boundShopId = (ShopId ?? string.Empty).Trim();
+            var boundShopKey = (ShopId ?? string.Empty).Trim();
             if (server == null || shop == null || string.IsNullOrWhiteSpace(shop.ShopId)
                 || !string.Equals(boundShopKey, shop.ShopId, StringComparison.Ordinal)
                 || !server.IsAuthoritativeShopSession(shop.ShopId, SessionId))
@@ -919,12 +919,12 @@ namespace Bot.ChromeNs
             {
                 throw new Exception("GetCurrentLoginID 返回为空，可能不是千牛聊天 WebView。session=" + SessionId);
             }
-            var boundShopId = (ShopId ?? string.Empty).Trim();
+            var boundShopKey = (ShopId ?? string.Empty).Trim();
             if (boundShopKey.Length > 0)
             {
                 try
                 {
-                    var resolvedShopId = ShopContextLocator.ResolveRuntimeBySellerIdentity(user.Result).ShopId;
+                    var resolvedShopKey = ShopContextLocator.ResolveRuntimeBySellerIdentity(user.Result).ShopId;
                     if (!string.Equals(boundShopKey, resolvedShopKey, StringComparison.Ordinal))
                     {
                         IsShopIdentityRetired = true;
