@@ -28,7 +28,7 @@ namespace Bot.Knowledge
     internal sealed class KnowledgeV2SandboxConversation : UserControl
     {
         private readonly string _seller;
-        private readonly string _shopKey;
+        private readonly string _shopId;
         private readonly StackPanel _transcript;
         private readonly ScrollViewer _scroll;
         private readonly TextBox _input;
@@ -61,7 +61,7 @@ namespace Bot.Knowledge
         internal KnowledgeV2SandboxConversation(string seller, string shopKey)
         {
             _seller = (seller ?? string.Empty).Trim();
-            _shopKey = (shopKey ?? string.Empty).Trim();
+            _shopId = (shopKey ?? string.Empty).Trim();
             _syntheticBuyer = NewBuyerIdentity();
             // The conversation is the primary viewport. Optional settings,
             // knowledge teaching and diagnostics are folded away by default,
@@ -853,14 +853,14 @@ namespace Bot.Knowledge
 
         private ShopContext RequireShop()
         {
-            if (string.IsNullOrWhiteSpace(_shopKey))
-                throw new InvalidOperationException("模拟对话缺少精确 ShopKey。");
-            var shop = ShopContextLocator.ResolveRuntimeByShopKey(_shopKey);
+            if (string.IsNullOrWhiteSpace(_shopId))
+                throw new InvalidOperationException("模拟对话缺少精确 ShopId。");
+            var shop = ShopContextLocator.ResolveRuntimeByShopId(_shopId);
             if (shop == null || !shop.HasStableSellerId
-                || !string.Equals(shop.ShopKey, _shopKey, StringComparison.Ordinal)
+                || !string.Equals(shop.ShopId, _shopId, StringComparison.Ordinal)
                 || (!DirectOrderIdentityResolver.IdentityEquals(shop.SellerNick, _seller)
                     && !DirectOrderIdentityResolver.IdentityEquals(shop.DisplayName, _seller)))
-                throw new InvalidOperationException("模拟对话的 Seller/ShopKey 不匹配。");
+                throw new InvalidOperationException("模拟对话的 Seller/ShopId 不匹配。");
             return shop;
         }
 
@@ -1008,7 +1008,7 @@ namespace Bot.Knowledge
                     + "\n已召回知识候选（仅供判断，不一定适用）：\n"
                     + (candidates ?? "").Substring(0, Math.Min(2400, (candidates ?? "").Length));
                 var vision = new VisionRequestService().PreviewSandboxImageAsync(
-                    _shopKey, _seller, imagePath, question, visionContext, CancellationToken.None)
+                    _shopId, _seller, imagePath, question, visionContext, CancellationToken.None)
                     .GetAwaiter().GetResult();
                 return new SandboxAiResult
                 {
