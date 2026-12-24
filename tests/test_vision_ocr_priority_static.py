@@ -80,13 +80,13 @@ def test_ai_first_yields_before_ocr_direct_reply_but_keeps_no_ai_fallback():
 def test_server_ocr_runs_before_knowledge_readiness_and_uses_shopkey():
     decision = read("src/Bot/ChromeNs/OcrFirstKnowledgeDecisionService.cs")
     vision_gate = read("src/Bot/ChromeNs/VisionMessageDecision.cs")
-    prewarm = decision.index("PrepareForVision(task.ShopKey, knowledgeSeller)")
+    prewarm = decision.index("PrepareForVision(task.ShopId, knowledgeSeller)")
     ocr_call = decision.index("LocalOcrService.TryRecognizeAsync")
     knowledge_gate = decision.index("KnowledgeEngineV2Service.ResolveWithEvidence(")
     assert prewarm < ocr_call < knowledge_gate
-    assert "task.ShopKey," in decision
-    assert "task.Message, null, cancellationToken, task.ShopKey, task.BrowserClient" in decision
-    assert "ShopContextLocator.ResolveRuntimeByShopKey(task.ShopKey)" in decision
+    assert "task.ShopId," in decision
+    assert "task.Message, null, cancellationToken, task.ShopId, task.BrowserClient" in decision
+    assert "ShopContextLocator.ResolveRuntimeByShopKey(task.ShopId)" in decision
     assert "LocalOcrService.IsServerOcrConfigured(shop.SellerNick, shopKey)" in vision_gate
     assert "CanUseServerOcr(shopKey)" in vision_gate
     assert "HasAuthoritativeShopScope(shopKey)" in vision_gate
@@ -99,7 +99,7 @@ def test_server_ocr_runs_before_knowledge_readiness_and_uses_shopkey():
 def test_ai_first_multimodal_path_still_attaches_shop_scoped_server_ocr():
     vision = read("src/Bot/ChromeNs/VisionRequestService.cs")
     resolver = read("src/Bot/ChromeNs/VisionImageResolver.cs")
-    assert "image.LocalCachePath, task.SellerNick, task.ShopKey, cts.Token" in vision
+    assert "image.LocalCachePath, task.SellerNick, task.ShopId, cts.Token" in vision
     assert "ResolveAsync(message, endpoint, cancellationToken, shopKey, browserClient)" in resolver
 
 
