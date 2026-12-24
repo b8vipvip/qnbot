@@ -150,7 +150,7 @@ namespace Bot.ChromeNs
                 return;
             }
             var runtimeSeller = qn.Seller == null ? string.Empty : (qn.Seller.Nick ?? string.Empty).Trim();
-            if (shop == null || string.IsNullOrWhiteSpace(shop.ShopKey)
+            if (shop == null || string.IsNullOrWhiteSpace(shop.ShopId)
                 || !string.Equals(shop.SellerNick, runtimeSeller, StringComparison.Ordinal))
             {
                 Log.Info("receiveNewMsg订单卡片店铺身份不一致，已跳过: seller=" + runtimeSeller);
@@ -174,7 +174,7 @@ namespace Bot.ChromeNs
                         var messageSeller = DirectOrderIdentityResolver.ResolveSeller(qn, message, null);
                         if (!DirectOrderIdentityResolver.IdentityEquals(shop.SellerNick, messageSeller))
                         {
-                            Log.Info("receiveNewMsg订单卡片卖家身份与来源店铺不一致，已跳过: shop=" + shop.ShopKey);
+                            Log.Info("receiveNewMsg订单卡片卖家身份与来源店铺不一致，已跳过: shop=" + shop.ShopId);
                             continue;
                         }
                         await qn.ProcessDirectOrderMessageAsync(
@@ -209,7 +209,7 @@ namespace Bot.ChromeNs
                 return;
             }
             var runtimeSeller = (qn.Seller.Nick ?? string.Empty).Trim();
-            if (shop == null || string.IsNullOrWhiteSpace(shop.ShopKey)
+            if (shop == null || string.IsNullOrWhiteSpace(shop.ShopId)
                 || !string.Equals(shop.SellerNick, runtimeSeller, StringComparison.Ordinal))
             {
                 Log.Info("消息中心订单通知店铺身份不一致，已跳过: seller=" + runtimeSeller);
@@ -217,7 +217,7 @@ namespace Bot.ChromeNs
             }
 
             var hash = Hash(raw);
-            var reservationKey = shop.ShopKey + "#" + hash;
+            var reservationKey = shop.ShopId + "#" + hash;
             CleanupReservations();
             DateTime until;
             if (RawReservations.TryGetValue(reservationKey, out until) && until >= DateTime.Now) return;
@@ -239,7 +239,7 @@ namespace Bot.ChromeNs
                 if (!DirectOrderIdentityResolver.IdentityEquals(shop.SellerNick, envelope.Seller))
                 {
                     Log.Info("消息中心订单通知卖家身份与来源千牛会话不一致，已跳过: shop="
-                        + shop.ShopKey + ", orderId=" + envelope.OrderId);
+                        + shop.ShopId + ", orderId=" + envelope.OrderId);
                     return;
                 }
 
@@ -298,7 +298,7 @@ namespace Bot.ChromeNs
                     + ", buyer=" + buyer + ", error=" + ex.Message);
                 return;
             }
-            if (shop == null || string.IsNullOrWhiteSpace(shop.ShopKey)
+            if (shop == null || string.IsNullOrWhiteSpace(shop.ShopId)
                 || !string.Equals(shop.SellerNick, seller, StringComparison.Ordinal))
             {
                 Log.Info("右侧订单面板兜底来源店铺与卖家昵称不一致，已跳过: seller=" + seller
@@ -314,8 +314,8 @@ namespace Bot.ChromeNs
             if (!string.IsNullOrWhiteSpace(normalizedBuyer)) buyer = normalizedBuyer;
             // Same seller/buyer nicknames can exist in different shops. Scope both the
             // reservation and the async retry generation by the exact QN ShopKey.
-            var key = shop.ShopKey + "#" + NormalizeIdentityKey(seller) + "#" + NormalizeIdentityKey(buyer);
-            var capturedShopKey = shop.ShopKey;
+            var key = shop.ShopId + "#" + NormalizeIdentityKey(seller) + "#" + NormalizeIdentityKey(buyer);
+            var capturedShopId = shop.ShopId;
 
             var version = Interlocked.Increment(ref _visiblePanelScanVersion);
             VisiblePanelScanVersions[key] = version;
@@ -336,7 +336,7 @@ namespace Bot.ChromeNs
                         try { currentShop = ShopContextLocator.ResolveRuntimeBySeller(qn); }
                         catch { return; }
                         if (currentShop == null
-                            || !string.Equals(currentShop.ShopKey, capturedShopKey, StringComparison.Ordinal)
+                            || !string.Equals(currentShop.ShopKey, capturedShopId, StringComparison.Ordinal)
                             || !string.Equals(currentShop.SellerNick, seller, StringComparison.Ordinal))
                             return;
 
@@ -653,7 +653,7 @@ namespace Bot.ChromeNs
         public static bool IsMessageFromShop(QNChatMessage message, ShopContext shop)
         {
             if (message == null || message.fromid == null || message.toid == null
-                || shop == null || string.IsNullOrWhiteSpace(shop.ShopKey)
+                || shop == null || string.IsNullOrWhiteSpace(shop.ShopId)
                 || string.IsNullOrWhiteSpace(shop.SellerNick)) return false;
             var seller = shop.SellerNick.Trim();
             var fromIsSeller = IdentityEquals(message.fromid.nick, seller);
