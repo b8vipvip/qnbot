@@ -13,7 +13,7 @@ namespace Bot.ChromeNs
 {
     /// <summary>
     /// Bridges the already-authoritative, durable OrderEventHub ledger into the auto-delivery queue.
-    /// A per-ShopKey cursor prevents same-nickname shops from consuming each other's orders and prevents retroactive shipping,
+    /// A per-ShopId cursor prevents same-nickname shops from consuming each other's orders and prevents retroactive shipping,
     /// while still allowing a crash between event acceptance and queue persistence to recover after
     /// the next startup.
     /// </summary>
@@ -34,10 +34,11 @@ namespace Bot.ChromeNs
 
         private sealed class SellerCursor
         {
-            // Historical ShopKey JSON field is a durable ShopId compatibility alias.
-            public string ShopKey { get; set; }
+            // Keep the historical JSON property name while using ShopId in memory.
+            [JsonProperty("ShopKey")]
+            public string ShopId { get; set; }
             [JsonIgnore]
-            public string ShopId { get { return ShopKey; } set { ShopKey = value; } }
+            public string ShopKey { get { return ShopId; } set { ShopId = value; } }
             public string Seller { get; set; }
             public bool EnabledObserved { get; set; }
             public DateTime LastSeenAt { get; set; }
@@ -110,11 +111,11 @@ namespace Bot.ChromeNs
                     + seller + ", error=" + ex.Message, 20);
                 return;
             }
-            if (shop == null || string.IsNullOrWhiteSpace(shop.ShopKey)
+            if (shop == null || string.IsNullOrWhiteSpace(shop.ShopId)
                 || !string.Equals(shop.SellerNick, seller, StringComparison.Ordinal)) return;
             lock (Sync)
             {
-                var cursor = GetCursorLocked(shop.ShopKey, seller);
+                var cursor = GetCursorLocked(shop.ShopId, seller);
                 if (cursor.EnabledObserved != enabled)
                 {
                     cursor.EnabledObserved = enabled;
@@ -208,7 +209,7 @@ namespace Bot.ChromeNs
                         Log.Info("自动发货事件桥跳过无法确认身份的千牛实例: error=" + ex.Message);
                         continue;
                     }
-                    if (shop == null || string.IsNullOrWhiteSpace(shop.ShopKey)) continue;
+                    if (shop == null || string.IsNullOrWhiteSpace(shop.ShopId)) continue;
                     var seller = (qn.Seller.Nick ?? string.Empty).Trim();
                     if (seller.Length == 0 || !string.Equals(shop.SellerNick, seller, StringComparison.Ordinal)) continue;
 
@@ -218,7 +219,7 @@ namespace Bot.ChromeNs
                         SellerCursor cursor;
                         lock (Sync)
                         {
-                            cursor = GetCursorLocked(shop.ShopKey, seller);
+                            cursor = GetCursorLocked(shop.ShopId, seller);
                             if (cursor.EnabledObserved != enabled)
                             {
                                 // false -> true begins exactly at now; all prior events are history.
@@ -250,8 +251,8 @@ namespace Bot.ChromeNs
                                 return acceptedAt > floor
                                     || (acceptedAt == floor && !lastSeenEventKeys.Contains(x.Key));
                             })
-                            .Where(x => string.Equals((x.Snapshot.ShopKey ?? string.Empty).Trim(),
-                                shop.ShopKey, StringComparison.Ordinal))
+                            .Where(x => string.Equals((x.Snapshot.ShopId ?? string.Empty).Trim(),
+                                shop.ShopId, StringComparison.Ordinal))
                             .Where(x => x.Snapshot.EventType == OrderEventType.Created
                                 || x.Snapshot.EventType == OrderEventType.Paid)
                             .Where(x => string.Equals((x.Snapshot.Seller ?? string.Empty).Trim(),
@@ -312,22 +313,22 @@ namespace Bot.ChromeNs
             if (_cursors == null) _cursors = new CursorState();
             if (_cursors.Sellers == null) _cursors.Sellers = new List<SellerCursor>();
             var cursor = _cursors.Sellers.FirstOrDefault(x => x != null
-                && string.Equals((x.ShopKey ?? string.Empty).Trim(), shopKey, StringComparison.Ordinal));
+                && string.Equals((x.ShopId ?? string.Empty).Trim(), shopKey, StringComparison.Ordinal));
             if (cursor != null) return cursor;
 
             // Migrate a seller-only cursor only when the nickname resolves uniquely to
-            // this exact ShopKey. Otherwise each shop starts at now and old events remain history.
+            // this exact ShopId. Otherwise each shop starts at now and old events remain history.
             var legacy = _cursors.Sellers.FirstOrDefault(x => x != null
-                && string.IsNullOrWhiteSpace(x.ShopKey)
+                && string.IsNullOrWhiteSpace(x.ShopId)
                 && string.Equals(x.Seller ?? string.Empty, seller, StringComparison.Ordinal));
             if (legacy != null)
             {
                 try
                 {
                     var unique = ShopContextLocator.ResolveRuntimeBySellerNick(seller);
-                    if (unique != null && string.Equals(unique.ShopKey, shopKey, StringComparison.Ordinal))
+                    if (unique != null && string.Equals(unique.ShopId, shopKey, StringComparison.Ordinal))
                     {
-                        legacy.ShopKey = shopKey;
+                        legacy.ShopId = shopKey;
                         _cursorStateDirty = true;
                         return legacy;
                     }
@@ -337,7 +338,7 @@ namespace Bot.ChromeNs
 
             cursor = new SellerCursor
             {
-                ShopKey = shopKey,
+                ShopId = shopKey,
                 Seller = seller,
                 EnabledObserved = false,
                 LastSeenAt = DateTime.Now,
