@@ -49,3 +49,14 @@ def test_canonical_legacy_and_dual_payloads(model_name, extras):
 
     with pytest.raises(ValueError, match="缺少 ShopId"):
         model(**extras)
+
+
+def test_runtime_sync_accepts_canonical_only_and_rejects_cross_shop_header(monkeypatch):
+    module = _load_models()
+    from fastapi import HTTPException
+    data = module.ImageKnowledgeSyncInput(shop_id="shop-a", seller="seller-a")
+    monkeypatch.setattr(module, "_request_shop_id", lambda request: "shop-b")
+    with pytest.raises(HTTPException) as caught:
+        module.runtime_image_knowledge_sync(data, object(), {"id": 1})
+    assert caught.value.status_code == 409
+    assert "ShopId" in caught.value.detail
