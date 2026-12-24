@@ -159,7 +159,7 @@ def test_direct_qn_vision_task_carries_current_shop_cdp_session():
 def test_ocr_text_fallback_preserves_authoritative_shop_browser_session():
     service = read('src/Bot/ChromeNs/VisionRequestService.cs')
     fallback = service[service.index('private async Task<VisionRequestResult> TryOcrTextAiFallbackAsync'):]
-    assert 'task.ShopKey, task.BrowserClient' in fallback
+    assert 'task.ShopId, task.BrowserClient' in fallback
     assert 'LocalOcrService.TryGetCachedRecognition(image.LocalCachePath)' in fallback
 
 
@@ -194,7 +194,7 @@ def test_vision_timeline_reads_are_shopkey_scoped():
     assert 'BuildScopedTimelineText(task, currentQuestion, 16)' in service
     assert 'BuildScopedTimelineText(task, question, 12)' in service
     helper = service[service.index('private static string BuildScopedTimelineText'):service.index('public static JObject BuildVisionPayload')]
-    assert 'ResolveRuntimeByShopKey(task.ShopKey)' in helper
+    assert 'ResolveRuntimeByShopKey(task.ShopId)' in helper
     assert 'ShopSettingsScope.Enter(shop, false)' in helper
 
 
