@@ -62,7 +62,7 @@ namespace Bot.ChromeNs
         {
             foreach (var shop in SnapshotActiveShops())
             {
-                var state = States.GetOrAdd(shop.ShopKey, _ => new ShopAiState { Shop = shop });
+                var state = States.GetOrAdd(shop.ShopId, _ => new ShopAiState { Shop = shop });
                 state.Shop = shop;
                 if (DateTime.UtcNow < state.NextSyncUtc) continue;
                 state.NextSyncUtc = DateTime.UtcNow.AddSeconds(SyncIntervalSeconds);
@@ -82,7 +82,7 @@ namespace Bot.ChromeNs
                     try
                     {
                         var shop = Profiles.GetOrCreate(ShopIdentityResolver.Resolve(qn.Seller)).ToContext();
-                        result[shop.ShopKey] = shop;
+                        result[shop.ShopId] = shop;
                     }
                     catch { }
                 }
@@ -137,8 +137,8 @@ namespace Bot.ChromeNs
                     request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
                     request.Headers.TryAddWithoutValidation("Accept", "application/json");
                     request.Headers.TryAddWithoutValidation("User-Agent", "qianniu-bot-web-ai-model-settings/1.0");
-                    request.Headers.TryAddWithoutValidation("X-Shop-Id", state.Shop.ShopKey);
-                    request.Headers.TryAddWithoutValidation("X-Shop-Key", state.Shop.ShopKey);
+                    request.Headers.TryAddWithoutValidation("X-Shop-Id", state.Shop.ShopId);
+                    request.Headers.TryAddWithoutValidation("X-Shop-Key", state.Shop.ShopId);
                     request.Content = new StringContent(payload.ToString(Formatting.None), Encoding.UTF8, "application/json");
                     using (var response = await http.SendAsync(request))
                     {

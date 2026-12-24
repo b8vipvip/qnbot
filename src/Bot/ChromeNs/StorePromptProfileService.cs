@@ -552,7 +552,7 @@ namespace Bot.ChromeNs
                     throw new IOException("店铺规则中心原子保存失败：" + error);
                 Cache[path] = profile;
             }
-            Log.Info("店铺规则中心已保存: shop=" + shop.ShopKey
+            Log.Info("店铺规则中心已保存: shop=" + shop.ShopId
                 + ", schema=" + profile.SchemaVersion
                 + ", coreChars=" + ResolveCorePrompt(profile).Length
                 + ", rules=" + (profile.Rules == null ? 0 : profile.Rules.Count));
@@ -571,7 +571,7 @@ namespace Bot.ChromeNs
             }
             catch (Exception ex)
             {
-                Log.Info("读取本店规则中心失败，使用空配置: shop=" + shop.ShopKey + ", error=" + ex.Message);
+                Log.Info("读取本店规则中心失败，使用空配置: shop=" + shop.ShopId + ", error=" + ex.Message);
                 return NewProfile();
             }
         }
@@ -580,7 +580,7 @@ namespace Bot.ChromeNs
         {
             if (File.Exists(targetPath)) return;
 
-            // 多店铺显式迁移会先把旧 data 文件放进本店兼容目录；只消费当前 ShopKey 的迁移结果。
+            // 多店铺显式迁移会先把旧 data 文件放进本店兼容目录；只消费当前 ShopId 的迁移结果。
             var scopedLegacy = Path.Combine(Paths.GetCompatibilityDataRoot(shop), ProfileFileName);
             if (File.Exists(scopedLegacy))
             {
@@ -592,7 +592,7 @@ namespace Bot.ChromeNs
             IList<ShopProfile> profiles;
             try { profiles = Profiles.GetAll(); }
             catch { profiles = new List<ShopProfile>(); }
-            if (profiles.Count != 1 || !string.Equals(profiles[0].ShopKey, shop.ShopKey, StringComparison.Ordinal)) return;
+            if (profiles.Count != 1 || !string.Equals(profiles[0].ShopId, shop.ShopId, StringComparison.Ordinal)) return;
 
             var globalLegacy = Path.Combine(Paths.LegacyDataRoot, ProfileFileName);
             if (File.Exists(globalLegacy)) CopyLegacyProfile(shop, globalLegacy, targetPath, "single-shop-global");
@@ -606,7 +606,7 @@ namespace Bot.ChromeNs
                 "store-rule-legacy-before-migrate-" + DateTime.Now.ToString("yyyyMMdd-HHmmssfff") + ".json");
             File.Copy(source, backup, true);
             File.Copy(source, target, false);
-            Log.Info("旧店铺规则中心配置已迁移到本店: shop=" + shop.ShopKey
+            Log.Info("旧店铺规则中心配置已迁移到本店: shop=" + shop.ShopId
                 + ", mode=" + mode + ", backup=" + backup);
         }
 
