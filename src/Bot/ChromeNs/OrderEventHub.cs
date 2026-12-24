@@ -26,7 +26,12 @@ namespace Bot.ChromeNs
 
     internal sealed class OrderSnapshot
     {
+        // Historic JSON "ShopKey" is the ShopId identity, never an access credential.
+        // Keep the serialized name for old durable snapshots; the canonical property
+        // is ignored by Json.NET to avoid duplicating persisted keys.
         public string ShopKey { get; set; }
+        [JsonIgnore]
+        public string ShopId { get { return ShopKey; } set { ShopKey = value; } }
         public string Seller { get; set; }
         public string Buyer { get; set; }
         public string OrderId { get; set; }
