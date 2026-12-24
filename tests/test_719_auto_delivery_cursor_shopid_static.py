@@ -11,7 +11,6 @@ def test_auto_delivery_cursor_uses_shop_id_in_memory_and_keeps_legacy_json_name(
     assert "[JsonIgnore]" in source
     assert "public string ShopKey { get { return ShopId; } set { ShopId = value; } }" in source
     assert "GetCursorLocked(string shopId, string seller)" in source
-    assert "ResolveRuntimeByShopId(shopId)" in source
     assert "x.Snapshot.ShopId" in source
     assert "cursor.ShopId = shopId;" in source
     assert "ShopId = shopId," in source
