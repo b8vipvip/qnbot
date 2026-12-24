@@ -29,10 +29,10 @@ namespace Bot.ChromeNs
             _path = Path.Combine(Path.GetFullPath(absoluteDirectory), FileName);
         }
 
-        internal SellerReceiptClaimResult TryClaim(string shopKey, string conversationKey,
+        internal SellerReceiptClaimResult TryClaim(string shopId, string conversationKey,
             string canonicalReceiptId, Guid physicalAttemptId)
         {
-            if (!IsValidKey(shopKey) || !IsValidKey(conversationKey)
+            if (!IsValidKey(shopId) || !IsValidKey(conversationKey)
                 || !IsValidKey(canonicalReceiptId) || physicalAttemptId == Guid.Empty)
                 return SellerReceiptClaimResult.Unavailable;
 
@@ -45,7 +45,7 @@ namespace Bot.ChromeNs
                 {
                     using (var writer = new BinaryWriter(buffer, new UTF8Encoding(false, true), true))
                     {
-                        writer.Write(shopKey);
+                        writer.Write(shopId);
                         writer.Write(conversationKey);
                         writer.Write(canonicalReceiptId);
                     }
