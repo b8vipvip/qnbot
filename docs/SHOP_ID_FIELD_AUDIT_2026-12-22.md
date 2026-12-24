@@ -178,3 +178,10 @@ The `/api/runtime/v1/bot-web/sync` request body previously required the legacy `
 `StoreRuleCloudSyncService` now uses `ShopContext.ShopId` for its per-shop in-process synchronization state key, diagnostics, and request identity headers. It continues sending both `X-Shop-Id` and the legacy `X-Shop-Key` header with the exact same non-secret ShopId value during the compatibility window. The Bearer ShopAccessKey remains sourced only from the per-shop credential store and is passed only to Authorization by `ShopRuntimeCredentialAuthority`.
 
 The historical persistent parameter scope/key names (`shop-cloud`, `StoreRuleCloudRevision`, `StoreRuleCloudLastHash`) and shop-scoped backup paths are unchanged. This is a source-semantic cleanup only: no local profile, revision, hash, backup, authorization credential, or server state is rewritten.
+
+
+## 2026-12-24 — Bot Enabled runtime poller
+
+The Windows Bot Enabled poller now partitions its retry/backoff dictionary, in-flight synchronization set, active-shop snapshot and diagnostics by `ShopContext.ShopId`. It sends both `X-Shop-Id` and legacy `X-Shop-Key` with the same non-secret ShopId. Conflict-detail parsing prefers `bound_shop_id` and falls back to the legacy `bound_shop_key` field. The per-shop ShopAccessKey remains sourced by `ShopRuntimeCredentialAuthority` and sent only in Authorization.
+
+The server-side `bot_client_bot_enabled.shop_key` column and response compatibility fields are unchanged. No retry timing, desired/current state transition, local settings scope, authorization credential or persisted row is modified.
