@@ -178,3 +178,10 @@ The `/api/runtime/v1/bot-web/sync` request body previously required the legacy `
 `StoreRuleCloudSyncService` now uses `ShopContext.ShopId` for its per-shop in-process synchronization state key, diagnostics, and request identity headers. It continues sending both `X-Shop-Id` and the legacy `X-Shop-Key` header with the exact same non-secret ShopId value during the compatibility window. The Bearer ShopAccessKey remains sourced only from the per-shop credential store and is passed only to Authorization by `ShopRuntimeCredentialAuthority`.
 
 The historical persistent parameter scope/key names (`shop-cloud`, `StoreRuleCloudRevision`, `StoreRuleCloudLastHash`) and shop-scoped backup paths are unchanged. This is a source-semantic cleanup only: no local profile, revision, hash, backup, authorization credential, or server state is rewritten.
+
+
+## 2026-12-24 — Shop Reception Config canonical identity
+
+`ShopReceptionConfigService` now validates and invalidates its per-shop cache using `ShopContext.ShopId`, and its comments, validation errors, default profile notes and migration notes call the tenant identifier ShopId. The profile still resolves the exact `ShopContext` and enters the existing `ShopSettingsScope`; the path remains `shop-reception-rules.json` under the same shop-scoped directory. Legacy file path fallback, schema versions, JSON fields, backups, fingerprints and manual-review/automatic-recharge safety invariants are unchanged.
+
+This is an identifier-semantic cleanup only. No existing reception profile, backup, file path, rule, or authorization credential is rewritten.
