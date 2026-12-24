@@ -34,6 +34,10 @@ class FakeControlPlane:
     def hash_token(token):
         return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
+    @staticmethod
+    def encrypt_secret(token):
+        return "test-encrypted:" + token
+
 
 def setup(tmp_path):
     cp = FakeControlPlane(tmp_path / "shop-auth.db")
