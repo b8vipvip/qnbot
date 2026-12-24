@@ -199,3 +199,10 @@ The server-side `bot_client_bot_enabled.shop_key` column and response compatibil
 The private `_command_rows` helper names its tenant argument and authorization-binding local as `shop_id` / `bound_shop_id`. The queued Knowledge V2 command JSON continues to read the historical `shop_key` property as a compatibility wire field, and the helper verifies that value equals the canonical ShopId argument before claiming. The runtime principal binding is checked again before atomic claim.
 
 No `bot_commands` schema, payload format, claim token, device association, command state transition, or historical command row is changed.
+
+
+## 2026-12-24 — Shop Reception Config canonical identity
+
+`ShopReceptionConfigService` validates and invalidates its per-shop cache using `ShopContext.ShopId`, and comments, validation errors, default profile notes and migration notes call the tenant identifier ShopId. The profile still resolves the exact `ShopContext` and enters the existing `ShopSettingsScope`; the path remains `shop-reception-rules.json` under the same shop-scoped directory. Legacy file path fallback, schema versions, JSON fields, backups, fingerprints and manual-review/automatic-recharge safety invariants are unchanged.
+
+No currently-v3 reception profile, backup, file path, rule, or authorization credential is rewritten by this semantic cleanup. The pre-existing V1/V2 migration remains active and unchanged in behavior; if invoked, it produces the same v3 profile with ShopId terminology in its migration note.

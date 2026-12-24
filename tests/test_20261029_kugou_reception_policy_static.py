@@ -138,7 +138,7 @@ def test_private_reception_profile_v2_is_shopkey_scoped_and_disabled_by_default(
     assert '["policy_prompt"] = string.Empty' in config
     assert "shop.HasStableSellerId" in config
     assert 'Path.Combine(folder, "shop-reception-rules.json")' in config
-    assert "ShopReceptionPolicy.InvalidateShopCache(shop.ShopKey)" in config
+    assert "ShopReceptionPolicy.InvalidateShopCache(shop.ShopId)" in config
     assert "ShopReceptionConfigService.GetConfig(shop)" in policy
 
 

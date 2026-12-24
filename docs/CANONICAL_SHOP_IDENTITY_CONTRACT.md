@@ -110,3 +110,8 @@ The Windows poller uses canonical ShopId for all in-memory per-shop state and se
 ## 2026-12-24 — Bot Web command claims
 
 The internal command-claim helper uses canonical `shop_id` terminology for its tenant argument and runtime binding check. The stored command payload's historical `shop_key` field remains a ShopId compatibility alias and must exactly equal the canonical argument before a device-scoped command can be claimed. Database schema and command payload format remain unchanged.
+
+
+## 2026-12-24 — Shop Reception Config
+
+The reception configuration service uses `ShopContext.ShopId` for stable identity validation and cache invalidation. It still scopes file access through the exact `ShopContext` and existing `ShopSettingsScope`, preserving current per-shop profile paths and legacy backup migration. No profile schema or current v3 user data is changed. The pre-existing V1/V2 migration behavior remains intact; only the migration-note terminology now says ShopId.
