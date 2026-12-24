@@ -390,4 +390,4 @@ def test_bot_web_runtime_sync_accepts_canonical_shop_id_and_rejects_conflicting_
     assert 'bound_shop_id != requested_shop_id' in runtime
     assert 'data.shop_id' in runtime
     assert 'data.shop_key' not in runtime
-    assert 'data.shop_id' in read(WINDOWS)
+    assert '["shop_id"]' in read(WINDOWS)
