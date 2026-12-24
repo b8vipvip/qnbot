@@ -21,7 +21,7 @@ def test_qianniu_reception_discovery_does_not_require_one_exact_window_title():
 def test_shared_hwnd_registry_allows_multiple_sellers_but_one_active_seller():
     registry = read("src/Bot/Automation/ChatDeskNs/DeskSellerBindingRegistry.cs")
     rpa = read("src/Bot/ChromeNs/QNRpa.MultiShopDeskBinding.cs")
-    assert "ShopToHwnd" in registry
+    assert "ShopIdToHwnd" in registry
     assert "ActiveSellerByHwnd" in registry
     assert "同一ShopId不能绑定两个Desk" in registry
     assert "同一Desk不能绑定两个seller" not in registry
@@ -202,7 +202,7 @@ def test_read_only_settings_mapping_requires_authenticated_exact_shopkey_and_sam
     assert "desk == null || !desk.IsAlive || desk.Hwnd == null" in method
     assert "string.IsNullOrWhiteSpace(shop.ShopId)" in method
     assert "IsAuthenticatedShop(shop.SellerNick, shop.ShopId)" in method
-    assert "ShopToHwnd.TryGetValue(shop.ShopId, out mappedHwnd)" in method
+    assert "ShopIdToHwnd.TryGetValue(shop.ShopId, out mappedHwnd)" in method
     assert "mappedHwnd == desk.Hwnd.Handle" in method
 
 
