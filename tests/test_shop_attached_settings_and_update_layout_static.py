@@ -227,7 +227,7 @@ def test_attached_panel_refreshes_from_authenticated_active_shopkey_during_focus
     )[0]
 
     assert "IsAuthenticatedShop(shop.SellerNick, shop.ShopId)" in mapped
-    assert "ShopToHwnd.TryGetValue(shop.ShopId, out mappedHwnd)" in mapped
+    assert "ShopIdToHwnd.TryGetValue(shop.ShopId, out mappedHwnd)" in mapped
     assert "mappedHwnd == desk.Hwnd.Handle" in mapped
     assert resolver.index("GetActiveShopId()") < resolver.index("GetSeller(desk)")
     assert "IsMappedToDeskForReadOnlyUi(desk, activeShop)" in resolver
