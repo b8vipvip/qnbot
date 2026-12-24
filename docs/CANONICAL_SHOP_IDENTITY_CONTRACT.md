@@ -90,3 +90,8 @@ The route now:
 - preserves the old JSON field and all existing database columns/keys for rolling upgrades.
 
 No ShopAccessKey, authorization state, message key, database schema or historical row is changed by this payload migration.
+
+
+## 2026-12-24 — Image knowledge routes
+
+Image-knowledge save, legacy-migration, and runtime bidirectional sync handlers consume normalized `data.shop_id`; `shop_key` remains an accepted legacy request alias in the Pydantic base model. Runtime header comparison uses canonical ShopId. Response payloads include `shop_id` and retain `shop_key` as an equal compatibility alias. Historical SQLite columns and scope keys remain unchanged.
