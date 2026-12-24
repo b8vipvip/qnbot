@@ -8,9 +8,9 @@ CURSOR = ROOT / "src/Bot/ChromeNs/AutoDeliveryOrderEventSeed.cs"
 
 def test_durable_order_snapshots_expose_shop_id_without_changing_json_schema():
     text = ORDER.read_text(encoding="utf-8")
-    assert "public string ShopKey { get; set; }" in text
-    assert "[JsonIgnore]\n        public string ShopId { get { return ShopKey; } set { ShopKey = value; } }" in text
-    assert "snapshot.ShopKey = shop.ShopKey;" in text
+    assert '[JsonProperty("ShopKey")]\n        public string ShopId { get; set; }' in text
+    assert "TryEnsureShopId(snapshot, out scopeError)" in text
+    assert "snapshot.ShopId = shop.ShopId;" in text
     assert 'error = "ambient_shop_scope_mismatch"' in text
 
 
