@@ -184,4 +184,4 @@ The historical persistent parameter scope/key names (`shop-cloud`, `StoreRuleClo
 
 `ShopReceptionConfigService` now validates and invalidates its per-shop cache using `ShopContext.ShopId`, and its comments, validation errors, default profile notes and migration notes call the tenant identifier ShopId. The profile still resolves the exact `ShopContext` and enters the existing `ShopSettingsScope`; the path remains `shop-reception-rules.json` under the same shop-scoped directory. Legacy file path fallback, schema versions, JSON fields, backups, fingerprints and manual-review/automatic-recharge safety invariants are unchanged.
 
-This is an identifier-semantic cleanup only. No existing reception profile, backup, file path, rule, or authorization credential is rewritten.
+This is an identifier-semantic cleanup only. No currently-v3 reception profile, backup, file path, rule, or authorization credential is rewritten by this semantic cleanup. The pre-existing V1/V2 migration remains active and unchanged in behavior; if invoked, it produces the same v3 profile with ShopId terminology in its migration note.
