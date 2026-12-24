@@ -213,3 +213,10 @@ No currently-v3 reception profile, backup, file path, rule, or authorization cre
 Knowledge Center V2 quality, revision, conflict/operations, records, sandbox and nested reconciliation views now store their resolved tenant identity in private `_shopId` fields and resolve the exact shop with `ResolveRuntimeByShopId`. The shared UI context helper exposes `ResolveShopId`; the old `ResolveShopKey` helper remains a source-compatibility wrapper. UI-facing validation messages now call the identifier ShopId.
 
 This is a terminology/API migration only. It does not rename serialized knowledge-package fields such as `SourceShopKey` or `ShopKey`, change any JSON property names, database columns, file paths, tenant keys, authorization credentials, or existing scope checks. The `RequestedShopKey` window property remains a compatibility input until a separately audited caller migration.
+
+
+## 2026-12-24 — Native Desk binding registry and RPA
+
+The native Desk registry now uses `ShopIdToHwnd` / `ActiveShopIdByHwnd`, `ResolveUniqueShopId`, and ShopId-named APIs for exact Desk lookup, active-session validation, seller binding and recovery. The multi-shop RPA keeps its cached binding identity in `_sellerDeskBoundShopId`, resolves `ShopContext.ShopId`, and calls the canonical registry APIs. The runtime session coordinator's explicit shop-binding entry point resolves the QN by `ShopContext.ShopId`.
+
+Historical registry method names (`FindSellerDesk`, `GetShopKey`, `ResolveMappedShopKeyForReadOnlyUi`, `IsSellerForDesk`, and `BindResolvedSeller`) remain explicit source-compatibility wrappers whose values are ShopId. No persisted schema, HWND ownership rule, foreground/focus proof, CDP authority, retry behavior or fail-closed safety check is weakened.
