@@ -58,7 +58,7 @@ def test_business_and_handoff_policies_use_shop_rule_paths_and_path_keyed_caches
 def test_knowledge_cloud_sync_has_per_shop_state_token_revision_and_backup():
     source = read("src/Bot/Knowledge/KnowledgeV2CloudSyncService.cs")
     assert "ConcurrentDictionary<string, State>" in source
-    assert "States.GetOrAdd(shop.ShopKey" in source
+    assert "States.GetOrAdd(shop.ShopId" in source
     assert "ShopControlPlaneConnectionStore" in source
     assert 'request.Headers.TryAddWithoutValidation("X-Shop-Key",shop.ShopKey)' in source
     assert "KnowledgeV2CloudRevision" in source
@@ -73,7 +73,7 @@ def test_web_console_state_commands_and_qn_lookup_are_shop_bound():
     source = read("src/Bot/ChromeNs/BotWebConsoleSyncService.cs")
     assert "ConcurrentDictionary<string, ShopWebState>" in source
     assert "ShopControlPlaneConnectionStore" in source
-    assert 'request.Headers.TryAddWithoutValidation("X-Shop-Key", state.Shop.ShopKey)' in source
+    assert 'request.Headers.TryAddWithoutValidation("X-Shop-Key", state.Shop.ShopId)' in source
     assert "FindQns(state.Shop)" in source
     assert "ShopIdentityResolver.Resolve(qn.Seller)" in source
     assert "current.ShopKey" in source
