@@ -387,7 +387,7 @@ def test_bot_web_runtime_sync_accepts_canonical_shop_id_and_rejects_conflicting_
     assert 'shop_id != legacy_shop_id' in model
     assert 'values["shop_key"] = identity' in model
     assert 'requested_shop_id = _safe(data.shop_id, 64)' in runtime
-    assert 'bound_shop_key != requested_shop_id' in runtime
+    assert 'bound_shop_id != requested_shop_id' in runtime
     assert 'data.shop_id' in runtime
     assert 'data.shop_key' not in runtime
     assert 'data.shop_id' in read(WINDOWS)
