@@ -123,3 +123,14 @@ def test_retired_v1_retrieval_services_are_not_compiled_or_called():
     assert "BotFeatureStore.GetKnowledgeBase" not in repository
     assert "MirrorOneToLegacy" not in repository
 
+
+
+def test_store_prompt_profile_ui_uses_canonical_shop_id_api_and_labels():
+    ui = read("src/Bot/Knowledge/StorePromptProfileUi.cs")
+    assert "ActiveShopSessionRegistry.GetActiveShopId()" in ui
+    assert "ShopContextLocator.ResolveRuntimeByShopId(shopId)" in ui
+    assert "shop.ShopId" in ui
+    assert "ShopId：" in ui
+    assert "GetActiveShopKey()" not in ui
+    assert "ResolveRuntimeByShopKey(" not in ui
+    assert "shop.ShopKey" not in ui
