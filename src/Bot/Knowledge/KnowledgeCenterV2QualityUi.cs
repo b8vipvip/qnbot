@@ -15,7 +15,7 @@ namespace Bot.Knowledge
     internal sealed class KnowledgeV2QualityWindow : Window
     {
         private readonly string _seller;
-        private readonly string _shopKey;
+        private readonly string _shopId;
         private readonly ObservableCollection<KnowledgeV2QualityItem> _view = new ObservableCollection<KnowledgeV2QualityItem>();
         private List<KnowledgeV2QualityItem> _all = new List<KnowledgeV2QualityItem>();
         private TextBox _search;
@@ -28,7 +28,7 @@ namespace Bot.Knowledge
         {
             Owner = owner;
             _seller = seller ?? string.Empty;
-            _shopKey = KnowledgeCenterV2Context.ResolveShopKey(owner, _seller);
+            _shopId = KnowledgeCenterV2Context.ResolveShopId(owner, _seller);
             KnowledgeV2ControlStyle.ApplyWorkspaceWindow(this);
             Title = "Knowledge Center V2 - 知识质量";
             Width = 1180;
@@ -133,11 +133,11 @@ namespace Bot.Knowledge
 
         private T InShop<T>(Func<T> action)
         {
-            if (string.IsNullOrWhiteSpace(_shopKey))
-                throw new InvalidOperationException("质量统计缺少精确 ShopKey。");
-            var shop = ShopContextLocator.ResolveRuntimeByShopKey(_shopKey);
+            if (string.IsNullOrWhiteSpace(_shopId))
+                throw new InvalidOperationException("质量统计缺少精确 ShopId。");
+            var shop = ShopContextLocator.ResolveRuntimeByShopId(_shopId);
             if (shop == null || !shop.HasStableSellerId
-                || !string.Equals(shop.ShopKey, _shopKey, StringComparison.Ordinal)
+                || !string.Equals(shop.ShopId, _shopId, StringComparison.Ordinal)
                 || (!DirectOrderIdentityResolver.IdentityEquals(shop.SellerNick, _seller)
                     && !DirectOrderIdentityResolver.IdentityEquals(shop.DisplayName, _seller)))
                 throw new InvalidOperationException("质量统计店铺身份不匹配。");
