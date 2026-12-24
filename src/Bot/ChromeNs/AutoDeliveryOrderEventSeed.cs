@@ -308,12 +308,12 @@ namespace Bot.ChromeNs
             }
         }
 
-        private static SellerCursor GetCursorLocked(string shopKey, string seller)
+        private static SellerCursor GetCursorLocked(string shopId, string seller)
         {
             if (_cursors == null) _cursors = new CursorState();
             if (_cursors.Sellers == null) _cursors.Sellers = new List<SellerCursor>();
             var cursor = _cursors.Sellers.FirstOrDefault(x => x != null
-                && string.Equals((x.ShopId ?? string.Empty).Trim(), shopKey, StringComparison.Ordinal));
+                && string.Equals((x.ShopId ?? string.Empty).Trim(), shopId, StringComparison.Ordinal));
             if (cursor != null) return cursor;
 
             // Migrate a seller-only cursor only when the nickname resolves uniquely to
@@ -326,9 +326,9 @@ namespace Bot.ChromeNs
                 try
                 {
                     var unique = ShopContextLocator.ResolveRuntimeBySellerNick(seller);
-                    if (unique != null && string.Equals(unique.ShopId, shopKey, StringComparison.Ordinal))
+                    if (unique != null && string.Equals(unique.ShopId, shopId, StringComparison.Ordinal))
                     {
-                        legacy.ShopId = shopKey;
+                        legacy.ShopId = shopId;
                         _cursorStateDirty = true;
                         return legacy;
                     }
@@ -338,7 +338,7 @@ namespace Bot.ChromeNs
 
             cursor = new SellerCursor
             {
-                ShopId = shopKey,
+                ShopId = shopId,
                 Seller = seller,
                 EnabledObserved = false,
                 LastSeenAt = DateTime.Now,
