@@ -70,7 +70,7 @@ namespace Bot.ChromeNs
             string knowledgeSeller = string.Empty;
             try
             {
-                shop = ShopContextLocator.ResolveRuntimeByShopKey(task.ShopId);
+                shop = ShopContextLocator.ResolveRuntimeByShopId(task.ShopId);
                 knowledgeSeller = shop == null ? string.Empty : (shop.SellerNick ?? string.Empty).Trim();
                 if (shop != null && knowledgeSeller.Length > 0)
                 {
