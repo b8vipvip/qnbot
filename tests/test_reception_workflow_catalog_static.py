@@ -147,7 +147,7 @@ def test_reception_agent_manual_workflow_editor_is_advanced_and_explicitly_warns
     assert "ReceptionWorkflowCatalogService.GetActiveJson(_seller, _shopKey)" in page
     assert "ReceptionWorkflowCatalogService.Publish(_seller, _editor.Text, _shopKey)" in page
     assert "ReceptionWorkflowCatalogService.RollbackToPreviousPublished(_seller, _shopKey)" in page
-    assert 'new KnowledgeV2HubTab("Agent 自动接待", "Agent 自动接待", () => new KnowledgeV2ReceptionRulesPage(_seller, _shopKey))' in navigation
+    assert 'new KnowledgeV2HubTab("Agent 自动接待", "Agent 自动接待", () => new KnowledgeV2ReceptionRulesPage(_seller, _shopId))' in navigation
     assert 'new KnowledgeV2HubTab("Reception Agent 接待流程"' not in navigation
     assert "ReceptionWorkflowCatalogService.cs" in build
     assert "KnowledgeV2WorkflowDraftPage.cs" in build
