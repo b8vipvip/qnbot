@@ -34,7 +34,10 @@ namespace Bot.ChromeNs
 
         private sealed class SellerCursor
         {
+            // Historical ShopKey JSON field is a durable ShopId compatibility alias.
             public string ShopKey { get; set; }
+            [JsonIgnore]
+            public string ShopId { get { return ShopKey; } set { ShopKey = value; } }
             public string Seller { get; set; }
             public bool EnabledObserved { get; set; }
             public DateTime LastSeenAt { get; set; }
