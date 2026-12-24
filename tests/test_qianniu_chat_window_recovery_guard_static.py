@@ -64,6 +64,6 @@ def test_probe_is_paused_when_no_verified_reception_desk_exists():
         "private static async Task ProbeCurrentConversationAsync",
     )
 
-    assert "!HasVerifiedReceptionDesk(seller, shop.ShopKey)" in schedule
+    assert "!HasVerifiedReceptionDesk(seller, shop.ShopId)" in schedule
     assert "未检测到当前ShopKey对应的千牛接待聊天窗口" in schedule
     assert "RecordNoActiveChat" in schedule

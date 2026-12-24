@@ -267,7 +267,7 @@ def test_first_inquiry_settings_never_fall_back_to_global_for_unresolved_nonempt
     assert "return default(T);" in resolver
     assert "if (shop == null) return action();" not in resolver
     assert "if (current != null)" in resolver
-    assert "current.ShopKey, shop.ShopKey" in resolver
+    assert "current.ShopId, shop.ShopId" in resolver
     assert "if (!saved)" in save
     assert "已阻止保存到全局设置" in save
 

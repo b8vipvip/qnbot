@@ -32,7 +32,7 @@ namespace Bot.ChromeNs
             try
             {
                 var shop = ResolveRecoveryShop(seller);
-                shopKey = shop.ShopKey;
+                shopKey = shop.ShopId;
                 using (ShopSettingsScope.Enter(shop, false))
                     buyer = BuyerIdentityAliasService.ResolveInternalNick(seller, buyer);
             }
@@ -46,7 +46,7 @@ namespace Bot.ChromeNs
         private ShopContext ResolveRecoveryShop(string seller)
         {
             var shop = ShopContextLocator.ResolveRuntimeBySeller(this);
-            if (shop == null || string.IsNullOrWhiteSpace(shop.ShopKey)
+            if (shop == null || string.IsNullOrWhiteSpace(shop.ShopId)
                 || !string.Equals((shop.SellerNick ?? string.Empty).Trim(),
                     (seller ?? string.Empty).Trim(), StringComparison.Ordinal))
                 throw new InvalidOperationException("恢复客服与当前ShopKey不匹配");
@@ -214,7 +214,7 @@ namespace Bot.ChromeNs
             try
             {
                 var shop = ResolveRecoveryShop(seller);
-                shopKey = shop.ShopKey;
+                shopKey = shop.ShopId;
             }
             catch (Exception ex)
             {
@@ -504,7 +504,7 @@ namespace Bot.ChromeNs
             try
             {
                 shop = ShopContextLocator.ResolveRuntimeBySeller(this);
-                shopKey = shop == null ? string.Empty : (shop.ShopKey ?? string.Empty).Trim();
+                shopKey = shop == null ? string.Empty : (shop.ShopId ?? string.Empty).Trim();
                 if (shop == null || shopKey.Length == 0)
                     throw new InvalidOperationException("ShopKey为空");
             }

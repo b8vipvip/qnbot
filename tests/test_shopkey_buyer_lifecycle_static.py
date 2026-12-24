@@ -211,7 +211,7 @@ def test_seller_echo_runtime_monitor_and_learning_are_shopkey_scoped():
     mirror = read("src/Bot/ChromeNs/ConversationContextStore.cs")
 
     assert "ShopContextLocator.ResolveRuntimeBySeller(qn)" in monitor
-    assert "var shopKey = shop.ShopKey;" in monitor
+    assert "var shopKey = shop.ShopId;" in monitor
     assert "ShopSettingsScope.Enter(shop)" in monitor
     assert "var incomingBuyer = BuyerIdentityAliasService.ResolveInternalNick(seller, from);" in monitor
     assert "RecordBuyerSourceSort(seller, incomingBuyer, message, shopKey);" in monitor
@@ -391,7 +391,7 @@ def test_background_recovery_and_burst_activity_are_shopkey_scoped():
         recovery.index("private Task ProcessRecoveredBuyerMessageAfterMissAsync")
     ]
     assert "ResolveRuntimeBySeller(this)" in method
-    assert "shopKey = shop.ShopKey;" in method
+    assert "shopKey = shop.ShopId;" in method
     assert 'BotActivityCoordinator.Begin("后台消息补偿", seller, buyer, shopKey)' in method
 
     burst = read("src/Bot/ChromeNs/BuyerMessageBurstCoordinator.cs")

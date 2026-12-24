@@ -85,7 +85,7 @@ def test_message_center_order_deduplication_is_scoped_to_the_exact_shopkey():
     ]
 
     assert "ShopContextLocator.ResolveRuntimeBySeller(qn)" in method
-    assert "var reservationKey = shop.ShopKey + \"#\" + hash;" in method
+    assert "var reservationKey = shop.ShopId + \"#\" + hash;" in method
     assert "RawReservations.TryGetValue(reservationKey, out until)" in method
     assert "RawReservations[reservationKey]" in method
     assert "DirectOrderIdentityResolver.IdentityEquals(shop.SellerNick, envelope.Seller)" in method
@@ -101,9 +101,9 @@ def test_visible_order_panel_retry_generations_are_shop_scoped_and_revalidate_qn
     ]
 
     assert "ShopContextLocator.ResolveRuntimeBySeller(qn)" in method
-    assert 'var key = shop.ShopKey + \"#\" + NormalizeIdentityKey(seller)' in method
-    assert "var capturedShopKey = shop.ShopKey;" in method
-    assert "currentShop.ShopKey, capturedShopKey, StringComparison.Ordinal" in method
+    assert 'var key = shop.ShopId + \"#\" + NormalizeIdentityKey(seller)' in method
+    assert "var capturedShopId = shop.ShopId;" in method
+    assert "currentShop.ShopId, capturedShopId, StringComparison.Ordinal" in method
     assert "using (ShopSettingsScope.Enter(currentShop, false))" in method
     assert "await qn.TryRecoverVisibleOrderPanelAsync(seller, buyer, source)" in method
 
