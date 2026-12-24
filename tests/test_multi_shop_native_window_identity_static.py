@@ -29,10 +29,10 @@ def test_shared_hwnd_registry_allows_multiple_sellers_but_one_active_seller():
     assert "BindForegroundSeller" in registry
     assert "MarkActiveSeller" in registry
     assert "共享千牛窗口活动ShopId已切换" in registry
-    assert "DeskSellerBindingRegistry.FindSellerDesk(seller, shopKey)" in rpa
+    assert "DeskSellerBindingRegistry.FindSellerDeskByShopId(seller, shopId)" in rpa
     assert "desks.Count == 1 && RuntimeShopCount() <= 1" in rpa
     assert "ActiveShopSessionRegistry.ValidateNativeSend(_qn" in rpa
-    assert "DeskSellerBindingRegistry.IsSellerForDesk(desk, seller, shopKey)" in rpa
+    assert "DeskSellerBindingRegistry.IsSellerForDeskByShopId(desk, seller, shopId)" in rpa
     assert "当前可见千牛输入框不属于目标seller" in rpa
     assert "禁止跨客服写入/发送" in rpa
 
@@ -79,13 +79,13 @@ def test_attached_bot_ui_accepts_only_its_proven_seller():
 def test_settings_resolve_active_shopkey_after_desk_registration_race():
     registry = read("src/Bot/Automation/ChatDeskNs/DeskSellerBindingRegistry.cs")
 
-    assert "TryGetActiveSessionForDesk" in registry
-    assert "ActiveShopSessionRegistry.GetActiveShopKey()" in registry
+    assert "TryGetActiveSessionForDeskByShopId" in registry
+    assert "ActiveShopSessionRegistry.GetActiveShopId()" in registry
     assert "ActiveShopSessionRegistry.GetActiveSessionId()" in registry
-    assert "ShopContextLocator.FindConnectedQnByShopKey(activeShopKey, sessionId)" in registry
+    assert "ShopContextLocator.FindConnectedQnByShopId(activeShopId, sessionId)" in registry
     assert "ActiveShopSessionRegistry.IsActive(qn)" in registry
-    assert "IsAuthenticatedShop(activeSeller, activeShopKey)" in registry
-    assert "if (!string.IsNullOrWhiteSpace(ActiveShopSessionRegistry.GetActiveShopKey()))" in registry
+    assert "IsAuthenticatedShop(activeSeller, activeShopId)" in registry
+    assert "if (!string.IsNullOrWhiteSpace(ActiveShopSessionRegistry.GetActiveShopId()))" in registry
 
     # The active focused session may be elected after the HWND was first registered.
     # Read-only settings must resolve that exact session without requiring a second
@@ -93,7 +93,7 @@ def test_settings_resolve_active_shopkey_after_desk_registration_race():
     get_seller = registry.split("internal static string GetSeller(Desk desk)", 1)[1].split(
         "internal static string GetShopKey(Desk desk)", 1
     )[0]
-    assert get_seller.index("TryGetActiveSessionForDesk") < get_seller.index("ActiveSellerByHwnd.TryGetValue")
+    assert get_seller.index("TryGetActiveSessionForDeskByShopId") < get_seller.index("ActiveSellerByHwnd.TryGetValue")
 
 
 
@@ -200,7 +200,7 @@ def test_read_only_settings_mapping_requires_authenticated_exact_shopkey_and_sam
         1,
     )[1].split("internal static bool IsSellerForDesk", 1)[0]
     assert "desk == null || !desk.IsAlive || desk.Hwnd == null" in method
-    assert "string.IsNullOrWhiteSpace(shop.ShopKey)" in method
+    assert "string.IsNullOrWhiteSpace(shop.ShopId)" in method
     assert "IsAuthenticatedShop(shop.SellerNick, shop.ShopId)" in method
     assert "ShopToHwnd.TryGetValue(shop.ShopId, out mappedHwnd)" in method
     assert "mappedHwnd == desk.Hwnd.Handle" in method
