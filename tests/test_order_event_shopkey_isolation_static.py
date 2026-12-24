@@ -45,7 +45,7 @@ def test_auto_delivery_event_cursors_are_per_shopkey_not_seller_nickname():
     assert "public string ShopKey { get; set; }" in source
     assert "GetCursorLocked(string shopKey, string seller)" in source
     assert "ResolveRuntimeBySeller(qn)" in source
-    assert "x.Snapshot.ShopKey" in source
+    assert "x.Snapshot.ShopId" in source
     assert "ShopSettingsScope.Enter(shop)" in source
 
 
