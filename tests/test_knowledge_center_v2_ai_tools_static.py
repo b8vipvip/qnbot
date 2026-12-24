@@ -15,7 +15,7 @@ def test_v2_navigation_exposes_smart_import_and_consolidates_ai_history_under_qu
     assert "new KnowledgeV2SmartImportPage(_owner, _seller, _shopId)" in records
     assert 'new KnowledgeV2HubTab("历史聊天整理", "历史聊天学习", () => new KnowledgeV2ChatHistoryPage' in ui
     assert 'new KnowledgeV2HubTab("优化记录"' not in ui
-    assert 'new KnowledgeV2AiOptimizationHistoryPage(_owner, _seller, _shopKey)' in ui
+    assert 'new KnowledgeV2AiOptimizationHistoryPage(_owner, _seller, _shopId)' in ui
     assert "OpenOptimizationHistory" in ui
 
 
