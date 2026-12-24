@@ -220,3 +220,8 @@ This is a terminology/API migration only. It does not rename serialized knowledg
 The native Desk registry now uses `ShopIdToHwnd` / `ActiveShopIdByHwnd`, `ResolveUniqueShopId`, and ShopId-named APIs for exact Desk lookup, active-session validation, seller binding and recovery. The multi-shop RPA keeps its cached binding identity in `_sellerDeskBoundShopId`, resolves `ShopContext.ShopId`, and calls the canonical registry APIs. The runtime session coordinator's explicit shop-binding entry point resolves the QN by `ShopContext.ShopId`.
 
 Historical registry method names (`FindSellerDesk`, `GetShopKey`, `ResolveMappedShopKeyForReadOnlyUi`, `IsSellerForDesk`, and `BindResolvedSeller`) remain explicit source-compatibility wrappers whose values are ShopId. No persisted schema, HWND ownership rule, foreground/focus proof, CDP authority, retry behavior or fail-closed safety check is weakened.
+
+
+## 2026-12-24 — Knowledge Center V2 shell follow-up
+
+The remaining Knowledge Center V2 shell and overview internals now hold and resolve tenant scope as ShopId (`_shopId`, `ResolveShopId`, `ResolveRuntimeByShopId`, `GetActiveShopId`, and `FindConnectedQnByShopId`). Shop ownership comparisons and user-facing scope labels use ShopId. The old `RequestedShopKey` window input, public `ResolveShopKey`, and `RequireExactShop` helper remain explicit compatibility surfaces that forward the same non-secret ShopId; no persisted keys, paths, or tenant records are renamed.
