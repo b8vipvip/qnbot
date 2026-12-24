@@ -100,3 +100,8 @@ The Windows Store Rule Cloud Sync caller now takes its tenant identifier from `S
 ## 2026-12-24 — Image knowledge routes
 
 Image-knowledge save, legacy-migration, and runtime bidirectional sync handlers consume normalized `data.shop_id`; `shop_key` remains an accepted legacy request alias in the Pydantic base model. Runtime header comparison uses canonical ShopId. Response payloads include `shop_id` and retain `shop_key` as an equal compatibility alias. Historical SQLite columns and scope keys remain unchanged.
+
+
+## 2026-12-24 — Bot Web command claims
+
+The internal command-claim helper uses canonical `shop_id` terminology for its tenant argument and runtime binding check. The stored command payload's historical `shop_key` field remains a ShopId compatibility alias and must exactly equal the canonical argument before a device-scoped command can be claimed. Database schema and command payload format remain unchanged.
