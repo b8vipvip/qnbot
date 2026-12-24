@@ -820,7 +820,9 @@ def test_remote_v2_operations_claim_before_dispatch_and_guard_results():
     claim=s.split("def _command_rows(",1)[1].split("def _decode_message_attachment",1)[0]
     assert 'conn.execute("BEGIN IMMEDIATE")' in claim
     assert "payload[\"claim\"]=secrets.token_hex(24)" in claim
-    assert "payload.get(\"shop_key\")!=shop_key" in claim
+    assert "shop_id: str = \"\"" in claim
+    assert 'payload.get("shop_key")!=shop_id' in claim
+    assert "bound_shop_id != shop_id" in claim
     assert "status='running'" in claim and "status='pending'" in claim
     assert "secrets.compare_digest(expected,supplied)" in s
     assert "knowledge_v2_operation_cancel" in claim
