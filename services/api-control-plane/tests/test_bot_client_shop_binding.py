@@ -760,3 +760,13 @@ def test_legacy_claim_and_unbind_are_read_only_once_shopkey_registry_exists(tmp_
             "SELECT shop_key FROM bot_client_shop_binding WHERE client_id=1 AND is_runtime_alias=0"
         ).fetchall()
     assert [row["shop_key"] for row in rows] == ["legacy-prebound-shop"]
+
+
+
+def test_runtime_principal_resolution_names_shop_id_as_scope():
+    import inspect
+    import bot_client_shop_binding as binding
+
+    parameters = list(inspect.signature(binding.resolve_runtime_client_id).parameters)
+    assert parameters == ["client_id", "shop_id"]
+    assert binding.resolve_runtime_client_id(7, "legacy-shop") == 7
