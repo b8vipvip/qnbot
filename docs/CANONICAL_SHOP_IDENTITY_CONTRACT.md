@@ -125,3 +125,8 @@ Knowledge Center V2 pages use canonical ShopId for their private in-memory shop 
 ## 2026-12-24 — Native Desk binding
 
 Native Desk ownership and RPA binding use canonical ShopId for all internal map keys, active-HWND values, exact runtime resolution, and cache state. The active CDP session and seller validation remain required. Old method names are preserved only as wrappers that forward the same non-secret ShopId; they do not accept a credential or a separate identity. HWND one-to-one/many-to-one rules and foreground proof are unchanged.
+
+
+## 2026-12-24 — Knowledge Center V2 shell
+
+Knowledge Center V2 shell and overview routing use canonical ShopId for internal state, exact shop resolution, active-shop comparisons, and tenant-scoped service calls. `RequestedShopKey`, `ResolveShopKey`, and `RequireExactShop` remain compatibility boundaries only and carry ShopId, not ShopAccessKey. Historical persistence, file paths, JSON, and tenant keys remain unchanged.
