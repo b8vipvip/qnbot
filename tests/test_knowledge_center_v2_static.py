@@ -969,8 +969,8 @@ def test_knowledge_center_back_navigation_preserves_page_instances_and_isolates_
     assert "private readonly Dictionary<string, UIElement> _pages" in ui
     assert "_pages.TryGetValue(item.Name, out page)" in ui
     assert "page = item.Factory();" in ui
-    assert "ResolveRuntimeByShopKey(shopKey)" in window
-    assert "RequestedShopKey = shop.ShopKey" in window
+    assert "ResolveRuntimeByShopId(shopId)" in window
+    assert "RequestedShopId = shop.ShopId" in window
     assert "ShopContextLocator.ResolveRuntimeByShopId(_shopId)" in records
     assert "ShopSettingsScope.Enter(RequireShop())" in records
 
