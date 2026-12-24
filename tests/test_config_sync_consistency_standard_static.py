@@ -82,4 +82,5 @@ def test_remote_control_settings_are_explicitly_classified_as_cloud_owned():
     assert "X-Shop-Key" in bot_enabled
     assert "不再访问服务端规则接口" in handoff
     assert "PathForShop" in reception
-    assert "ShopKey" in reception
+    assert "ShopId" in reception
+    assert "shop.ShopKey" not in reception
