@@ -346,3 +346,12 @@ def test_shop_token_document_rejects_conflicting_shop_id_and_legacy_shop_key():
     assert "LegacyShopKey" in source
     assert "NormalizeDocumentShopId(document)" in source
     assert "return false;" in source
+
+
+def test_control_plane_status_distinguishes_local_shop_access_key_presence_from_server_authorization():
+    source = read("src/Bot/ShopScope/ShopTokenBindingService.cs")
+    assert 'return "未配置本店 ShopAccessKey";' in source
+    assert '"\\n店铺身份 ID（ShopId）：" + shop.ShopId' in source
+    assert '"\\n本机 ShopAccessKey：" + (connection.HasToken ? "已配置（尚需服务端验证）" : "未配置")' in source
+    assert '"\\n服务端授权状态：" + serverStatus' in source
+    assert '"\\nToken：" + (connection.HasToken ? "已绑定" : "未绑定")' not in source
