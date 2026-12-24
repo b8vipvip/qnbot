@@ -105,7 +105,7 @@ def test_ai_history_exposes_existing_session_learning_reports():
     assert "_shopKey, _seller, 1000" in ui
     assert "ShopContextLocator.ResolveRuntimeByShopKey(_shopKey)" in ui
     assert "using (ShopSettingsScope.Enter(shop))" in ui
-    assert "new KnowledgeV2AiOptimizationHistoryPage(_owner, _seller, _shopKey)" in shell
+    assert "new KnowledgeV2AiOptimizationHistoryPage(_owner, _seller, _shopId)" in shell
     assert "OpenOptimizationHistory" in shell
     assert 'new KnowledgeV2HubTab("优化记录"' not in shell
     service = read("src/Bot/ChromeNs/ConversationSessionLearningService.cs")
@@ -375,7 +375,7 @@ def test_bot_resend_edit_and_knowledge_navigation_preserve_exact_shopkey():
     assert "LoadRecentBySeller(_shopKey, _seller, 2000)" in manager
     assert "UpdateAnswerSource(\n                _shopKey, _seller, _selectedSource.EntityId, source)" in manager
     assert "RequestedShopKey" in ui
-    assert "new KnowledgeV2BotReplyManagementPage(_owner, _seller, _shopKey)" in ui
+    assert "new KnowledgeV2BotReplyManagementPage(_owner, _seller, _shopId)" in ui
 
 
 def test_bot_echo_attribution_uses_native_marker_and_time_not_text_alone():
