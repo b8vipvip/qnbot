@@ -18,9 +18,9 @@ namespace Bot.Knowledge
             {
                 try
                 {
-                    var shopKey = ActiveShopSessionRegistry.GetActiveShopKey();
-                    if (!string.IsNullOrWhiteSpace(shopKey))
-                        shop = ShopContextLocator.ResolveRuntimeByShopKey(shopKey);
+                    var shopId = ActiveShopSessionRegistry.GetActiveShopId();
+                    if (!string.IsNullOrWhiteSpace(shopId))
+                        shop = ShopContextLocator.ResolveRuntimeByShopId(shopId);
                     if (shop == null)
                     {
                         var seller = ActiveShopSessionRegistry.GetActiveSellerNick();
@@ -65,7 +65,7 @@ namespace Bot.Knowledge
             if (shop == null) throw new ArgumentNullException(nameof(shop));
             _shop = shop;
 
-            Title = "店铺规则中心 · " + (string.IsNullOrWhiteSpace(shop.DisplayName) ? shop.ShopKey : shop.DisplayName);
+            Title = "店铺规则中心 · " + (string.IsNullOrWhiteSpace(shop.DisplayName) ? shop.ShopId : shop.DisplayName);
             Width = 940;
             Height = 760;
             MinWidth = 760;
@@ -89,7 +89,7 @@ namespace Bot.Knowledge
                 Margin = new Thickness(0, 0, 0, 10),
                 Child = new TextBlock
                 {
-                    Text = "当前仅编辑本店规则（ShopKey：" + shop.ShopKey + "）。AI会把原始资料拆成：① 每次携带的短核心规则；② 文本对话按当前场景选取的Top 3规则；③ 图片分析使用的高优先级视觉规则卡。",
+                    Text = "当前仅编辑本店规则（ShopId：" + shop.ShopId + "）。AI会把原始资料拆成：① 每次携带的短核心规则；② 文本对话按当前场景选取的Top 3规则；③ 图片分析使用的高优先级视觉规则卡。",
                     TextWrapping = TextWrapping.Wrap,
                     Foreground = Brushes.DimGray
                 }
