@@ -45,10 +45,10 @@ def test_rpa_requires_active_seller_on_shared_native_window_in_multi_shop():
     scope = read("src/Bot/ShopScope/ShopSettingsScope.cs")
     coordinator = read("src/Bot/ChromeNs/MultiShopRuntimeSessionCoordinator.cs")
 
-    assert "DeskSellerBindingRegistry.FindSellerDesk(seller, shopKey)" in binding
+    assert "DeskSellerBindingRegistry.FindSellerDeskByShopId(seller, shopId)" in binding
     assert "FlaUI.Core.Application.Attach(desk.ProcessId)" in binding
     assert "desks.Count == 1 && RuntimeShopCount() <= 1" in binding
-    assert "DeskSellerBindingRegistry.IsSellerForDesk(desk, seller, shopKey)" in binding
+    assert "DeskSellerBindingRegistry.IsSellerForDeskByShopId(desk, seller, shopId)" in binding
     assert "当前可见千牛输入框不属于目标seller" in binding
     assert "禁止跨客服写入/发送" in binding
     assert "MultiShopRuntimeSessionCoordinator.EnsureShopBinding(shop)" in scope
@@ -90,7 +90,7 @@ def test_each_attached_robot_is_resynchronized_from_its_active_qn():
     assert "_preQN = qn" in session
     assert "RefreshConversations();" in session
     assert "robot.SynchronizeSellerSession(qn)" in coordinator
-    assert "DeskSellerBindingRegistry.FindSellerDesk(seller, shopId)" in coordinator
+    assert "DeskSellerBindingRegistry.FindSellerDeskByShopId(seller, shopId)" in coordinator
 
 
 def test_new_multi_shop_sources_are_in_wpf_compile_graph():
