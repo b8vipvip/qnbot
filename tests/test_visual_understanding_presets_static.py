@@ -204,7 +204,7 @@ def test_visual_understanding_uses_shop_id_in_memory_and_preserves_legacy_sql_sc
     assert "Delete(string shopId, string seller" in service
     assert "TryMatch(string shopId, string seller" in service
     assert "ResolveRuntimeByShopId(shopId)" in service
-    assert "shop.ShopId, shopId" in service
+    assert "string.Equals(shop.ShopId, shopId" in service
     assert "public string ShopKey { get; set; }" in service
     assert "where ShopKey = ? and Seller = ?" in service
     assert "VisualUnderstandingRuleEntity(ShopKey,Seller,Enabled,UpdatedAtTicks)" in service
