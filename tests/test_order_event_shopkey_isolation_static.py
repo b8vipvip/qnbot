@@ -7,13 +7,14 @@ def read(path: str) -> str:
     return (ROOT / path).read_text(encoding="utf-8-sig")
 
 
-def test_order_event_hub_requires_and_keys_by_verified_shopkey():
+def test_order_event_hub_uses_canonical_shopid_without_changing_durable_json():
     source = read("src/Bot/ChromeNs/OrderEventHub.cs")
-    assert "public string ShopKey { get; set; }" in source
-    assert "TryEnsureShopKey(snapshot, out scopeError)" in source
-    assert "ResolveRuntimeByShopKey(requestedShopKey)" in source
+    assert '[JsonProperty("ShopKey")]' in source
+    assert "public string ShopId { get; set; }" in source
+    assert "TryEnsureShopId(snapshot, out scopeError)" in source
+    assert "ResolveRuntimeByShopId(requestedShopId)" in source
     assert "seller_shopkey_mismatch" in source
-    assert 'Normalize(snapshot.ShopKey) + "#" + Normalize(snapshot.Seller)' in source
+    assert 'Normalize(snapshot.ShopId) + "#" + Normalize(snapshot.Seller)' in source
     assert "legacy_shop_scope_ambiguous_duplicate_blocked" in source
 
 
