@@ -16,7 +16,7 @@ def test_server_ocr_client_is_compiled_cached_authenticated_and_used_by_vision()
     assert "ComputeSha256" in service
     assert "ocr-cache" in service
     assert "ResolveControlPlaneEndpoint(sellerNick, shopKey)" in service
-    assert "ResolveRuntimeByShopKey(shopKey)" in service
+    assert "ResolveRuntimeByShopId(shopKey)" in service
     assert "IsServerOcrConfigured" in service
     assert 'new AuthenticationHeaderValue("Bearer", endpoint.ApiKey)' in service
     assert '"X-Image-Sha256"' in service
