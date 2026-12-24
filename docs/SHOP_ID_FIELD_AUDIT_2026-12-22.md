@@ -185,3 +185,10 @@ The historical persistent parameter scope/key names (`shop-cloud`, `StoreRuleClo
 The image-knowledge save, legacy-migration, and bidirectional sync route implementations now consume normalized `data.shop_id` from the shared canonical request model. The model still accepts legacy `shop_key`, validates matching dual-field payloads and rejects missing/conflicting identity before route execution. The runtime sync header comparison also uses a canonical `header_shop_id` local variable.
 
 Existing SQL `shop_key` columns and query predicates are unchanged; response objects expose canonical `shop_id` alongside `shop_key` as a compatibility alias with the same ShopId value. This does not change authorization credentials, image IDs, revisions, SHA-256 deduplication, tombstones, or cursor semantics.
+
+
+## 2026-12-24 — Shop Reception Config canonical identity
+
+`ShopReceptionConfigService` validates and invalidates its per-shop cache using `ShopContext.ShopId`, and comments, validation errors, default profile notes and migration notes call the tenant identifier ShopId. The profile still resolves the exact `ShopContext` and enters the existing `ShopSettingsScope`; the path remains `shop-reception-rules.json` under the same shop-scoped directory. Legacy file path fallback, schema versions, JSON fields, backups, fingerprints and manual-review/automatic-recharge safety invariants are unchanged.
+
+No currently-v3 reception profile, backup, file path, rule, or authorization credential is rewritten by this semantic cleanup. The pre-existing V1/V2 migration remains active and unchanged in behavior; if invoked, it produces the same v3 profile with ShopId terminology in its migration note.
