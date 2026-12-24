@@ -277,7 +277,7 @@ namespace Bot.Knowledge
             _owner = owner;
             _seller = !string.IsNullOrWhiteSpace(owner.RequestedSeller)
                 ? owner.RequestedSeller : KnowledgeCenterV2Context.ResolveSeller(owner);
-            _shopId = KnowledgeCenterV2Context.ResolveShopKey(owner, _seller);
+            _shopId = KnowledgeCenterV2Context.ResolveShopId(owner, _seller);
 
             var root = new Grid { Background = Brushes.White };
             KnowledgeV2ControlStyle.ApplyWorkspaceResources(root.Resources);
