@@ -68,7 +68,7 @@ namespace Bot.ChromeNs
         }
 
         // Historical alias only. The value is the non-secret ShopId, never ShopAccessKey.
-        internal string ShopId
+        internal string ShopKey
         {
             get { return ShopId; }
             set { ShopId = value; }
