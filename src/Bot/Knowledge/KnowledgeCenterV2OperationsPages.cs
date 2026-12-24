@@ -374,11 +374,11 @@ namespace Bot.Knowledge
         private TextBox _result;
         private TextBlock _status;
 
-        public KnowledgeV2DebuggerPage(Window owner, string seller, string shopKey)
+        public KnowledgeV2DebuggerPage(Window owner, string seller, string shopId)
         {
             _owner = owner;
             _seller = (seller ?? string.Empty).Trim();
-            _shopId = (shopKey ?? string.Empty).Trim();
+            _shopId = (shopId ?? string.Empty).Trim();
             Build();
         }
 
@@ -585,11 +585,11 @@ namespace Bot.Knowledge
         private TextBlock _status;
         private ComboBox _importMode;
 
-        public KnowledgeV2ImportExportPage(Window owner, string seller, string shopKey)
+        public KnowledgeV2ImportExportPage(Window owner, string seller, string shopId)
         {
             _owner = owner;
             _seller = seller ?? string.Empty;
-            _shopId = (shopKey ?? string.Empty).Trim();
+            _shopId = (shopId ?? string.Empty).Trim();
             Build();
             Loaded += delegate { RefreshView(); };
         }
@@ -766,7 +766,7 @@ namespace Bot.Knowledge
                 }
                 if (MessageBox.Show(_owner,
                     "将" + (replace ? "替换" : append ? "仅追加新ID到" : "合并到") + "店铺 " + _seller
-                    + "（ShopKey: " + _shopId + "）的 V2 知识，导入包含 " + package.Records.Count + " 条记录。"
+                    + "（ShopId: " + _shopId + "）的 V2 知识，导入包含 " + package.Records.Count + " 条记录。"
                     + (replace && package.Records.Count == 0 ? "注意：该包为空，将清空当前知识。" : string.Empty)
                     + (replace ? "未包含的旧记录将写入删除标记。" : "保留现有知识及设置；合并时不同内容保留为禁用候选，追加不覆盖已有ID。")
                     + "已删除的ID不会自动复活。导入前自动备份。是否继续？",
