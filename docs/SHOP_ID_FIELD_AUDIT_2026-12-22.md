@@ -171,3 +171,10 @@
 ## 2026-12-24 — Bot Web conversation sync payload
 
 The `/api/runtime/v1/bot-web/sync` request body previously required the legacy `shop_key` property even though the Windows client already sent both `shop_id` and `shop_key`. The model now validates both aliases, rejects missing/conflicting identities and normalizes both to one ShopId. Route-level scope validation, device registration, tenant lookup and command polling use canonical `data.shop_id`. Historical database columns and message/device keys remain unchanged; no authorization or data migration is performed.
+
+
+## 2026-12-24 — Bot Web command claim helper
+
+The private `_command_rows` helper now names its tenant argument and authorization-binding local as `shop_id` / `bound_shop_id`. The queued Knowledge V2 command JSON continues to read the historical `shop_key` property as a compatibility wire field, and the helper verifies that value equals the canonical ShopId argument before claiming. The runtime principal binding is checked again before atomic claim.
+
+No `bot_commands` schema, payload format, claim token, device association, command state transition, or historical command row is changed.
