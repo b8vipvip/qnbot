@@ -18,7 +18,7 @@ def test_readonly_settings_can_resolve_exact_authenticated_shop_mapping_during_c
         1,
     )[0]
 
-    assert "ShopToHwnd.TryGetValue" in resolver
+    assert "ShopIdToHwnd.TryGetValue" in resolver
     assert "mappedHwnd == desk.Hwnd.Handle" in resolver
     assert "IsAuthenticatedShopForReadOnlyDesk" in resolver
     assert "ResolveRuntimeByShopId(shopId)" in resolver
