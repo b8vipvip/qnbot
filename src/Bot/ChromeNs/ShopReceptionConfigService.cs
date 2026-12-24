@@ -73,7 +73,7 @@ namespace Bot.ChromeNs
         }
     }
 
-    // Business facts live in a per-ShopKey profile. The shipped/default profile is deliberately
+    // Business facts live in a per-ShopId profile. The shipped/default profile is deliberately
     // empty and disabled; JSON can never grant recharge or waive mandatory human review.
     internal static class ShopReceptionConfigService
     {
@@ -85,15 +85,15 @@ namespace Bot.ChromeNs
         private static ShopContext ResolveShop(string seller)
         {
             var shop = ShopReceptionPolicy.ResolveShopForSeller(seller);
-            if (shop == null || string.IsNullOrWhiteSpace(shop.ShopKey) || !shop.HasStableSellerId)
-                throw new InvalidOperationException("店铺身份不稳定或未绑定唯一 ShopKey，禁止读取或修改专属接待配置。");
+            if (shop == null || string.IsNullOrWhiteSpace(shop.ShopId) || !shop.HasStableSellerId)
+                throw new InvalidOperationException("店铺身份不稳定或未绑定唯一 ShopId，禁止读取或修改专属接待配置。");
             return shop;
         }
 
         private static string PathForShop(ShopContext shop)
         {
-            if (shop == null || string.IsNullOrWhiteSpace(shop.ShopKey) || !shop.HasStableSellerId)
-                throw new InvalidOperationException("必须使用具有稳定 SellerId 的精确 ShopKey。");
+            if (shop == null || string.IsNullOrWhiteSpace(shop.ShopId) || !shop.HasStableSellerId)
+                throw new InvalidOperationException("必须使用具有稳定 SellerId 的精确 ShopId。");
             using (ShopSettingsScope.Enter(shop))
             {
                 var folder = Path.GetDirectoryName(BusinessPolicyProfileService.GetUserPath());
@@ -135,7 +135,7 @@ namespace Bot.ChromeNs
                 ["screenshot_reply_pattern"] = string.Empty,
                 ["manual_review_required"] = true,
                 ["automatic_recharge_enabled"] = false,
-                ["notes"] = "本配置按 ShopKey 隔离。默认关闭；配置商品ID、审核后的业务事实和规则并经人工核验后才可启用。自动充值始终关闭，业务知识始终需要人工审核。"
+                ["notes"] = "本配置按 ShopId 隔离。默认关闭；配置商品ID、审核后的业务事实和规则并经人工核验后才可启用。自动充值始终关闭，业务知识始终需要人工审核。"
             };
         }
 
@@ -167,7 +167,7 @@ namespace Bot.ChromeNs
             legacy["schema"] = Schema;
             legacy["version"] = 3;
             legacy["notes"] = (Convert.ToString(legacy["notes"]) ?? string.Empty)
-                + " 已迁移为通用 ShopKey 配置格式 v3；所有业务名称、产品标识和规则内容均为店铺自定义数据。";
+                + " 已迁移为通用 ShopId 配置格式 v3；所有业务名称、产品标识和规则内容均为店铺自定义数据。";
             return legacy;
         }
 
@@ -557,8 +557,8 @@ namespace Bot.ChromeNs
                 if (!CrossProcessAtomicStateFile.WriteAllTextAtomic(path, validated, 3, 50, out error))
                     throw new IOException("流程规则原子保存失败：" + error);
             }
-            ShopReceptionPolicy.InvalidateShopCache(shop.ShopKey);
-            return "当前 ShopKey 的接待规则已验证并保存；旧版本已备份。未触发任何买家回复或充值。";
+            ShopReceptionPolicy.InvalidateShopCache(shop.ShopId);
+            return "当前 ShopId 的接待规则已验证并保存；旧版本已备份。未触发任何买家回复或充值。";
         }
 
         public static string RestoreLatestBackup(string seller)
@@ -610,8 +610,8 @@ namespace Bot.ChromeNs
                 if (!CrossProcessAtomicStateFile.WriteAllTextAtomic(path, original, 3, 50, out error))
                     throw new IOException("恢复历史备份失败：" + error);
             }
-            ShopReceptionPolicy.InvalidateShopCache(shop.ShopKey);
-            return "已恢复最近一份有效的当前 ShopKey 接待规则备份：" + Path.GetFileName(selectedBackup);
+            ShopReceptionPolicy.InvalidateShopCache(shop.ShopId);
+            return "已恢复最近一份有效的当前 ShopId 接待规则备份：" + Path.GetFileName(selectedBackup);
         }
     }
 }
