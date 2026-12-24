@@ -108,3 +108,23 @@
 | `AiOptimizationRecordEntity` | `EntityId` PK；`(ShopKey,Seller,UpdatedAtTicks)` 索引 | 新记录写入规范 ShopId；读取按 ShopId + Seller 精确过滤 | 通过；旧空 ShopKey 记录仅在 `ResolveRuntimeBySellerNick` 能从在线 QN 与持久化 profile 唯一解析到同一 ShopId 时回填；多店昵称歧义会停止回填，不做猜测。 |
 
 本轮只审阅本地 SQLite 的建表、复合索引、生成键、读取过滤和恢复校验。所有历史列名 `ShopKey` 保持不变；不重建表、不重算主键、不改写既有行。
+
+
+## 2026-12-24 追加核实：RuntimePrincipalId 间接隔离与重绑定清理
+
+下列服务端表没有独立 ShopId 列，使用 client_id（运行时主体 ID）作为主键或分区键。它们的店铺隔离依赖 bot_shop_authorizations.shop_identity_key UNIQUE 与 runtime_client_id UNIQUE 的一对一映射。只有显式、经用户确认的旧令牌重绑定流程，才允许把主体改用于另一店铺；该流程必须在同一数据库事务中清除旧主体数据。
+
+| 表 / 表族 | 租户键 | 重绑定清理 | 约束 |
+|---|---|---|---|
+| bot_web_settings_ack / bot_web_auto_reply_rules | client_id | 在 TOKEN_SCOPED_STATE_TABLES 固定清理白名单中 | Web 设置回执、自动回复规则不能在主体改绑后暴露给另一店铺。 |
+| bot_web_ai_model_settings / bot_store_rule_state | client_id | 固定清理白名单中 | AI 模型端点配置与店铺规则状态只属于当前 RuntimePrincipalId；不能因店铺昵称相同而复用。 |
+| wecom_client_settings | client_id | 固定清理白名单中 | 企业微信配置按运行主体隔离；授权主体变更时清除旧店铺配置。 |
+| bot_client_bot_enabled | client_id；历史 shop_key 字段也存 ShopId | 固定清理白名单中 | Bot 启用状态同时保留 ShopId 校验；不能只按全局开关推断授权。 |
+| bot_client_data_backups | client_id | 固定清理白名单中 | 云备份元数据随运行主体清理；客户端加密备份本体仍有独立 ShopId/DPAPI 完整性检查。 |
+| bot_messages / bot_commands / bot_client_state | client_id | 固定清理白名单中 | 消息、命令和客户端状态按运行主体隔离；命令出队仍需校验 ShopId 与设备注册身份。 |
+| wecom_handoff_tickets / wecom_handoff_commands | 票据继承 client_id；命令通过 ticket 关联 | 专用清理逻辑先删子命令，再删票据 | 不直接携带 client_id 的子命令不能绕过父票据作用域；失败时整个重绑定事务回滚。 |
+| bot_client_shop_binding_history | (client_id, shop_key)，shop_key 为 ShopId | 不作为普通状态表清除；保留显式解绑墓碑 | 历史记录阻止旧版运行请求静默重新绑定；不能把解绑历史当作待清理垃圾数据。 |
+
+代码依据：TOKEN_SCOPED_STATE_TABLES 固定白名单、_delete_if_table_exists 的列检查和事务失败回滚，以及 _delete_old_shop_wecom_handoffs 的子命令先行清理。重绑定清理仅按明确的 client_id 执行，不会扫描并合并其它主体，也不会删除别的 ShopId 的数据。
+
+本次仍只补充审计矩阵，不改变服务端表结构、索引或任何生产记录。
