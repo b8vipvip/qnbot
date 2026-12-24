@@ -568,10 +568,10 @@ def test_manual_reply_ai_optimization_records_are_shop_scoped_end_to_end():
     assert "BuyerIdentityAliasService.ObserveMessage(seller, message)" in bridge
     assert "BuyerIdentityAliasService.ResolveInternalNick(seller, to)" in bridge
     assert "OrderCardParser.TryGetMessageTime(message, out manualAt)" in bridge
-    assert "seller, buyer, variants[0], manualAt, shop.ShopKey" in bridge
+    assert "seller, buyer, variants[0], manualAt, shop.ShopId" in bridge
     assert "using (ShopSettingsScope.Enter(shop))" in bridge
     assert "MatchesRecentBotAnswer(shop.ShopKey, seller, buyer, variants, message, receivedAt)" in bridge
-    assert "StartForManualReply(\n                            seller, buyer, variants[0], manualAt, shop.ShopKey)" in bridge
+    assert "StartForManualReply(\n                            seller, buyer, variants[0], manualAt, shop.ShopId)" in bridge
     assert "GetRecords(shopId, seller, 500)" in history_ui
     assert "string.Equals(x.ShopKey, shopId, StringComparison.Ordinal)" in history_ui
 
