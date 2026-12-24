@@ -938,12 +938,12 @@ def runtime_bot_web_sync(
     requested_shop_id = _safe(data.shop_id, 64)
     if not requested_shop_id:
         raise HTTPException(status_code=400, detail="缺少有效的 ShopId（shop_id）")
-    # The middleware also enforces this binding from X-Shop-Key. Repeat the
+    # The middleware also enforces this binding from the canonical/legacy ShopId headers. Repeat the
     # check at the data boundary so direct route invocation or a missing header
     # cannot persist another shop's messages under this token.
     with _cp.db() as conn:
-        bound_shop_key = _shop_identity_for_runtime_client(conn, client_id)
-    if not bound_shop_key or bound_shop_key != requested_shop_id:
+        bound_shop_id = _shop_identity_for_runtime_client(conn, client_id)
+    if not bound_shop_id or bound_shop_id != requested_shop_id:
         raise HTTPException(status_code=403, detail="当前 ShopId 授权主体与请求店铺不匹配")
     _ensure_state(client_id)
     status_data = dict(data.status or {})
@@ -965,8 +965,8 @@ def runtime_bot_web_sync(
     device_id=data.knowledge_device_id
     if len(device_id)==32 and all(c in "0123456789abcdef" for c in device_id):
         with _cp.db() as conn:
-            bound_shop_key = _shop_identity_for_runtime_client(conn, client_id)
-            if bound_shop_key and bound_shop_key == data.shop_id:
+            bound_shop_id = _shop_identity_for_runtime_client(conn, client_id)
+            if bound_shop_id and bound_shop_id == data.shop_id:
                 # Keep the legacy per-token row for rolling-upgrade compatibility,
                 # but register the physical device in the ShopId tenant directory.
                 conn.execute("""INSERT INTO bot_knowledge_v2_devices(client_id,shop_key,device_id,last_seen_at)
