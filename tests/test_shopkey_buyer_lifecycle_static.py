@@ -391,7 +391,7 @@ def test_background_recovery_and_burst_activity_are_shopkey_scoped():
         recovery.index("private Task ProcessRecoveredBuyerMessageAfterMissAsync")
     ]
     assert "ResolveRuntimeBySeller(this)" in method
-    assert "shopKey = shop.ShopKey;" in method
+    assert "shopKey = shop.ShopId;" in method
     assert 'BotActivityCoordinator.Begin("后台消息补偿", seller, buyer, shopKey)' in method
 
     burst = read("src/Bot/ChromeNs/BuyerMessageBurstCoordinator.cs")
