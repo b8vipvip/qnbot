@@ -349,7 +349,7 @@ namespace Bot.ShopScope
             {
                 var connection = new ShopControlPlaneConnectionStore(shop, Paths);
                 if (string.IsNullOrWhiteSpace(connection.GetServerUrl())) return "服务端未配置";
-                if (!connection.HasToken) return "未绑定Token";
+                if (!connection.HasToken) return "未配置本店 ShopAccessKey";
 
                 ConnectionState state;
                 if (!States.TryGetValue(shop.ShopId, out state)) return "连接中";
@@ -389,9 +389,11 @@ namespace Bot.ShopScope
                 var suffix = state == null || string.IsNullOrWhiteSpace(state.LastError)
                     ? string.Empty
                     : "\n最近错误：" + state.LastError;
+                var serverStatus = GetStatusText(shop);
                 return "服务端：" + server
-                    + "\nShopId：" + shop.ShopId
-                    + "\nToken：" + (connection.HasToken ? "已绑定" : "未绑定")
+                    + "\n店铺身份 ID（ShopId）：" + shop.ShopId
+                    + "\n本机 ShopAccessKey：" + (connection.HasToken ? "已配置（尚需服务端验证）" : "未配置")
+                    + "\n服务端授权状态：" + serverStatus
                     + suffix;
             }
             catch (Exception ex)
