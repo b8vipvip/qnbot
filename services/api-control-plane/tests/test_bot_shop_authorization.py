@@ -52,7 +52,9 @@ def setup(tmp_path):
                 token_prefix TEXT NOT NULL,
                 enabled INTEGER NOT NULL DEFAULT 1,
                 created_at TEXT NOT NULL,
-                is_internal INTEGER NOT NULL DEFAULT 0
+                is_internal INTEGER NOT NULL DEFAULT 0,
+                last_used_at TEXT,
+                token_cipher TEXT
             );
             INSERT INTO client_tokens(name,token_hash,token_prefix,enabled,created_at,is_internal)
             VALUES('legacy shop','legacy-hash','legacy',1,'2026-12-01',1);
