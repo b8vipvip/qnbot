@@ -330,6 +330,8 @@ def test_auto_import_uses_canonical_shop_id_in_memory_and_legacy_shop_key_storag
     assert "Enqueue(\n            string shopId, string seller" in auto
     assert "var jobId = Sha256(shopId + \"|\" + messageKey);" in auto
     assert "ResolveRuntimeByShopId(job.ShopKey)" in auto
+    assert "ResolveRuntimeByShopId(shopId)" in auto
+    assert "string.Equals(shop.ShopId, shopId" in auto
     assert "string.Equals(shop.ShopId, job.ShopKey" in auto
     assert "public string ShopKey { get; set; }" in auto
     assert "ShopKey text not null" in auto
