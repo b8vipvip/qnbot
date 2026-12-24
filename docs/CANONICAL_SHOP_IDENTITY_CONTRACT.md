@@ -100,3 +100,8 @@ The Windows Store Rule Cloud Sync caller now takes its tenant identifier from `S
 ## 2026-12-24 — Image knowledge routes
 
 Image-knowledge save, legacy-migration, and runtime bidirectional sync handlers consume normalized `data.shop_id`; `shop_key` remains an accepted legacy request alias in the Pydantic base model. Runtime header comparison uses canonical ShopId. Response payloads include `shop_id` and retain `shop_key` as an equal compatibility alias. Historical SQLite columns and scope keys remain unchanged.
+
+
+## 2026-12-24 — Shop Reception Config
+
+The reception configuration service uses `ShopContext.ShopId` for stable identity validation and cache invalidation. It still scopes file access through the exact `ShopContext` and existing `ShopSettingsScope`, preserving current per-shop profile paths and legacy backup migration. No profile schema or current v3 user data is changed. The pre-existing V1/V2 migration behavior remains intact; only the migration-note terminology now says ShopId.
