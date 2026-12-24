@@ -34,11 +34,11 @@ namespace Bot.ChromeNs
 
         private sealed class SellerCursor
         {
-            // Keep the historical JSON property name while using ShopId in memory.
+            // Historical durable field remains ShopKey; its value is the non-secret ShopId.
             [JsonProperty("ShopKey")]
-            public string ShopId { get; set; }
+            public string ShopKey { get; set; }
             [JsonIgnore]
-            public string ShopKey { get { return ShopId; } set { ShopId = value; } }
+            public string ShopId { get { return ShopKey; } set { ShopKey = value; } }
             public string Seller { get; set; }
             public bool EnabledObserved { get; set; }
             public DateTime LastSeenAt { get; set; }
