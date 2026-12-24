@@ -355,3 +355,13 @@ def test_control_plane_status_distinguishes_local_shop_access_key_presence_from_
     assert '"\\n本机 ShopAccessKey：" + (connection.HasToken ? "已配置（尚需服务端验证）" : "未配置")' in source
     assert '"\\n服务端授权状态：" + serverStatus' in source
     assert '"\\nToken：" + (connection.HasToken ? "已绑定" : "未绑定")' not in source
+
+
+def test_legacy_token_fallback_matches_only_the_unknown_shop_access_key_error():
+    for path in (
+        "services/api-control-plane/app.py",
+        "services/api-control-plane/bot_web_console.py",
+    ):
+        source = read(path)
+        assert 'if auth_error.detail != "ShopAccessKey 不存在或未授权":' in source
+        assert 'if auth_error.detail != "店铺授权 ShopAccessKey 不存在或未授权":' not in source

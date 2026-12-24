@@ -34,6 +34,10 @@ class FakeControlPlane:
     def hash_token(token):
         return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
+    @staticmethod
+    def encrypt_secret(token):
+        return "test-encrypted:" + token
+
 
 def setup(tmp_path):
     cp = FakeControlPlane(tmp_path / "shop-auth.db")
@@ -48,7 +52,9 @@ def setup(tmp_path):
                 token_prefix TEXT NOT NULL,
                 enabled INTEGER NOT NULL DEFAULT 1,
                 created_at TEXT NOT NULL,
-                is_internal INTEGER NOT NULL DEFAULT 0
+                is_internal INTEGER NOT NULL DEFAULT 0,
+                last_used_at TEXT,
+                token_cipher TEXT
             );
             INSERT INTO client_tokens(name,token_hash,token_prefix,enabled,created_at,is_internal)
             VALUES('legacy shop','legacy-hash','legacy',1,'2026-12-01',1);
@@ -839,6 +845,41 @@ def test_runtime_client_enforces_shop_access_key_and_shop_id_pair_without_cross_
     assert revoked.value.status_code == 403
     still_valid_b = core._runtime_client(request(secret_b, identity_b))
     assert still_valid_b["shop_id"] == identity_b
+
+
+def test_runtime_client_uses_legacy_token_only_for_preexisting_unmigrated_binding(tmp_path):
+    cp = setup(tmp_path)
+    legacy_token = "legacy-client-token-for-migration"
+    with cp.db() as conn:
+        conn.execute(
+            "UPDATE client_tokens SET token_hash=? WHERE id=1",
+            (cp.hash_token(legacy_token),),
+        )
+
+    request = type("Request", (), {
+        "headers": {
+            "authorization": "Bearer " + legacy_token,
+            "x-shop-id": "qn_deterministic12",
+        },
+        "url": type("Url", (), {"path": "/api/runtime/v1/knowledge/sync"})(),
+    })()
+    client = core._runtime_client(request)
+    assert client["auth_mode"] == "legacy_client_token"
+    assert client["id"] == 1
+    assert client["shop_id"] == "qn_deterministic12"
+
+    # Once the ShopId has a registry row, even a disabled/revoked row blocks
+    # the legacy-token bridge; only a fresh ShopAccessKey reissue can restore it.
+    secret = provision(cp)
+    with cp.db() as conn:
+        conn.execute(
+            "UPDATE bot_shop_authorizations SET enabled=0 WHERE shop_identity_key=?",
+            ("qn_deterministic12",),
+        )
+    with pytest.raises(HTTPException) as revoked:
+        core._runtime_client(request)
+    assert revoked.value.status_code == 403
+    assert revoked.value.detail == "该店铺已迁移到 ShopAccessKey 授权，旧客户端令牌不能回退访问"
 
 
 def test_admin_shop_identity_audit_compares_client_token_fingerprint_without_exposing_hash(tmp_path):

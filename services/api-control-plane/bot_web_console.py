@@ -251,7 +251,7 @@ def _runtime_client(request: Request) -> Dict[str, Any]:
                 raise HTTPException(status_code=403, detail="ShopId 与当前店铺身份不匹配")
             return client
         except HTTPException as auth_error:
-            if auth_error.detail != "店铺授权 ShopAccessKey 不存在或未授权":
+            if auth_error.detail != "ShopAccessKey 不存在或未授权":
                 raise
     legacy = _client_by_token(credential, capture_cipher=True, request_path=request.url.path)
     if not legacy:
