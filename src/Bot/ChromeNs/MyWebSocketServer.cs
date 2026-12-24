@@ -570,7 +570,7 @@ namespace Bot.ChromeNs
                 {
                     Log.Info("千牛WebSocket身份变化时解绑旧QN实例失败: " + ex.Message);
                 }
-                CDPClient.ReleasePreferredRuntimeSession(previousShopKey, sessionId);
+                CDPClient.ReleasePreferredRuntimeSessionByShopId(previousShopKey, sessionId);
                 string ignoredStatusBinding;
                 _lastStatusBindings.TryRemove(sessionId, out ignoredStatusBinding);
                 DateTime ignoredStatusRefresh;
@@ -720,7 +720,7 @@ namespace Bot.ChromeNs
                 _standbyLoggedSessions.TryRemove(sessionId, out _);
                 _sessionLastActivityUtc[sessionId] = DateTime.UtcNow;
                 EnforceDuplicateShopSessionCapLocked(shopKey);
-                client.ShopKey = shopKey;
+                client.ShopId = shopKey;
                 client.IsShopIdentityRetired = false;
                 client.Nick = qn.Seller == null ? user.Result.Nick : qn.Seller.Nick;
                 qn.CDP = client;
@@ -728,7 +728,7 @@ namespace Bot.ChromeNs
                 _lastStatusBindings.TryRemove(sessionId, out ignoredStatusBinding);
                 DateTime ignoredStatusRefresh;
                 _lastStatusBindingRefreshUtc.TryRemove(sessionId, out ignoredStatusRefresh);
-                CDPClient.PreferRuntimeSession(
+                CDPClient.PreferRuntimeSessionByShopId(
                     shopKey, client.Nick, sessionId, string.Empty, "standby_promoted");
                 BotConnectionDiagnostics.RecordAuthoritativeCdpSessionCount(_shopSessions.Count);
             }
@@ -1015,11 +1015,11 @@ namespace Bot.ChromeNs
                 // one atomic operation. A newer qnbotStatus event cannot land between them.
                 if (TryClaimShopSession(shopKey, session.SessionID, bindingGeneration, () =>
                 {
-                    cdp.ShopKey = shopKey;
+                    cdp.ShopId = shopKey;
                     cdp.IsShopIdentityRetired = false;
                     cdp.Nick = sellerNick;
                     qn.CDP = cdp;
-                    CDPClient.PreferRuntimeSession(
+                    CDPClient.PreferRuntimeSessionByShopId(
                         shopKey, sellerNick, session.SessionID, string.Empty,
                         "periodic_shop_identity_revalidation");
                     _initialized[session.SessionID] = true;
@@ -1036,7 +1036,7 @@ namespace Bot.ChromeNs
                         || !string.Equals(mappedShopKey, shopKey, StringComparison.Ordinal))
                         return;
 
-                    cdp.ShopKey = shopKey;
+                    cdp.ShopId = shopKey;
                     cdp.IsShopIdentityRetired = false;
                     cdp.Nick = sellerNick;
                     _initialized[session.SessionID] = true;
@@ -1101,7 +1101,7 @@ namespace Bot.ChromeNs
                         && IsCurrentShopIdentityProbeLocked(session.SessionID, identityProbeGeneration)
                         && IsAuthoritativeShopSession(shopKey, session.SessionID))
                     {
-                        cdp.ShopKey = shopKey;
+                        cdp.ShopId = shopKey;
                         cdp.IsShopIdentityRetired = false;
                         cdp.Nick = sellerNick;
                         qn.CDP = cdp;
@@ -1187,7 +1187,7 @@ namespace Bot.ChromeNs
                 var claimed = TryClaimShopSession(shopKey, session.SessionID, identityProbeGeneration, () =>
                 {
                     qn.QnVersion = ver != null ? ver.version : string.Empty;
-                    cdp.ShopKey = shopKey;
+                    cdp.ShopId = shopKey;
                     cdp.IsShopIdentityRetired = false;
                     cdp.Nick = sellerNick;
                     qn.CDP = cdp;
@@ -2113,10 +2113,10 @@ namespace Bot.ChromeNs
                     var server = MyWebSocketServer.WSocketSvrInst;
                     if (client != null && qn.Seller != null
                         && !client.IsInvalidated && !client.IsShopIdentityRetired
-                        && server != null && server.IsAuthoritativeShopSession(client.ShopKey, client.SessionId))
+                        && server != null && server.IsAuthoritativeShopSession(client.ShopId, client.SessionId))
                     {
                         Log.Info("千牛自动恢复成功: sellerRef=" + MyWebSocketServer.DiagnosticRef("seller", qn.Seller.Nick));
-                        var desk = DeskSellerBindingRegistry.FindSellerDesk(qn.Seller.Nick, client.ShopKey);
+                        var desk = DeskSellerBindingRegistry.FindSellerDeskByShopId(qn.Seller.Nick, client.ShopId);
                         if (desk != null)
                         {
                             desk.Show();
