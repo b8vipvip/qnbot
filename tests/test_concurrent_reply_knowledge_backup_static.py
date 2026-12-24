@@ -38,7 +38,7 @@ def test_policy_full_export_contains_reliability_stats():
 def test_knowledge_center_has_complete_package_import_export():
     center = read("src/Bot/Knowledge/KnowledgeCenterV2Ui.cs")
     io = read("src/Bot/Knowledge/KnowledgeCenterV2OperationsPages.cs")
-    assert 'new KnowledgeV2ImportExportPage(_owner, _seller, _shopKey)' in center
+    assert 'new KnowledgeV2ImportExportPage(_owner, _seller, _shopId)' in center
     assert '导入知识包' in io
     assert '导出完整备份' in io
     assert '安全合并（推荐）' in io

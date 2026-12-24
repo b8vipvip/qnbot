@@ -18,7 +18,7 @@ def test_v2_optimization_replaces_legacy_v1_optimizer_and_preserves_revision_wor
     assert "OpenSmartImport" in records
     assert "new KnowledgeV2SmartImportPage(_owner, _seller, _shopId)" in records
     assert "OpenOptimizationHistory" in shell
-    assert "new KnowledgeV2AiOptimizationHistoryPage(_owner, _seller, _shopKey)" in shell
+    assert "new KnowledgeV2AiOptimizationHistoryPage(_owner, _seller, _shopId)" in shell
     assert 'new KnowledgeV2HubTab("优化记录"' not in shell
     assert "KnowledgeEngineV2Repository.TryAddHistoryImportRecords(" in service
     assert "KnowledgeEngineV2GovernanceAuditService.TryAppendAction" in service

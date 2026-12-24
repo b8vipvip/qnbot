@@ -28,8 +28,8 @@ def test_both_editors_bind_exact_shop_and_refuse_stale_or_failed_reads():
     preset = read("src/Bot/Knowledge/KnowledgeV2BotReplyManagementPage.cs")
     service = read("src/Bot/ChromeNs/BotReplyPresetService.cs")
     assert "RequireExactShop(string seller, string shopKey)" in ui
-    assert "ShopContextLocator.ResolveRuntimeByShopKey(shopKey)" in ui
-    assert "new LocalShortReplyManagerControl(_seller, _shopKey)" in ui
+    assert "ShopContextLocator.ResolveRuntimeByShopId(shopKey)" in ui
+    assert "new LocalShortReplyManagerControl(_seller, _shopId)" in ui
     manager = short.split("internal sealed class LocalShortReplyManagerControl", 1)[1]
     assert "RequireExactShop(_seller, _shopKey)" in manager
     assert "LoadForCurrentUi()" not in manager

@@ -283,15 +283,15 @@ def test_ocr_cold_snapshot_resolves_instead_of_skipping_the_only_knowledge_engin
 
 def test_knowledge_center_has_a_shop_scoped_operator_overview_and_clear_navigation():
     ui = read("src/Bot/Knowledge/KnowledgeCenterV2Ui.cs")
-    assert 'Nav("总览", () => new KnowledgeV2OverviewPage(_seller, _shopKey)' in ui
+    assert 'Nav("总览", () => new KnowledgeV2OverviewPage(_seller, _shopId)' in ui
     assert 'FirstOrDefault(x => x.Name == "总览")' in ui
     assert "KnowledgeEngineV2Service.GetStats(_seller)" in ui
-    assert "VisualImageKnowledgeService.Load(_shopKey, _seller)" in ui
+    assert "VisualImageKnowledgeService.Load(_shopId, _seller)" in ui
     assert "ShopReceptionConfigService.GetJson(_seller)" in ui
-    assert "ReceptionWorkflowCatalogService.GetActiveJson(_seller, _shopKey)" in ui
-    assert "当前 ShopKey" in ui
-    assert "new KnowledgeV2DebuggerPage(_owner, _seller, _shopKey)" in ui
-    assert "new KnowledgeV2QualityGovernancePage(_owner, _seller, _shopKey)" in ui
+    assert "ReceptionWorkflowCatalogService.GetActiveJson(_seller, _shopId)" in ui
+    assert "当前 ShopId" in ui
+    assert "new KnowledgeV2DebuggerPage(_owner, _seller, _shopId)" in ui
+    assert "new KnowledgeV2QualityGovernancePage(_owner, _seller, _shopId)" in ui
     assert "AddQuickGroup(body" not in ui
 
 
@@ -299,7 +299,7 @@ def test_knowledge_center_has_a_shop_scoped_operator_overview_and_clear_navigati
 def test_advanced_knowledge_quality_revision_and_governance_are_reachable_from_main_navigation():
     ui = read("src/Bot/Knowledge/KnowledgeCenterV2Ui.cs")
     assert 'Nav("质量与治理"' in ui
-    assert "new KnowledgeV2QualityGovernancePage(_owner, _seller, _shopKey)" in ui
+    assert "new KnowledgeV2QualityGovernancePage(_owner, _seller, _shopId)" in ui
     assert "new KnowledgeV2ConflictPage(_owner, _seller)" in ui
     assert "new KnowledgeV2QualityWindow(_owner, _seller).ShowDialog()" in ui
     assert "new KnowledgeV2RevisionWindow(_owner, _seller).ShowDialog()" in ui
@@ -535,7 +535,7 @@ def test_knowledge_records_workspace_has_one_search_one_save_and_contextual_bulk
 
 def test_knowledge_quality_and_governance_tools_are_grouped_without_placeholder_tabs():
     ui = read("src/Bot/Knowledge/KnowledgeCenterV2Ui.cs")
-    assert 'Nav("质量与治理", () => new KnowledgeV2QualityGovernancePage(_owner, _seller, _shopKey))' in ui
+    assert 'Nav("质量与治理", () => new KnowledgeV2QualityGovernancePage(_owner, _seller, _shopId))' in ui
     assert "internal sealed class KnowledgeV2QualityGovernancePage" in ui
     governance = read("src/Bot/Knowledge/KnowledgeCenterV2GovernanceUi.cs")
     assert "检查冲突" in ui and "查看质量" in ui and "打开治理" in ui
@@ -621,7 +621,7 @@ def test_second_round_workspaces_place_tools_with_their_business_context():
     assert "IsSection" not in ui
     assert 'new KnowledgeV2HubTab("测试台"' in reception
     assert 'new KnowledgeV2HubTab("优化记录"' not in ui
-    assert 'new KnowledgeV2AiOptimizationHistoryPage(_owner, _seller, _shopKey)' in ui
+    assert 'new KnowledgeV2AiOptimizationHistoryPage(_owner, _seller, _shopId)' in ui
     assert 'OpenOptimizationHistory' in ui
     assert 'new KnowledgeV2HubTab("智能导入"' not in more
     assert 'new KnowledgeV2HubTab("测试台"' not in more
