@@ -95,3 +95,8 @@ No ShopAccessKey, authorization state, message key, database schema or historica
 ## 2026-12-24 — Store Rule Cloud Sync
 
 The Windows Store Rule Cloud Sync caller now takes its tenant identifier from `ShopContext.ShopId` for state partitioning, logs, and HTTP identity headers. It dual-sends `X-Shop-Id` and legacy `X-Shop-Key` with the same ShopId; the bearer ShopAccessKey remains in Authorization only. Local revision/hash persistence names and shop-scoped backup layout remain unchanged.
+
+
+## 2026-12-24 — Bot Enabled runtime poller
+
+The Windows poller uses canonical ShopId for all in-memory per-shop state and sends the canonical and legacy identity headers with the same ShopId value. Conflict detail parsing prefers `bound_shop_id` and accepts `bound_shop_key` as a legacy alias. ShopAccessKey remains Authorization-only. Historical database and response fields remain compatible.
