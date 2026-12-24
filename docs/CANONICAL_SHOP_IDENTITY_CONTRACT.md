@@ -90,3 +90,8 @@ The route now:
 - preserves the old JSON field and all existing database columns/keys for rolling upgrades.
 
 No ShopAccessKey, authorization state, message key, database schema or historical row is changed by this payload migration.
+
+
+## 2026-12-24 — Bot Web command claims
+
+The internal command-claim helper uses canonical `shop_id` terminology for its tenant argument and runtime binding check. The stored command payload's historical `shop_key` field remains a ShopId compatibility alias and must exactly equal the canonical argument before a device-scoped command can be claimed. Database schema and command payload format remain unchanged.
