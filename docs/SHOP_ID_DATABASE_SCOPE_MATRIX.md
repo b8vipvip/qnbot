@@ -46,7 +46,7 @@
 2. `shop_key` 在大多数业务表、查询参数、响应兼容字段中表示 ShopId；但 `bot_shop_authorizations.shop_key_hash` 表示 ShopAccessKey 哈希；admin create/rotate 响应中的一次性 `shop_key` 是 ShopAccessKey 旧别名。
 3. 部分设置表没有显式 ShopId 列，依赖 `runtime_client_id UNIQUE` 与 `shop_identity_key UNIQUE` 的一对一关系。若以后放宽为一个 ShopId 多个运行时主体，必须先迁移这些表的租户键，否则会出现跨设备数据断层或合并。
 4. Knowledge V2 同时存在旧的 `(client_id, shop_key)` token-local 表和新的 `tenant_id` 租户表。迁移、回滚、游标、回执、设备注册都必须保留来源主体和 ShopId 关系。
-5. 图片知识数据、同步状态、墓碑和分块上传会话使用显式 `(client_id, shop_key)` 复合范围。常规图片知识同步请求体仍需逐路由完成 `shop_id` 双字段协议迁移；已完成的只是分块上传会话创建端点。
+5. 图片知识数据、同步状态、墓碑和分块上传会话使用显式 `(client_id, shop_key)` 复合范围。图片知识保存/同步/旧数据迁移请求体已支持 `shop_id` 与旧 `shop_key` 一致性校验（PR #751）；分块上传创建端点同样支持双字段。普通 Bot Web 对话同步请求体在 PR #754 中增加 `shop_id`、旧字段兼容及冲突拒绝。历史 SQL 列仍保留。
 6. 本矩阵覆盖已审阅的核心授权、绑定、知识、Bot 开关、AI 设置、规则、消息追踪、AI 请求、图片、分块上传和条件业务建议模块；不代表全仓库所有表已经完成盘点。人工交接、消息回显和云备份已补入；订单、店铺画像、消息回显以外的回显日志、其它插件模块仍需逐表加入。
 
 ## 变更纪律
@@ -63,5 +63,19 @@
 | `bot_messages` / `bot_commands` | 消息 `(client_id,message_key)` UNIQUE；命令自增 ID | 无显式 ShopId 列 | `client_id` FK → `client_tokens(id)` | Web Console 消息与命令队列按运行时主体隔离；依赖主体与 ShopId 的唯一映射。 |
 | `wecom_handoff_tickets` | `ticket_id` PK | 无显式 ShopId 列 | `client_id` 是运行时主体；命令表 `claim_client_id` 是领取主体 | 企业微信人工交接票据/命令通过主体关联；工单本身没有显式 ShopId 列。 |
 | `bot_client_data_backups` | `client_id` PK | 无显式 ShopId 列 | `client_id` FK → `client_tokens(id)` | 云备份元数据按运行时主体保存；Bot 本地备份清单显式写 ShopId 并保留旧 shopKey 同值别名，二者是不同层次的隔离。 |
+| `bot_client_state` | `client_id` PK | 无显式 ShopId 列 | `client_id` FK → `client_tokens(id)` | Bot Web 状态快照按 RuntimePrincipalId 保存；`/api/runtime/v1/bot-web/sync` 在写状态前验证请求 ShopId 与授权主体一对一映射。 |
+| `bot_messages` | `(client_id,message_key)` UNIQUE | 无显式 ShopId 列 | `client_id` FK → `client_tokens(id)` | 对话消息/附件按 RuntimePrincipalId 保存；同步入口先校验请求 ShopId 与主体映射。消息自然键不包含 ShopId，不能跨主体复用。 |
+| `bot_commands` | 自增 `id` PK | payload 内可携带历史 ShopId 字段 | `client_id` FK → `client_tokens(id)`；payload 中另有设备 ID | 命令按 RuntimePrincipalId 排队；知识命令出队时还核对 payload ShopId 与当前授权 ShopId 及注册设备 ID。 |
 
 这三组表补入后，人工交接、消息回显和云备份已完成核心入口的 schema 核实；订单、店铺画像、其它插件模块仍需逐表加入。
+
+## 2026-12-24 追加核实：Bot Web 消息同步主体边界
+
+`bot_web_console.py` 的建表与路由核实：
+
+- `bot_client_state` 以 `client_id` 为主键，状态同步入口在写入前通过授权映射核对请求 `shop_id`，该列代表 RuntimePrincipalId，不是 ShopId。
+- `bot_messages` 使用 `UNIQUE(client_id,message_key)`，消息正文及附件按 RuntimePrincipalId 隔离；当前 schema 没有显式 ShopId 列。同步入口验证请求 ShopId 与该主体的唯一授权映射后才接收消息。
+- `bot_commands` 以自增 ID 为主键并通过 `client_id` 归属主体。知识 V2 命令另核对 payload 中的 ShopId 与授权映射、设备 ID；不得只凭命令 ID 或 seller 昵称选择店铺。
+- `bot_conversation_reads` 使用 `(client_id,seller,buyer)` 主键，没有显式 ShopId 列，依赖 Web 登录会话所绑定的 RuntimePrincipalId 与 ShopId 唯一关系。未来若允许一个 ShopId 关联多个 RuntimePrincipalId，必须单独迁移此表租户键。
+
+本次只补充语义矩阵，不改变任何表、索引、主键、外键或历史数据。以上映射依赖当前授权表的 `shop_identity_key UNIQUE` 与 `runtime_client_id UNIQUE` 不变量；不能将它们视为永久无需迁移的架构设计。

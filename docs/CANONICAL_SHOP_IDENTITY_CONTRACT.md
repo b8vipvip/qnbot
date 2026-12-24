@@ -70,8 +70,23 @@ The authorization registry already enforces uniqueness for `shop_identity_key` a
 - No API response exposes runtime_client_id as a second shop identity.
 
 
-## Remaining versioned request-body migration
+## Versioned runtime payload migration status
 
-The image chunk-upload session creation endpoint now accepts canonical `shop_id`, continues accepting legacy `shop_key`, rejects conflicting dual values, and the current Windows client dual-writes both fields. Its persisted upload-session table deliberately retains its historical `shop_key` column as ShopId.
+- Image-knowledge save/sync/legacy-migration payloads accept canonical `shop_id`, legacy `shop_key`, and matching dual fields; conflicting or missing identities are rejected.
+- Image chunk-upload session creation accepts canonical `shop_id` and legacy `shop_key`, rejects conflicts, and persists the historical `shop_key` column as ShopId.
+- The regular Bot Web conversation sync payload now accepts canonical `shop_id`, continues accepting legacy `shop_key`, rejects conflicting dual values, and normalizes both model properties to the same ShopId. The Windows client sends both fields during the compatibility window. Route-level tenant checks and device registration consume canonical `shop_id`.
+- Existing SQL columns, message primary keys, device membership and RuntimePrincipalId associations remain unchanged. These payload fields are **not** ShopAccessKey.
 
-Other established runtime payloads still serialize `shop_key` as a ShopId compatibility field even though their HTTP identity header is parsed through `request_shop_id()`. In particular, the regular conversation/image-knowledge sync request body still needs a versioned `shop_id` addition, conflict validation, legacy acceptance and client dual-write. These fields are **not** ShopAccessKey. No existing database `shop_key` column should be renamed as part of that protocol migration.
+
+## 2026-12-24 — Bot Web conversation sync payload
+
+The `/api/runtime/v1/bot-web/sync` request body previously required the legacy `shop_key` property even though the Windows client already sent both `shop_id` and `shop_key`. This left the canonical payload contract implicit and allowed route code to continue consuming the legacy alias.
+
+The route now:
+- validates canonical `shop_id` and legacy `shop_key` as one identity;
+- accepts canonical-only, legacy-only and matching dual-field payloads;
+- rejects missing identity and conflicting dual fields before tenant-scoped writes;
+- uses normalized `data.shop_id` for ShopId-to-RuntimePrincipalId binding checks, device registration, tenant lookup and command polling;
+- preserves the old JSON field and all existing database columns/keys for rolling upgrades.
+
+No ShopAccessKey, authorization state, message key, database schema or historical row is changed by this payload migration.

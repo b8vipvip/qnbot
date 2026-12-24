@@ -370,6 +370,7 @@ def test_runtime_web_sync_rejects_messages_for_a_different_shop_before_writing(t
             conn.execute("INSERT INTO bot_client_shop_binding(client_id,shop_key) VALUES(1,'shop-a')")
 
         data = types.SimpleNamespace(
+            shop_id="shop-b",
             shop_key="shop-b",
             status={},
             current_settings={},

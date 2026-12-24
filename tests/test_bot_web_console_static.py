@@ -374,3 +374,21 @@ def test_web_console_login_uses_resolved_shop_id_not_bearer_secret_for_shop_list
 def test_web_console_uses_shared_shop_id_header_compatibility_parser():
     source = read(ROOT / "services" / "api-control-plane" / "bot_web_console.py")
     assert source.count("shop_authorization.request_shop_id(request)") >= 2
+
+
+def test_bot_web_runtime_sync_accepts_canonical_shop_id_and_rejects_conflicting_legacy_alias():
+    source = read(SERVICE)
+    model = source[source.index("class SyncInput(BaseModel):"):source.index("class SettingsInput(BaseModel):")]
+    runtime = source[source.index('def runtime_bot_web_sync('):source.index('@router.get("/api/admin/bot-web/clients")')]
+
+    assert 'shop_id: str = Field(default="", max_length=64)' in model
+    assert 'shop_key: str = Field(default="", max_length=64)' in model
+    assert '@root_validator(skip_on_failure=True)' in model
+    assert 'shop_id != legacy_shop_id' in model
+    assert 'values["shop_key"] = identity' in model
+    assert 'requested_shop_id = _safe(data.shop_id, 64)' in runtime
+    assert 'bound_shop_id != requested_shop_id' in runtime
+    assert 'data.shop_id' in runtime
+    assert 'data.shop_key' not in runtime
+    # Windows serializes canonical ShopId and the legacy alias side by side.
+    assert '["shop_id"]' in read(WINDOWS)
