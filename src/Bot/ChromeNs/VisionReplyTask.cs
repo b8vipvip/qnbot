@@ -5,7 +5,20 @@ namespace Bot.ChromeNs
 {
     internal sealed class VisionReplyTask
     {
-        public string ShopKey { get; set; }
+        private string _shopId = string.Empty;
+
+        public string ShopId
+        {
+            get { return _shopId; }
+            set { _shopId = value ?? string.Empty; }
+        }
+
+        // Historical in-process compatibility alias. This value is ShopId, never ShopAccessKey.
+        public string ShopKey
+        {
+            get { return ShopId; }
+            set { ShopId = value; }
+        }
         public string SellerNick { get; set; }
         public string BuyerNick { get; set; }
         public string MessageKey { get; set; }
