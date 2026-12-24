@@ -28,7 +28,14 @@ namespace Bot.Knowledge
     public class KnowledgeCenterWindow : Window
     {
         internal string RequestedSeller { get; set; }
-        internal string RequestedShopKey { get; set; }
+        internal string RequestedShopId { get; set; }
+
+        // Legacy window contract: this alias carries the same non-secret ShopId.
+        internal string RequestedShopKey
+        {
+            get { return RequestedShopId; }
+            set { RequestedShopId = value; }
+        }
 
         public KnowledgeCenterWindow()
         {
