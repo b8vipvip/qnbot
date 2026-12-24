@@ -194,7 +194,7 @@ def test_vision_timeline_reads_are_shopkey_scoped():
     assert 'BuildScopedTimelineText(task, currentQuestion, 16)' in service
     assert 'BuildScopedTimelineText(task, question, 12)' in service
     helper = service[service.index('private static string BuildScopedTimelineText'):service.index('public static JObject BuildVisionPayload')]
-    assert 'ResolveRuntimeByShopKey(task.ShopId)' in helper
+    assert 'ResolveRuntimeByShopId(task.ShopId)' in helper
     assert 'ShopSettingsScope.Enter(shop, false)' in helper
 
 
