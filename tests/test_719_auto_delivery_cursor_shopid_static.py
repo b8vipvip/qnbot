@@ -7,9 +7,9 @@ ROOT = Path(__file__).resolve().parents[1]
 def test_auto_delivery_cursor_uses_shop_id_in_memory_and_keeps_legacy_json_name():
     source = (ROOT / "src/Bot/ChromeNs/AutoDeliveryOrderEventSeed.cs").read_text(encoding="utf-8-sig")
     assert '[JsonProperty("ShopKey")]' in source
-    assert "public string ShopId { get; set; }" in source
+    assert "public string ShopKey { get; set; }" in source
     assert "[JsonIgnore]" in source
-    assert "public string ShopKey { get { return ShopId; } set { ShopId = value; } }" in source
+    assert "public string ShopId { get { return ShopKey; } set { ShopKey = value; } }" in source
     assert "GetCursorLocked(string shopId, string seller)" in source
     assert "x.Snapshot.ShopId" in source
     assert "legacy.ShopId = shopId;" in source
