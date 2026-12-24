@@ -37,8 +37,8 @@ def test_fixed_preset_fallback_is_immediate_while_http_keeps_enrichment():
 def test_fallback_resolves_exact_shop_scope_and_never_guesses_cross_shop():
     code = read("src/Bot/ChromeNs/BotActivityCoordinator.cs")
     assert "private static QN ResolveQn(string shopKey)" in code
-    assert "ShopContextLocator.FindConnectedQnByShopKey(shopKey)" in code
-    assert "ShopContextLocator.ResolveRuntimeByShopKey(snapshot.ShopKey)" in code
+    assert "ShopContextLocator.FindConnectedQnByShopId(shopKey)" in code
+    assert "ShopContextLocator.ResolveRuntimeByShopId(snapshot.ShopKey)" in code
     assert "runtimeShop.ShopKey, snapshot.ShopKey" in code
     assert "using (ShopSettingsScope.Enter(shop))" in code
     assert "拒绝跨店猜测" in code
@@ -87,7 +87,7 @@ def test_every_fresh_order_event_is_dispatched_to_reception_workflow_before_auto
     auto_reply_filter = tick.index("if (snapshot.EventType != OrderEventType.Created")
     assert schedule < auto_reply_filter
     assert "HandleWorkflowEventAsync(snapshot, acceptedAt, seenAt, workflowKey)" in tick
-    assert "ResolveRuntimeByShopKey(snapshot.ShopKey)" in handler
+    assert "ResolveRuntimeByShopId(snapshot.ShopKey)" in handler
     assert "ReceptionWorkflowRuntimeService.EvaluateOrderEvent(snapshot, acceptedAt)" in handler
     assert "ScheduleWorkflowRetry(key)" in handler
     assert "private static void ScheduleWorkflowRetry(string key)" in code
