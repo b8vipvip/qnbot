@@ -12,7 +12,7 @@ from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, root_validator
 
 import bot_web_console as core
 
@@ -284,9 +284,28 @@ def _sync_timestamp(value: Any, field: str, fallback: str) -> str:
         raise HTTPException(status_code=400, detail=f"图片知识{field}必须是带时区的ISO-8601时间")
 
 
-class ImageKnowledgeSaveInput(BaseModel):
+class _CanonicalShopIdentityInput(BaseModel):
+    # Runtime payloads accept either historical shop_key or canonical shop_id.
+    # Normalize both before any tenant-scoped query or mutation.
+    shop_id: str = Field(default="", max_length=64)
+    shop_key: str = Field(default="", max_length=64)
+
+    @root_validator(skip_on_failure=True)
+    def validate_shop_identity(cls, values):
+        shop_id = (values.get("shop_id") or "").strip()
+        legacy_shop_id = (values.get("shop_key") or "").strip()
+        if shop_id and legacy_shop_id and shop_id != legacy_shop_id:
+            raise ValueError("shop_id 与旧版 shop_key 店铺身份不一致")
+        identity = shop_id or legacy_shop_id
+        if not identity:
+            raise ValueError("缺少 ShopId（shop_id）")
+        values["shop_id"] = identity
+        values["shop_key"] = identity
+        return values
+
+
+class ImageKnowledgeSaveInput(_CanonicalShopIdentityInput):
     id: str = Field(default="", max_length=80)
-    shop_key: str = Field(min_length=1, max_length=64)
     seller: str = Field(min_length=1, max_length=160)
     base_revision: Any = 0
     image_name: str = Field(default="", max_length=180)
@@ -299,14 +318,12 @@ class ImageKnowledgeSaveInput(BaseModel):
     enabled: bool = True
 
 
-class ImageKnowledgeLegacyMigrationInput(BaseModel):
-    shop_key: str = Field(min_length=1, max_length=64)
+class ImageKnowledgeLegacyMigrationInput(_CanonicalShopIdentityInput):
     seller: str = Field(min_length=1, max_length=160)
     confirmed: bool = False
 
 
-class ImageKnowledgeSyncInput(BaseModel):
-    shop_key: str = Field(min_length=1, max_length=64)
+class ImageKnowledgeSyncInput(_CanonicalShopIdentityInput):
     seller: str = Field(min_length=1, max_length=160)
     since_revision: Any = 0
     upserts: List[Dict[str, Any]] = Field(default_factory=list, max_length=5)
@@ -340,7 +357,7 @@ def _require_image_shop_scope(client_id: int, shop_key: str, seller: str, conn=N
     shop_key = _safe_text(shop_key, 64)
     seller = _safe_text(seller, 160)
     if not shop_key or not seller:
-        raise HTTPException(status_code=400, detail="图片知识必须指定ShopKey和客服账号")
+        raise HTTPException(status_code=400, detail="图片知识必须指定 ShopId 和客服账号")
     if conn is None:
         with core._cp.db() as owned:
             return _require_image_shop_scope(client_id, shop_key, seller, owned)
@@ -351,7 +368,7 @@ def _require_image_shop_scope(client_id: int, shop_key: str, seller: str, conn=N
         (shop_key,),
     ).fetchone()
     if not binding or not bool(binding["enabled"]):
-        raise HTTPException(status_code=403, detail="当前店铺尚未完成有效 ShopKey 授权")
+        raise HTTPException(status_code=403, detail="当前店铺尚未完成有效 ShopAccessKey 授权")
     if int(binding["runtime_client_id"]) != int(client_id):
         raise HTTPException(status_code=403, detail={"code":"shop_scope_mismatch","message":"图片知识请求的店铺身份与授权主体不一致"})
     canonical = str(binding["seller"] or "").strip()
@@ -769,7 +786,7 @@ def runtime_image_knowledge_sync(
     client_id = int(client["id"])
     header_shop_key = _request_shop_id(request)
     if header_shop_key != data.shop_key:
-        raise HTTPException(status_code=409, detail="X-Shop-Key 与图片知识同步载荷不一致")
+        raise HTTPException(status_code=409, detail="X-Shop-Id 与图片知识同步 ShopId 不一致")
     since_revision = _sync_revision(data.since_revision, "since_revision")
     _validate_image_sync_payload_size(data.upserts)
     # The client advertises hashes already present on disk. Matching cloud
