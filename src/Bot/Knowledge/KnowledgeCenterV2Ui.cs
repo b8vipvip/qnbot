@@ -156,10 +156,10 @@ namespace Bot.Knowledge
             var route = BotReplySourceRouting.Resolve(source, manuallyCorrected);
             if (route.Kind == BotReplySourceRouting.RouteKind.AutoReplyRule)
             {
-                var activeShopKey = ActiveShopSessionRegistry.GetActiveShopId();
+                var activeShopId = ActiveShopSessionRegistry.GetActiveShopId();
                 var activeSeller = ActiveShopSessionRegistry.GetActiveSellerNick();
-                var activeMismatch = !string.IsNullOrWhiteSpace(activeShopKey)
-                    ? !string.Equals(activeShopKey, shop.ShopId, StringComparison.Ordinal)
+                var activeMismatch = !string.IsNullOrWhiteSpace(activeShopId)
+                    ? !string.Equals(activeShopId, shop.ShopId, StringComparison.Ordinal)
                     : !string.IsNullOrWhiteSpace(activeSeller)
                         && !string.Equals(activeSeller, seller, StringComparison.Ordinal);
                 if (activeMismatch)
@@ -1398,6 +1398,7 @@ namespace Bot.Knowledge
             return shop;
         }
 
+        // Historical helper name retained for source compatibility; the value is ShopId.
         internal static ShopContext RequireExactShop(string seller, string shopKey)
         {
             return RequireExactShopId(seller, shopKey);
