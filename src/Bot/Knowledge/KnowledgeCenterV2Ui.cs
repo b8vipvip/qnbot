@@ -50,8 +50,8 @@ namespace Bot.Knowledge
             {
                 shop = string.IsNullOrWhiteSpace(shopKey)
                     ? ShopContextLocator.ResolveRuntimeBySellerNick(seller)
-                    : ShopContextLocator.ResolveRuntimeByShopKey(shopKey);
-                shopKey = shop.ShopKey;
+                    : ShopContextLocator.ResolveRuntimeByShopId(shopKey);
+                shopKey = shop.ShopId;
             }
             catch (Exception ex)
             {
@@ -87,8 +87,8 @@ namespace Bot.Knowledge
             ShopContext shop;
             try
             {
-                shop = ShopContextLocator.ResolveRuntimeByShopKey(shopKey);
-                if (shop == null || !string.Equals(shop.ShopKey, shopKey, StringComparison.Ordinal)
+                shop = ShopContextLocator.ResolveRuntimeByShopId(shopKey);
+                if (shop == null || !string.Equals(shop.ShopId, shopKey, StringComparison.Ordinal)
                     || !string.Equals((shop.SellerNick ?? string.Empty).Trim(), (seller ?? string.Empty).Trim(), StringComparison.Ordinal))
                     throw new InvalidOperationException("图片消息所属店铺身份不匹配。");
             }
@@ -143,8 +143,8 @@ namespace Bot.Knowledge
             {
                 shop = string.IsNullOrWhiteSpace(shopKey)
                     ? ShopContextLocator.ResolveRuntimeBySellerNick(seller)
-                    : ShopContextLocator.ResolveRuntimeByShopKey(shopKey);
-                shopKey = shop.ShopKey;
+                    : ShopContextLocator.ResolveRuntimeByShopId(shopKey);
+                shopKey = shop.ShopId;
             }
             catch (Exception ex)
             {
@@ -156,17 +156,17 @@ namespace Bot.Knowledge
             var route = BotReplySourceRouting.Resolve(source, manuallyCorrected);
             if (route.Kind == BotReplySourceRouting.RouteKind.AutoReplyRule)
             {
-                var activeShopKey = ActiveShopSessionRegistry.GetActiveShopKey();
+                var activeShopKey = ActiveShopSessionRegistry.GetActiveShopId();
                 var activeSeller = ActiveShopSessionRegistry.GetActiveSellerNick();
                 var activeMismatch = !string.IsNullOrWhiteSpace(activeShopKey)
-                    ? !string.Equals(activeShopKey, shop.ShopKey, StringComparison.Ordinal)
+                    ? !string.Equals(activeShopKey, shop.ShopId, StringComparison.Ordinal)
                     : !string.IsNullOrWhiteSpace(activeSeller)
                         && !string.Equals(activeSeller, seller, StringComparison.Ordinal);
                 if (activeMismatch)
                 {
                     MessageBox.Show(owner,
                         "当前活动店铺与该消息所属店铺不同。为避免跨店修改，请切换至该消息所属店铺后重试。"
-                        + "\n消息所属店铺：" + shop.ShopKey,
+                        + "\n消息所属店铺 ShopId：" + shop.ShopId,
                         "店铺作用域保护", MessageBoxButton.OK, MessageBoxImage.Warning);
                     return;
                 }
@@ -266,7 +266,7 @@ namespace Bot.Knowledge
 
         private readonly KnowledgeCenterWindow _owner;
         private readonly string _seller;
-        private readonly string _shopKey;
+        private readonly string _shopId;
         private readonly ListBox _nav;
         private readonly ContentControl _content;
         private TextBlock _status;
@@ -277,7 +277,7 @@ namespace Bot.Knowledge
             _owner = owner;
             _seller = !string.IsNullOrWhiteSpace(owner.RequestedSeller)
                 ? owner.RequestedSeller : KnowledgeCenterV2Context.ResolveSeller(owner);
-            _shopKey = KnowledgeCenterV2Context.ResolveShopKey(owner, _seller);
+            _shopId = KnowledgeCenterV2Context.ResolveShopKey(owner, _seller);
 
             var root = new Grid { Background = Brushes.White };
             KnowledgeV2ControlStyle.ApplyWorkspaceResources(root.Resources);
@@ -312,30 +312,30 @@ namespace Bot.Knowledge
 
             var items = new[]
             {
-                Nav("总览", () => new KnowledgeV2OverviewPage(_seller, _shopKey)),
+                Nav("总览", () => new KnowledgeV2OverviewPage(_seller, _shopId)),
                 Nav("知识管理", () => new KnowledgeV2SectionHubPage(new[]
                 {
                     new KnowledgeV2HubTab("知识", "文本知识", () => new KnowledgeV2RecordsPage(_owner, _seller, KnowledgeV2RecordsPageMode.All, OpenBotReplySourceSearch)),
-                    new KnowledgeV2HubTab("图片知识", "图片知识", () => new KnowledgeV2VisualUnderstandingPage(_seller, _shopKey, OpenImageKnowledgeReferences)),
-                    new KnowledgeV2HubTab("短语直答", "短语直答", () => new LocalShortReplyManagerControl(_seller, _shopKey)),
-                    new KnowledgeV2HubTab("内置固定话术", "内置固定话术", () => new KnowledgeV2BotReplyManagementPage(_owner, _seller, _shopKey, true))
+                    new KnowledgeV2HubTab("图片知识", "图片知识", () => new KnowledgeV2VisualUnderstandingPage(_seller, _shopId, OpenImageKnowledgeReferences)),
+                    new KnowledgeV2HubTab("短语直答", "短语直答", () => new LocalShortReplyManagerControl(_seller, _shopId)),
+                    new KnowledgeV2HubTab("内置固定话术", "内置固定话术", () => new KnowledgeV2BotReplyManagementPage(_owner, _seller, _shopId, true))
                 })),
                 Nav("接待中心", () => new KnowledgeV2SectionHubPage(new[]
                 {
-                    new KnowledgeV2HubTab("Agent 自动接待", "Agent 自动接待", () => new KnowledgeV2ReceptionRulesPage(_seller, _shopKey)),
-                    new KnowledgeV2HubTab("接待决策", "接待决策记录", () => new KnowledgeV2ReceptionAuditPage(_seller, _shopKey)),
-                    new KnowledgeV2HubTab("测试台", "模拟接待测试", () => new KnowledgeV2DebuggerPage(_owner, _seller, _shopKey))
+                    new KnowledgeV2HubTab("Agent 自动接待", "Agent 自动接待", () => new KnowledgeV2ReceptionRulesPage(_seller, _shopId)),
+                    new KnowledgeV2HubTab("接待决策", "接待决策记录", () => new KnowledgeV2ReceptionAuditPage(_seller, _shopId)),
+                    new KnowledgeV2HubTab("测试台", "模拟接待测试", () => new KnowledgeV2DebuggerPage(_owner, _seller, _shopId))
                 })),
-                Nav("质量与治理", () => new KnowledgeV2QualityGovernancePage(_owner, _seller, _shopKey)),
+                Nav("质量与治理", () => new KnowledgeV2QualityGovernancePage(_owner, _seller, _shopId)),
                 Nav("回复与来源", () => new KnowledgeV2SectionHubPage(new[]
                 {
-                    new KnowledgeV2HubTab("Bot回复管理", "Bot 回复溯源", () => new KnowledgeV2BotReplyManagementPage(_owner, _seller, _shopKey)),
+                    new KnowledgeV2HubTab("Bot回复管理", "Bot 回复溯源", () => new KnowledgeV2BotReplyManagementPage(_owner, _seller, _shopId)),
                     new KnowledgeV2HubTab("历史聊天整理", "历史聊天学习", () => new KnowledgeV2ChatHistoryPage(_owner, _seller)),
                     new KnowledgeV2HubTab("买家消息管理", "买家消息记录", () => new BuyerMessageManagementPage(_owner, _seller))
                 })),
                 Nav("更多工具", () => new KnowledgeV2SectionHubPage(new[]
                 {
-                    new KnowledgeV2HubTab("导入导出", "备份与迁移", () => new KnowledgeV2ImportExportPage(_owner, _seller, _shopKey)),
+                    new KnowledgeV2HubTab("导入导出", "备份与迁移", () => new KnowledgeV2ImportExportPage(_owner, _seller, _shopId)),
                     new KnowledgeV2HubTab("设置", "高级设置", () => new KnowledgeV2SettingsPage(_owner, _seller))
                 }))
             };
@@ -352,8 +352,8 @@ namespace Bot.Knowledge
                     {
                         try
                         {
-                            if (string.IsNullOrWhiteSpace(_shopKey)) return;
-                            var shop = ShopContextLocator.ResolveRuntimeByShopKey(_shopKey);
+                            if (string.IsNullOrWhiteSpace(_shopId)) return;
+                            var shop = ShopContextLocator.ResolveRuntimeByShopId(_shopId);
                             using (ShopSettingsScope.Enter(shop))
                                 KnowledgeEngineV2Service.Warm(_seller);
                         }
@@ -586,7 +586,7 @@ namespace Bot.Knowledge
         private void UpdateStatus()
         {
             if (_status == null) return;
-            if (string.IsNullOrWhiteSpace(_seller) || string.IsNullOrWhiteSpace(_shopKey))
+            if (string.IsNullOrWhiteSpace(_seller) || string.IsNullOrWhiteSpace(_shopId))
             {
                 _status.Text = "当前店铺身份尚未确认，知识编辑和店铺级检索暂不可用。";
                 return;
@@ -810,13 +810,13 @@ namespace Bot.Knowledge
     {
         private readonly Window _owner;
         private readonly string _seller;
-        private readonly string _shopKey;
+        private readonly string _shopId;
 
         public KnowledgeV2QualityGovernancePage(Window owner, string seller, string shopKey)
         {
             _owner = owner;
             _seller = seller ?? string.Empty;
-            _shopKey = (shopKey ?? string.Empty).Trim();
+            _shopId = (shopKey ?? string.Empty).Trim();
             Build();
         }
 
@@ -980,7 +980,7 @@ namespace Bot.Knowledge
                 MinWidth = 920,
                 MinHeight = 600,
                 WindowStartupLocation = WindowStartupLocation.CenterOwner,
-                Content = new KnowledgeV2AiOptimizationHistoryPage(_owner, _seller, _shopKey)
+                Content = new KnowledgeV2AiOptimizationHistoryPage(_owner, _seller, _shopId)
             };
             KnowledgeV2ControlStyle.ApplyWorkspaceWindow(window);
             window.ShowDialog();
@@ -1012,7 +1012,7 @@ namespace Bot.Knowledge
         }
 
         private readonly string _seller;
-        private readonly string _shopKey;
+        private readonly string _shopId;
         private bool _loading;
         private readonly TextBlock _total = new TextBlock();
         private readonly TextBlock _candidates = new TextBlock();
@@ -1030,7 +1030,7 @@ namespace Bot.Knowledge
         public KnowledgeV2OverviewPage(string seller, string shopKey)
         {
             _seller = (seller ?? string.Empty).Trim();
-            _shopKey = (shopKey ?? string.Empty).Trim();
+            _shopId = (shopKey ?? string.Empty).Trim();
             Build();
             Loaded += delegate { RefreshView(); };
         }
@@ -1124,7 +1124,7 @@ namespace Bot.Knowledge
         public void RefreshView()
         {
             if (_loading) return;
-            if (string.IsNullOrWhiteSpace(_seller) || string.IsNullOrWhiteSpace(_shopKey))
+            if (string.IsNullOrWhiteSpace(_seller) || string.IsNullOrWhiteSpace(_shopId))
             {
                 _status.Text = "当前店铺身份尚未确认，无法读取知识总览。请先完成店铺绑定。";
                 return;
@@ -1147,12 +1147,12 @@ namespace Bot.Knowledge
         private OverviewSnapshot LoadSnapshot()
         {
             var result = new OverviewSnapshot();
-            var shop = ShopContextLocator.ResolveRuntimeByShopKey(_shopKey);
+            var shop = ShopContextLocator.ResolveRuntimeByShopId(_shopId);
             if (shop == null || !shop.HasStableSellerId
-                || !string.Equals(shop.ShopKey, _shopKey, StringComparison.Ordinal)
+                || !string.Equals(shop.ShopId, _shopId, StringComparison.Ordinal)
                 || (!DirectOrderIdentityResolver.IdentityEquals(shop.SellerNick, _seller)
                     && !DirectOrderIdentityResolver.IdentityEquals(shop.DisplayName, _seller)))
-                throw new InvalidOperationException("当前店铺身份与 ShopKey 不匹配，已停止读取。");
+                throw new InvalidOperationException("当前店铺身份与 ShopId 不匹配，已停止读取。");
 
             using (ShopSettingsScope.Enter(shop))
             {
@@ -1179,7 +1179,7 @@ namespace Bot.Knowledge
 
                 try
                 {
-                    var catalog = JObject.Parse(ReceptionWorkflowCatalogService.GetActiveJson(_seller, _shopKey));
+                    var catalog = JObject.Parse(ReceptionWorkflowCatalogService.GetActiveJson(_seller, _shopId));
                     var flows = catalog["flows"] as JArray;
                     result.WorkflowCount = flows == null ? 0 : flows.Count;
                     result.WorkflowRevision = catalog.Value<long?>("published_revision")
@@ -1190,7 +1190,7 @@ namespace Bot.Knowledge
 
             try
             {
-                result.Images = VisualImageKnowledgeService.Load(_shopKey, _seller)
+                result.Images = VisualImageKnowledgeService.Load(_shopId, _seller)
                     .Count(x => x != null && x.Enabled);
             }
             catch (Exception ex) { result.Errors.Add("图片知识：" + ex.Message); }
@@ -1214,7 +1214,7 @@ namespace Bot.Knowledge
                 ? "尚未构建"
                 : snapshot.IndexBuiltAt.ToString("yyyy-MM-dd HH:mm:ss");
             _status.Text = snapshot.Errors.Count == 0
-                ? "已更新。统计范围：当前 ShopKey；总览不会触发 AI 学习、自动回复或配置修改。"
+                ? "已更新。统计范围：当前 ShopId；总览不会触发 AI 学习、自动回复或配置修改。"
                 : "部分统计暂不可用：" + string.Join("；", snapshot.Errors)
                     + "。其余可用统计已更新。";
         }
@@ -1412,7 +1412,7 @@ namespace Bot.Knowledge
                 {
                     if (!string.IsNullOrWhiteSpace(attached.SellerNick))
                         return attached.SellerNick;
-                    var exactQn = ShopContextLocator.FindConnectedQnByShopKey(attached.ShopKey);
+                    var exactQn = ShopContextLocator.FindConnectedQnByShopId(attached.ShopId);
                     if (exactQn != null && exactQn.Seller != null)
                         return (exactQn.Seller.Nick ?? string.Empty).Trim();
                     return string.Empty;
