@@ -113,16 +113,16 @@ namespace Bot.ChromeNs
             ShopContext shop;
             try { shop = ShopContextLocator.ResolveRuntimeBySeller(qn); }
             catch { return; }
-            if (shop == null || string.IsNullOrWhiteSpace(shop.ShopKey)) return;
+            if (shop == null || string.IsNullOrWhiteSpace(shop.ShopId)) return;
             using (ShopSettingsScope.Enter(shop))
-                ObserveSellerReplyScoped(qn, message, shop.ShopKey);
+                ObserveSellerReplyScoped(qn, message, shop.ShopId);
         }
 
         private static void ObserveSellerReplyScoped(QN qn, QNChatMessage message, string shopKey)
         {
             if (message == null || message.fromid == null || message.toid == null) return;
             var shop = ShopSettingsScope.Current;
-            if (shop == null || !string.Equals(shop.ShopKey, shopKey, StringComparison.Ordinal)
+            if (shop == null || !string.Equals(shop.ShopId, shopKey, StringComparison.Ordinal)
                 || string.IsNullOrWhiteSpace(shop.SellerNick)
                 || !DirectOrderIdentityResolver.IsMessageFromShop(message, shop)) return;
             var seller = shop.SellerNick.Trim();
@@ -195,8 +195,8 @@ namespace Bot.ChromeNs
         {
             try
             {
-                var shop = ShopContextLocator.ResolveRuntimeByShopKey(pending.ShopKey);
-                if (shop == null || !string.Equals(shop.ShopKey, pending.ShopKey, StringComparison.Ordinal)) return;
+                var shop = ShopContextLocator.ResolveRuntimeByShopId(pending.ShopKey);
+                if (shop == null || !string.Equals(shop.ShopId, pending.ShopKey, StringComparison.Ordinal)) return;
                 using (ShopSettingsScope.Enter(shop))
                 {
                     await Task.Delay(3500);
