@@ -1386,16 +1386,21 @@ namespace Bot.Knowledge
 
     internal static class KnowledgeCenterV2Context
     {
-        internal static ShopContext RequireExactShop(string seller, string shopKey)
+        internal static ShopContext RequireExactShopId(string seller, string shopId)
         {
-            if (string.IsNullOrWhiteSpace(seller) || string.IsNullOrWhiteSpace(shopKey))
-                throw new InvalidOperationException("缺少明确的卖家或ShopKey，已阻止跨店访问。");
-            var shop = ShopContextLocator.ResolveRuntimeByShopKey(shopKey);
-            if (shop == null || !string.Equals(shop.ShopKey, shopKey, StringComparison.Ordinal)
+            if (string.IsNullOrWhiteSpace(seller) || string.IsNullOrWhiteSpace(shopId))
+                throw new InvalidOperationException("缺少明确的卖家或ShopId，已阻止跨店访问。");
+            var shop = ShopContextLocator.ResolveRuntimeByShopId(shopId);
+            if (shop == null || !string.Equals(shop.ShopId, shopId, StringComparison.Ordinal)
                 || (!string.Equals(shop.SellerNick, seller, StringComparison.Ordinal)
                     && !string.Equals(shop.DisplayName, seller, StringComparison.Ordinal)))
-                throw new InvalidOperationException("知识中心卖家与ShopKey不匹配，已阻止跨店访问。");
+                throw new InvalidOperationException("知识中心卖家与ShopId不匹配，已阻止跨店访问。");
             return shop;
+        }
+
+        internal static ShopContext RequireExactShop(string seller, string shopKey)
+        {
+            return RequireExactShopId(seller, shopKey);
         }
 
         public static string ResolveSeller(Window owner)
