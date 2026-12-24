@@ -47,7 +47,7 @@ def test_physical_send_revalidates_exact_shop_session_and_target_buyer_after_gen
     assert "当前买家会话与待发送目标不一致或缺失" in validate
     assert "Func<bool> physicalSendGuard = () =>" in send
     assert "RuntimeShopCount() <= 1" in send
-    assert "ResolveShopKey()" in send
+    assert "ResolveShopId()" in send
     assert "ActiveShopSessionRegistry.ValidateNativeSend(_qn, buyer, out identityReason)" in send
     assert "sourceClient, physicalSendGuard" in send
     assert "physicalSendGuard, buyer, text, shopKey" in send
