@@ -297,7 +297,9 @@ namespace Bot.ChromeNs
             seller = (seller ?? string.Empty).Trim();
             if (shopId.Length == 0 || seller.Length == 0) throw new InvalidOperationException("缺少店铺身份，拒绝访问视觉理解规则。");
             var shop = ShopContextLocator.ResolveRuntimeByShopId(shopId);
-            if (shop == null || !string.Equals(shop.SellerNick, seller, StringComparison.Ordinal))
+            if (shop == null
+                || !string.Equals(shop.ShopId, shopId, StringComparison.Ordinal)
+                || !string.Equals(shop.SellerNick, seller, StringComparison.Ordinal))
                 throw new InvalidOperationException("视觉理解规则的 ShopId 与店铺身份不匹配。");
         }
 
