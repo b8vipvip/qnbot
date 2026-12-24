@@ -211,7 +211,7 @@ def test_seller_echo_runtime_monitor_and_learning_are_shopkey_scoped():
     mirror = read("src/Bot/ChromeNs/ConversationContextStore.cs")
 
     assert "ShopContextLocator.ResolveRuntimeBySeller(qn)" in monitor
-    assert "var shopKey = shop.ShopKey;" in monitor
+    assert "var shopKey = shop.ShopId;" in monitor
     assert "ShopSettingsScope.Enter(shop)" in monitor
     assert "var incomingBuyer = BuyerIdentityAliasService.ResolveInternalNick(seller, from);" in monitor
     assert "RecordBuyerSourceSort(seller, incomingBuyer, message, shopKey);" in monitor
