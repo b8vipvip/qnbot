@@ -35,7 +35,7 @@ def test_order_delivery_and_vision_analysis_are_written_only_as_observations():
     vision=source("src/Bot/ChromeNs/VisionRequestService.cs")
     assert "ReceptionEvidenceLedger.RecordDeliveredEvidenceRequest(shopKey, seller, buyer, text)" in instruction
     assert "ReceptionEvidenceLedger.RecordVisionObservation(" in vision
-    assert "task.ShopKey, task.SellerNick, task.BuyerNick, task.MessageKey," in vision
+    assert "task.ShopId, task.SellerNick, task.BuyerNick, task.MessageKey," in vision
     assert "result.VisualSummary, result.LocalOcrConfidence, false" in vision
     assert "vision_observation_only" in source("src/Bot/ChromeNs/ReceptionEvidenceLedger.cs")
 
@@ -179,6 +179,6 @@ def test_every_reception_evidence_entry_point_carries_exact_shopkey():
     assert "PathForSeller(" not in ledger
     assert "RecordDeliveredEvidenceRequest(shopKey, seller, buyer, text)" in policy
     assert "ObserveDeliveredOrderInstruction(plan.Seller, plan.Buyer, text, plan.ShopKey)" in order
-    assert "task.ShopKey, task.SellerNick, task.BuyerNick, task.MessageKey" in vision
+    assert "task.ShopId, task.SellerNick, task.BuyerNick, task.MessageKey" in vision
     assert "burst.ShopKey, burst.SellerNick, burst.BuyerNick, recent.Item.MessageKey" in followup
     assert page.count("ReceptionEvidenceLedger.GetAuditJson(_seller, _shopKey)") == 2
