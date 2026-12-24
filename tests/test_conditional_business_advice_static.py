@@ -455,7 +455,7 @@ def test_order_evidence_is_loaded_lazily_only_after_a_knowledge_record_requires_
     assert "string shopKey = null" in authority
     assert "GetRecentTurns(seller, buyer, question, 16, shopKey)" in authority
     assert "burst.ShopKey);" in runtime
-    assert "question, task.ShopKey);" in ocr
+    assert "question, task.ShopId);" in ocr
 
     build = commerce[
         commerce.index("public static CommerceContextSnapshot Build"):
@@ -475,7 +475,7 @@ def test_order_evidence_is_loaded_lazily_only_after_a_knowledge_record_requires_
     ]
     assert "ConditionalBusinessAdviceService.RequiresEvidenceGate(decision)" in ocr_gate
     assert "LoadForTypedEvidence(" in ocr_gate
-    assert "task.ShopKey" in ocr_gate
+    assert "task.ShopId" in ocr_gate
     assert "TryAuthorizeRefundSuggestion(" in ocr_gate
 
     runtime_gate = runtime[
