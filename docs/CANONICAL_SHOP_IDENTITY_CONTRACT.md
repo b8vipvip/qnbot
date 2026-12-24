@@ -120,3 +120,8 @@ The reception configuration service uses `ShopContext.ShopId` for stable identit
 ## 2026-12-24 — Knowledge Center V2 UI scope
 
 Knowledge Center V2 pages use canonical ShopId for their private in-memory shop identity and resolve through `ResolveRuntimeByShopId`. `KnowledgeCenterV2Context.ResolveShopId` is the preferred helper; `ResolveShopKey` remains an alias for older source callers. Historical serialized knowledge-package fields and the attached-window `RequestedShopKey` compatibility input are intentionally unchanged. No storage schema, JSON wire format, path, credential, or shop-isolation boundary changes.
+
+
+## 2026-12-24 — Native Desk binding
+
+Native Desk ownership and RPA binding use canonical ShopId for all internal map keys, active-HWND values, exact runtime resolution, and cache state. The active CDP session and seller validation remain required. Old method names are preserved only as wrappers that forward the same non-secret ShopId; they do not accept a credential or a separate identity. HWND one-to-one/many-to-one rules and foreground proof are unchanged.
