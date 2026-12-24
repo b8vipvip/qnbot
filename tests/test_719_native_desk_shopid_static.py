@@ -49,7 +49,9 @@ def test_multi_shop_rpa_and_coordinator_use_canonical_shop_id():
     assert "DeskSellerBindingRegistry.BindResolvedSellerByShopId(" in rpa
     assert "DeskSellerBindingRegistry.IsSellerForDeskByShopId(" in rpa
     assert "ResolveRuntimeBySeller(_qn).ShopId" in rpa
-    assert "ShopKey" not in rpa
+    assert "_sellerDeskBoundShopKey" not in rpa
+    assert "ResolveShopKey()" in rpa
+    assert "return ResolveShopId();" in rpa
     ensure = coordinator.split("internal static bool EnsureShopBinding(ShopContext shop)", 1)[1].split(
         "private static void Refresh()", 1
     )[0]
