@@ -2347,7 +2347,7 @@ namespace Bot.ChromeNs
             {
                 return QNSet
                     .Where(q => q != null && q._seller != null)
-                    .Select(q => new { Qn = q, ShopKey = TryGetShopId(q._seller) })
+                    .Select(q => new { Qn = q, ShopId = TryGetShopId(q._seller) })
                     .Where(x => string.Equals(x.ShopId, shopId, StringComparison.Ordinal))
                     .OrderByDescending(x => ActiveShopSessionRegistry.IsActive(x.Qn))
                     .Select(x => x.Qn)
