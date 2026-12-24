@@ -289,7 +289,7 @@ def test_knowledge_center_has_a_shop_scoped_operator_overview_and_clear_navigati
     assert "VisualImageKnowledgeService.Load(_shopId, _seller)" in ui
     assert "ShopReceptionConfigService.GetJson(_seller)" in ui
     assert "ReceptionWorkflowCatalogService.GetActiveJson(_seller, _shopId)" in ui
-    assert "当前 ShopKey" in ui
+    assert "当前 ShopId" in ui
     assert "new KnowledgeV2DebuggerPage(_owner, _seller, _shopId)" in ui
     assert "new KnowledgeV2QualityGovernancePage(_owner, _seller, _shopId)" in ui
     assert "AddQuickGroup(body" not in ui
