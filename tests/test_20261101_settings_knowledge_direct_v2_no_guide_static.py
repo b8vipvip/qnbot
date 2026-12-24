@@ -13,7 +13,7 @@ SHELL=read("src/Bot/Knowledge/KnowledgeCenterV2Ui.cs")
 def test_settings_left_knowledge_opens_real_v2_directly():
     assert 'OptionEnum.GoodsKnowledge' in WINDOW
     assert 'OpenKnowledgeCenterDirectly();' in WINDOW
-    assert 'KnowledgeCenterWindow.ShowForSeller(this, Seller, _shop.ShopId)' in WINDOW
+    assert 'KnowledgeCenterWindow.ShowForSellerByShopId(this, Seller, _shop.ShopId)' in WINDOW
     assert 'RestoreCurrentSettingsSelection();' in WINDOW
     assert 'if (_knowledgeCenterWindow != null)' in WINDOW
     assert '_knowledgeCenterWindow.Activate();' in WINDOW
