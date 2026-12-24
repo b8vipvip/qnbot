@@ -472,7 +472,7 @@ def test_windows_sync_whitelists_fields_and_never_reads_or_assigns_endpoint_secr
     assert "/api/runtime/v1/bot-web/ai-model-settings/sync" in text
     assert "AiEndpointStore.GetEndpoints()" in text
     assert "AiEndpointStore.UpdateEndpoints(endpoints =>" in text
-    assert 'request.Headers.TryAddWithoutValidation("X-Shop-Key", state.Shop.ShopKey)' in text
+    assert 'request.Headers.TryAddWithoutValidation("X-Shop-Key", state.Shop.ShopId)' in text
     assert 'ApplyDesiredSettings(desired, payload["current_settings"] as JObject)' in text
     assert "WasUnchanged(live, sent," in text
     endpoint_store = ENDPOINT_STORE_PATH.read_text(encoding="utf-8-sig")
