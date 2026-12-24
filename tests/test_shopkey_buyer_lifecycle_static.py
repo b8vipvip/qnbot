@@ -25,7 +25,7 @@ def test_qn_runtime_registry_uses_shopkey_not_nickname_or_display():
     assert "TryGetShopId(q._seller)" in factory
     assert "q._seller.Nick == seller.Nick || q._seller.Display == seller.Display" not in factory
     assert "ShopSettingsScope.Current" in find_by_nick
-    assert "ActiveShopSessionRegistry.GetActiveShopKey()" in find_by_nick
+    assert "ActiveShopSessionRegistry.GetActiveShopId()" in find_by_nick
     assert "ResolveRuntimeBySellerNick(sellerNick)" in find_by_nick
     assert "ResolveRuntimeBySellerIdentity(DbEntity.LocalUser seller)" in locator
     assert "if (!context.HasStableSellerId)" in locator
@@ -110,7 +110,7 @@ def test_cdp_preferred_runtime_routing_uses_shopkey_after_exact_login_identity()
     assert "allowRetiredIdentityRead" in cdp
     assert "InvokeShopIdentity<LocalUserResponse>" in cdp
     assert "ResolveRuntimeBySellerIdentity(user.Result)" in cdp
-    assert "boundShopKey" in cdp
+    assert "boundShopId" in cdp
     assert "cdp.ShopId = shopKey;" in server
     assert "client.ShopId = shopKey;" in server
     assert "CDPClient.ReleasePreferredRuntimeSessionByShopId(previousShopKey, sessionId)" in server
