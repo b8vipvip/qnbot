@@ -178,3 +178,10 @@ The `/api/runtime/v1/bot-web/sync` request body previously required the legacy `
 `StoreRuleCloudSyncService` now uses `ShopContext.ShopId` for its per-shop in-process synchronization state key, diagnostics, and request identity headers. It continues sending both `X-Shop-Id` and the legacy `X-Shop-Key` header with the exact same non-secret ShopId value during the compatibility window. The Bearer ShopAccessKey remains sourced only from the per-shop credential store and is passed only to Authorization by `ShopRuntimeCredentialAuthority`.
 
 The historical persistent parameter scope/key names (`shop-cloud`, `StoreRuleCloudRevision`, `StoreRuleCloudLastHash`) and shop-scoped backup paths are unchanged. This is a source-semantic cleanup only: no local profile, revision, hash, backup, authorization credential, or server state is rewritten.
+
+
+## 2026-12-24 — Bot Web command claim helper
+
+The private `_command_rows` helper now names its tenant argument and authorization-binding local as `shop_id` / `bound_shop_id`. The queued Knowledge V2 command JSON continues to read the historical `shop_key` property as a compatibility wire field, and the helper verifies that value equals the canonical ShopId argument before claiming. The runtime principal binding is checked again before atomic claim.
+
+No `bot_commands` schema, payload format, claim token, device association, command state transition, or historical command row is changed.
