@@ -95,6 +95,7 @@ def loaded_modules():
     pydantic = types.ModuleType("pydantic")
     pydantic.BaseModel = type("BaseModel", (), {})
     pydantic.Field = lambda default=None, **kwargs: default
+    pydantic.root_validator = lambda *args, **kwargs: (lambda fn: fn)
 
     sys.modules["fastapi"] = fastapi
     sys.modules["fastapi.responses"] = responses
