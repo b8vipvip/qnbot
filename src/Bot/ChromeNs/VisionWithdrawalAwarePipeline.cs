@@ -145,7 +145,7 @@ namespace Bot.ChromeNs
             VisionImageCacheService.Prime(visionItem.Message, visionItem.DisplayText, burst.ShopKey, qn.CDP);
             var task = new VisionReplyTask
             {
-                ShopKey = burst.ShopKey,
+                ShopId = burst.ShopKey,
                 SellerNick = burst.SellerNick,
                 BuyerNick = burst.BuyerNick,
                 MessageKey = visionItem.MessageKey,
