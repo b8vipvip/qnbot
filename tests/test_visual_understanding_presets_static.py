@@ -17,7 +17,7 @@ def test_visual_understanding_is_shop_scoped_and_uses_only_a_generic_template():
     for field in ("ShopKey", "Seller", "RequiredKeywords", "OptionalKeywords",
                   "ExcludedKeywords", "FieldPatterns", "Enabled"):
         assert field in service
-    assert "ResolveRuntimeByShopKey(shopKey)" in service
+    assert "ResolveRuntimeByShopId(shopId)" in service
     assert "string.Equals(shop.SellerNick, seller" in service
     template = service.split("private static void ApplyGenericAccountTemplate", 1)[1].split(
         "private static void EnsureSchema", 1
@@ -195,3 +195,16 @@ def test_enabled_visual_rule_requires_nonempty_application_identity_at_save_and_
     assert "rule.Enabled && !SplitApplicationNames(rule.AppName).Any()" in save
     assert "configuredNames.Count == 0 || !configuredNames.Any" in match
     assert "Fail closed even if a legacy row bypassed the current Save validation" in match
+
+
+def test_visual_understanding_uses_shop_id_in_memory_and_preserves_legacy_sql_schema():
+    service = read("src/Bot/ChromeNs/VisualUnderstandingRuleService.cs")
+    assert "Load(string shopId, string seller)" in service
+    assert "Save(string shopId, string seller" in service
+    assert "Delete(string shopId, string seller" in service
+    assert "TryMatch(string shopId, string seller" in service
+    assert "ResolveRuntimeByShopId(shopId)" in service
+    assert "shop.ShopId, shopId" in service
+    assert "public string ShopKey { get; set; }" in service
+    assert "where ShopKey = ? and Seller = ?" in service
+    assert "VisualUnderstandingRuleEntity(ShopKey,Seller,Enabled,UpdatedAtTicks)" in service
