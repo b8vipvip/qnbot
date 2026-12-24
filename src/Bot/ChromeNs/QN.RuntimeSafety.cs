@@ -574,7 +574,7 @@ namespace Bot.ChromeNs
             {
                 shopKey = (shopKey ?? string.Empty).Trim();
                 shop = shopKey.Length > 0
-                    ? ShopContextLocator.ResolveRuntimeByShopKey(shopKey)
+                    ? ShopContextLocator.ResolveRuntimeByShopId(shopKey)
                     : ShopContextLocator.ResolveCurrentOrBySellerNick(seller);
             }
             catch (Exception ex)
@@ -582,15 +582,15 @@ namespace Bot.ChromeNs
                 Log.Info("首条咨询固定回复已阻止未确认店铺作用域: " + ex.GetType().Name);
                 return default(T);
             }
-            if (shop == null || string.IsNullOrWhiteSpace(shop.ShopKey)
-                || (shopKey.Length > 0 && !string.Equals(shop.ShopKey, shopKey, StringComparison.Ordinal))
+            if (shop == null || string.IsNullOrWhiteSpace(shop.ShopId)
+                || (shopKey.Length > 0 && !string.Equals(shop.ShopId, shopKey, StringComparison.Ordinal))
                 || !string.Equals((shop.SellerNick ?? string.Empty).Trim(), seller.Trim(), StringComparison.Ordinal))
                 return default(T);
 
             var current = ShopSettingsScope.Current;
             if (current != null)
             {
-                if (!string.Equals(current.ShopKey, shop.ShopKey, StringComparison.Ordinal))
+                if (!string.Equals(current.ShopId, shop.ShopId, StringComparison.Ordinal))
                     return default(T);
                 return action();
             }
