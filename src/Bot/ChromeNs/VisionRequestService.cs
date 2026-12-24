@@ -145,7 +145,7 @@ namespace Bot.ChromeNs
                     using (var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
                     {
                         cts.CancelAfter(TimeSpan.FromSeconds(endpoint.VisionTimeoutSeconds));
-                        var image = await _resolver.ResolveAsync(task.Message, endpoint, cts.Token, task.ShopKey, task.BrowserClient);
+                        var image = await _resolver.ResolveAsync(task.Message, endpoint, cts.Token, task.ShopId, task.BrowserClient);
                         if (!image.Success)
                         {
                             last = Fail(image.Error);
@@ -158,14 +158,14 @@ namespace Bot.ChromeNs
                         // Local OCR remains attached as evidence for the vision fallback. Because the
                         // OCR cache is SHA-256 keyed, this second lookup is normally a local cache hit.
                         var localOcr = await LocalOcrService.TryRecognizeAsync(
-                            image.LocalCachePath, task.SellerNick, task.ShopKey, cts.Token);
+                            image.LocalCachePath, task.SellerNick, task.ShopId, cts.Token);
                         var requestPrompt = prompt + LocalOcrService.BuildPromptEvidence(localOcr);
                         if (localOcr.Success)
                         {
                             try
                             {
                                 VisualKnowledgeLearningService.RecordOcrEvidence(
-                                    task.ShopKey, task.SellerNick, task.BuyerNick, task.Message, task.MessageKey,
+                                    task.ShopId, task.SellerNick, task.BuyerNick, task.Message, task.MessageKey,
                                     localOcr,
                                     localDecision == null ? string.Empty : localDecision.MatchedImageKnowledgeId,
                                     localDecision == null ? 0d : localDecision.ImageKnowledgeScore,
@@ -230,7 +230,7 @@ namespace Bot.ChromeNs
                             VisualKnowledgeMatch learned;
                             if (!string.IsNullOrWhiteSpace(result.VisualSummary)
                                 && VisualKnowledgeLearningService.TryFindMatch(
-                                    task.ShopKey,
+                                    task.ShopId,
                                     task.SellerNick,
                                     result.VisualQuestion,
                                     result.VisualSummary,
@@ -248,10 +248,10 @@ namespace Bot.ChromeNs
                             }
 
                             ReceptionEvidenceLedger.RecordVisionObservation(
-                                task.ShopKey, task.SellerNick, task.BuyerNick, task.MessageKey,
+                                task.ShopId, task.SellerNick, task.BuyerNick, task.MessageKey,
                                 result.VisualSummary, result.LocalOcrConfidence, false);
                             VisualKnowledgeLearningService.RecordVisionAnalysis(
-                                task.ShopKey,
+                                task.ShopId,
                                 task.SellerNick,
                                 task.BuyerNick,
                                 task.Message,
@@ -348,7 +348,7 @@ namespace Bot.ChromeNs
                     return null;
                 }
                 var image = await _resolver.ResolveAsync(
-                    task.Message, null, cancellationToken, task.ShopKey, task.BrowserClient);
+                    task.Message, null, cancellationToken, task.ShopId, task.BrowserClient);
                 if (image == null || !image.Success) return null;
                 var ocr = LocalOcrService.TryGetCachedRecognition(image.LocalCachePath);
                 if (ocr == null || !ocr.Success || ocr.Confidence < 0.88
@@ -437,10 +437,10 @@ namespace Bot.ChromeNs
 
         private static string BuildScopedTimelineText(VisionReplyTask task, string question, int maxTurns)
         {
-            if (task == null || string.IsNullOrWhiteSpace(task.ShopKey)) return string.Empty;
+            if (task == null || string.IsNullOrWhiteSpace(task.ShopId)) return string.Empty;
             try
             {
-                var shop = ShopContextLocator.ResolveRuntimeByShopKey(task.ShopKey);
+                var shop = ShopContextLocator.ResolveRuntimeByShopKey(task.ShopId);
                 var canonicalSeller = shop == null ? string.Empty : (shop.SellerNick ?? string.Empty).Trim();
                 if (shop == null || canonicalSeller.Length == 0) return string.Empty;
                 using (ShopSettingsScope.Enter(shop, false))
