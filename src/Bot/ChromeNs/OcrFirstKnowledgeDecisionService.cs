@@ -32,14 +32,14 @@ namespace Bot.ChromeNs
             // OCR is independent of Knowledge V2 readiness. Keep OCR available for AI-first
             // auxiliary evidence and for text fallback while the knowledge snapshot is cold.
             var priority = await VisionOcrPriorityService.ResolveAsync(
-                task.SellerNick, task.ShopKey, cancellationToken).ConfigureAwait(false);
+                task.SellerNick, task.ShopId, cancellationToken).ConfigureAwait(false);
             if (VisionOcrPriorityService.IsAiFirst(priority))
             {
                 var visionEndpoints = AiEndpointStore.GetVisionEnabledEndpoints();
                 if (visionEndpoints != null && visionEndpoints.Count > 0)
                 {
                     var hasImageKnowledge = false;
-                    try { hasImageKnowledge = VisualImageKnowledgeService.HasEntries(task.ShopKey); }
+                    try { hasImageKnowledge = VisualImageKnowledgeService.HasEntries(task.ShopId); }
                     catch (Exception ex)
                     {
                         Log.ErrorWithMaxCount("检查本店图片知识失败，保留原AI优先路由: " + ex.Message, 5);
@@ -70,7 +70,7 @@ namespace Bot.ChromeNs
             string knowledgeSeller = string.Empty;
             try
             {
-                shop = ShopContextLocator.ResolveRuntimeByShopKey(task.ShopKey);
+                shop = ShopContextLocator.ResolveRuntimeByShopKey(task.ShopId);
                 knowledgeSeller = shop == null ? string.Empty : (shop.SellerNick ?? string.Empty).Trim();
                 if (shop != null && knowledgeSeller.Length > 0)
                 {
@@ -78,9 +78,9 @@ namespace Bot.ChromeNs
                     {
                         if (KnowledgeEngineV2Service.IsEnabled(knowledgeSeller))
                         {
-                            KnowledgeEngineV2RuntimeBridge.PrepareForVision(task.ShopKey, knowledgeSeller);
+                            KnowledgeEngineV2RuntimeBridge.PrepareForVision(task.ShopId, knowledgeSeller);
                             Log.Info("图片OCR已提前触发本店Knowledge V2索引预热: shopRef="
-                                + MyWebSocketServer.DiagnosticRef("shop", task.ShopKey));
+                                + MyWebSocketServer.DiagnosticRef("shop", task.ShopId));
                         }
                     }
                 }
@@ -94,7 +94,7 @@ namespace Bot.ChromeNs
             try
             {
                 image = await new VisionImageResolver().ResolveAsync(
-                    task.Message, null, cancellationToken, task.ShopKey, task.BrowserClient);
+                    task.Message, null, cancellationToken, task.ShopId, task.BrowserClient);
             }
             catch (Exception ex)
             {
@@ -109,7 +109,7 @@ namespace Bot.ChromeNs
                 ocr = await LocalOcrService.TryRecognizeAsync(
                     image.LocalCachePath,
                     task.SellerNick,
-                    task.ShopKey,
+                    task.ShopId,
                     cancellationToken).ConfigureAwait(false);
             }
             catch (Exception ex)
@@ -120,7 +120,7 @@ namespace Bot.ChromeNs
             if (ocr == null || !ocr.Success)
             {
                 Log.Info("OCR-first服务端OCR未成功，继续视觉/文字兜底: shopRef="
-                    + MyWebSocketServer.DiagnosticRef("shop", task.ShopKey)
+                    + MyWebSocketServer.DiagnosticRef("shop", task.ShopId)
                     + ", resultAvailable=false");
                 return null;
             }
@@ -136,7 +136,7 @@ namespace Bot.ChromeNs
             try
             {
                 VisualImageKnowledgeService.TryMatch(
-                    task.ShopKey, knowledgeSeller, ocr.Text, ocr.ImageSha256, ocr.Confidence,
+                    task.ShopId, knowledgeSeller, ocr.Text, ocr.ImageSha256, ocr.Confidence,
                     out imageKnowledgeMatch, out ambiguousImageMatch);
             }
             catch (Exception ex)
@@ -148,7 +148,7 @@ namespace Bot.ChromeNs
             try
             {
                 VisualKnowledgeLearningService.RecordOcrEvidence(
-                    task.ShopKey, knowledgeSeller, task.BuyerNick, task.Message, task.MessageKey,
+                    task.ShopId, knowledgeSeller, task.BuyerNick, task.Message, task.MessageKey,
                     ocr,
                     imageKnowledgeMatch == null ? string.Empty : imageKnowledgeMatch.KnowledgeId,
                     imageKnowledgeMatch == null ? 0d : imageKnowledgeMatch.Score,
@@ -183,11 +183,11 @@ namespace Bot.ChromeNs
                 // image-knowledge match is authoritative and must not be overridden by legacy fields.
                 try
                 {
-                    if (!VisualUnderstandingRuleService.TryMatch(task.ShopKey, knowledgeSeller, ocr.Text, out visualMatch))
+                    if (!VisualUnderstandingRuleService.TryMatch(task.ShopId, knowledgeSeller, ocr.Text, out visualMatch))
                     {
                         visualMatch = null;
                         Log.Info("OCR 未命中本店视觉理解预设，仍独立执行Knowledge V2证据检索；不允许基于未确认应用身份提前直答: shopRef="
-                            + MyWebSocketServer.DiagnosticRef("shop", task.ShopKey));
+                            + MyWebSocketServer.DiagnosticRef("shop", task.ShopId));
                     }
                 }
                 catch (Exception ex)
@@ -208,11 +208,11 @@ namespace Bot.ChromeNs
                 {
                     var question = (task.CombinedQuestion ?? string.Empty).Trim();
                     commerceAuthority = CommerceReplyAuthorityService.Evaluate(
-                        knowledgeSeller, task.BuyerNick, question, task.ShopKey);
+                        knowledgeSeller, task.BuyerNick, question, task.ShopId);
                     if (!KnowledgeEngineV2Service.IsEnabled(knowledgeSeller))
                     {
                         Log.Info("OCR已完成，但本店Knowledge V2未启用，继续视觉/文字兜底: shopRef="
-                            + MyWebSocketServer.DiagnosticRef("shop", task.ShopKey));
+                            + MyWebSocketServer.DiagnosticRef("shop", task.ShopId));
                         return BuildVisualFallback(visualMatch, ocr, "Knowledge V2未启用", imageKnowledgeMatch);
                     }
 
@@ -251,7 +251,7 @@ namespace Bot.ChromeNs
                     {
                         if (imageKnowledgeMatch != null)
                             ConditionalBusinessAdviceService.TryBuild(
-                                task.ShopKey, knowledgeSeller, task.BuyerNick,
+                                task.ShopId, knowledgeSeller, task.BuyerNick,
                                 commerceAuthority.CommerceContext, task.MessageKey,
                                 imageKnowledgeMatch.KnowledgeId, out conditionalAdviceEvidence);
 
@@ -290,11 +290,11 @@ namespace Bot.ChromeNs
                         && ConditionalBusinessAdviceService.RequiresEvidenceGate(decision))
                     {
                         var typedCommerce = CommerceReplyAuthorityService.LoadForTypedEvidence(
-                            task.ShopKey, knowledgeSeller, task.BuyerNick, question, commerceAuthority);
+                            task.ShopId, knowledgeSeller, task.BuyerNick, question, commerceAuthority);
                         string typedReason = "当前图片未命中本店图片知识";
                         if (imageKnowledgeMatch != null)
                             ConditionalBusinessAdviceService.TryBuild(
-                                task.ShopKey, knowledgeSeller, task.BuyerNick,
+                                task.ShopId, knowledgeSeller, task.BuyerNick,
                                 typedCommerce, task.MessageKey, imageKnowledgeMatch.KnowledgeId,
                                 out conditionalAdviceEvidence);
 
@@ -350,7 +350,7 @@ namespace Bot.ChromeNs
             {
                 using (ShopSettingsScope.Enter(shop, false))
                 {
-                    if (!KnowledgeEngineV2RuntimeBridge.IsSelectedKnowledgeCurrent(knowledgeSeller, task.ShopKey, decision))
+                    if (!KnowledgeEngineV2RuntimeBridge.IsSelectedKnowledgeCurrent(knowledgeSeller, task.ShopId, decision))
                     {
                         decision.CanDirectReply = false;
                         decision.Answer = string.Empty;
