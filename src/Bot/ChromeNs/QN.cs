@@ -242,7 +242,7 @@ namespace Bot.ChromeNs
                     var response = await client.SendPinnedTimiMsgAsync(buyer, text, dispatch =>
                     {
                         if (!ReferenceEquals(CDP, client) || client.IsInvalidated || client.IsShopIdentityRetired
-                            || !server.IsAuthoritativeShopSession(shop.ShopKey, client.SessionId)) return false;
+                            || !server.IsAuthoritativeShopSession(shop.ShopId, client.SessionId)) return false;
 
                         // The physical checkpoint must precede the transport action, not
                         // the response. A crash/echo while awaiting the response must be
@@ -1485,10 +1485,10 @@ namespace Bot.ChromeNs
             if (client == null || !ReferenceEquals(CDP, client)
                 || client.IsInvalidated || client.IsShopIdentityRetired
                 || server == null || shop == null
-                || !string.Equals(client.ShopKey, shop.ShopKey, StringComparison.Ordinal)
-                || !server.IsAuthoritativeShopSession(shop.ShopKey, client.SessionId))
+                || !string.Equals(client.ShopId, shop.ShopId, StringComparison.Ordinal)
+                || !server.IsAuthoritativeShopSession(shop.ShopId, client.SessionId))
             {
-                Log.Info("QN已拒绝非当前ShopKey权威CDP的SellerSwitched事件，不修改Seller/Buyer/CurQN: shopRef="
+                Log.Info("QN已拒绝非当前ShopId权威CDP的SellerSwitched事件，不修改Seller/Buyer/CurQN: shopRef="
                     + MyWebSocketServer.DiagnosticRef("shop", shop == null ? string.Empty : shop.ShopKey)
                     + ", sessionRef=" + MyWebSocketServer.DiagnosticRef("session", client == null ? string.Empty : client.SessionId));
                 return;
