@@ -192,3 +192,10 @@ Existing SQL `shop_key` columns and query predicates are unchanged; response obj
 The Windows Bot Enabled poller now partitions its retry/backoff dictionary, in-flight synchronization set, active-shop snapshot and diagnostics by `ShopContext.ShopId`. It sends both `X-Shop-Id` and legacy `X-Shop-Key` with the same non-secret ShopId. Conflict-detail parsing prefers `bound_shop_id` and falls back to the legacy `bound_shop_key` field. The per-shop ShopAccessKey remains sourced by `ShopRuntimeCredentialAuthority` and sent only in Authorization.
 
 The server-side `bot_client_bot_enabled.shop_key` column and response compatibility fields are unchanged. No retry timing, desired/current state transition, local settings scope, authorization credential or persisted row is modified.
+
+
+## 2026-12-24 — Bot Web command claim helper
+
+The private `_command_rows` helper names its tenant argument and authorization-binding local as `shop_id` / `bound_shop_id`. The queued Knowledge V2 command JSON continues to read the historical `shop_key` property as a compatibility wire field, and the helper verifies that value equals the canonical ShopId argument before claiming. The runtime principal binding is checked again before atomic claim.
+
+No `bot_commands` schema, payload format, claim token, device association, command state transition, or historical command row is changed.
