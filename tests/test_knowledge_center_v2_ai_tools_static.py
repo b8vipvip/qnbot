@@ -12,7 +12,7 @@ def test_v2_navigation_exposes_smart_import_and_consolidates_ai_history_under_qu
     records = read("src/Bot/Knowledge/KnowledgeCenterV2RecordsPage.cs")
     assert 'new KnowledgeV2HubTab("智能导入"' not in ui
     assert "OpenSmartImport" in records
-    assert "new KnowledgeV2SmartImportPage(_owner, _seller, _shopKey)" in records
+    assert "new KnowledgeV2SmartImportPage(_owner, _seller, _shopId)" in records
     assert 'new KnowledgeV2HubTab("历史聊天整理", "历史聊天学习", () => new KnowledgeV2ChatHistoryPage' in ui
     assert 'new KnowledgeV2HubTab("优化记录"' not in ui
     assert 'new KnowledgeV2AiOptimizationHistoryPage(_owner, _seller, _shopKey)' in ui
@@ -106,7 +106,7 @@ def test_smart_import_pins_exact_shop_for_all_async_batches_and_add_only_writes(
     page = read("src/Bot/Knowledge/KnowledgeCenterV2AiToolsUi.cs")
     service = read("src/Bot/Knowledge/KnowledgeV2SmartImportService.cs")
     repo = read("src/Bot/Knowledge/KnowledgeEngineV2.Repository.cs")
-    assert "new KnowledgeV2SmartImportPage(_owner, _seller, _shopKey)" in records
+    assert "new KnowledgeV2SmartImportPage(_owner, _seller, _shopId)" in records
     assert "service.ImportAsync(_seller, _shopKey, _data" in page
     assert "ShopContextLocator.ResolveRuntimeByShopKey(shopKey)" in service
     assert "!shop.HasStableSellerId" in service
