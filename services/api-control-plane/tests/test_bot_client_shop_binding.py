@@ -769,7 +769,7 @@ def test_runtime_principal_resolution_names_shop_id_as_scope():
 
     parameters = list(inspect.signature(binding.resolve_runtime_client_id).parameters)
     assert parameters == ["client_id", "shop_id"]
-    assert binding.resolve_runtime_client_id(7, "legacy-shop") == 7
+    assert binding.resolve_runtime_client_id(7, "") == 7
 
 
 
