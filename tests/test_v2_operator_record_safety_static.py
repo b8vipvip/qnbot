@@ -8,7 +8,7 @@ def read(path):
 def test_v2_record_operations_pin_shop_and_bulk_delete_commits_only_after_all_cas_checks():
     page = read("src/Bot/Knowledge/KnowledgeCenterV2RecordsPage.cs")
     repo = read("src/Bot/Knowledge/KnowledgeEngineV2.Repository.cs")
-    assert "ShopContextLocator.ResolveRuntimeByShopKey(_shopKey)" in page
+    assert "ShopContextLocator.ResolveRuntimeByShopId(_shopId)" in page
     assert "using (ShopSettingsScope.Enter(RequireShop())) return action();" in page
     assert "InShop(() => KnowledgeEngineV2Repository.LoadAll(_seller))" in page
     assert "InShop(() => KnowledgeEngineV2Repository.TrySaveEditorRecord" in page
