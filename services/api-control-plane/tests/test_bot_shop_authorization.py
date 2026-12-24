@@ -573,6 +573,19 @@ def test_admin_delete_revokes_shop_access_key_with_tombstone_and_preserves_shop_
     assert tombstone["auth_version"] == 2
     assert tombstone["revoked_at"]
 
+    # A revoked tombstone has no displayable/usable key. Toggling it must not
+    # produce enabled=true with an empty key prefix; explicit reissue is required.
+    with pytest.raises(HTTPException) as cannot_enable:
+        auth.admin_toggle_shop(runtime_id, "admin")
+    assert cannot_enable.value.status_code == 409
+    with cp.db() as conn:
+        unchanged = conn.execute(
+            "SELECT enabled,key_prefix FROM bot_shop_authorizations WHERE runtime_client_id=?",
+            (runtime_id,),
+        ).fetchone()
+    assert unchanged["enabled"] == 0
+    assert unchanged["key_prefix"] == ""
+
     reissued = auth.admin_create_shop(auth.ShopAuthorizationInput(
         shop_identity_key="qn_deterministic12", name="Seller A", seller="Seller A"
     ), "admin")

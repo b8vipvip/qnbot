@@ -580,11 +580,16 @@ def admin_toggle_shop(runtime_client_id: int, _: str = Depends(_admin)) -> Dict[
     with _cp.db() as conn:
         conn.execute("BEGIN IMMEDIATE")
         row = conn.execute(
-            "SELECT enabled FROM bot_shop_authorizations WHERE runtime_client_id=?",
+            "SELECT enabled,key_prefix FROM bot_shop_authorizations WHERE runtime_client_id=?",
             (runtime_client_id,),
         ).fetchone()
         if row is None:
             raise HTTPException(status_code=404, detail="店铺授权不存在")
+        if not str(row["key_prefix"] or "").strip():
+            raise HTTPException(
+                status_code=409,
+                detail="该授权已撤销且不存在可用凭证，请先重新签发或轮换 ShopAccessKey",
+            )
         enabled = 0 if bool(row["enabled"]) else 1
         conn.execute("""
             UPDATE bot_shop_authorizations SET enabled=?,updated_at=?,revoked_at=?,auth_version=auth_version+1
