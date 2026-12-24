@@ -390,7 +390,7 @@ namespace Bot.ChromeNs
                 ShopContext shop = null;
                 for (var attempt = 0; attempt < 20 && shop == null; attempt++)
                 {
-                    try { shop = ShopContextLocator.ResolveRuntimeByShopKey(snapshot.ShopKey); }
+                    try { shop = ShopContextLocator.ResolveRuntimeByShopId(snapshot.ShopKey); }
                     catch { shop = null; }
                     if (shop == null) await Task.Delay(250).ConfigureAwait(false);
                 }
@@ -402,7 +402,7 @@ namespace Bot.ChromeNs
                     return;
                 }
                 if (!shop.HasStableSellerId
-                    || !string.Equals(shop.ShopKey, snapshot.ShopKey, StringComparison.Ordinal)
+                    || !string.Equals(shop.ShopId, snapshot.ShopKey, StringComparison.Ordinal)
                     || !DirectOrderIdentityResolver.IdentityEquals(shop.SellerNick, snapshot.Seller))
                 {
                     // Do not let a transient identity mismatch consume the event for the
@@ -463,7 +463,7 @@ namespace Bot.ChromeNs
                 ShopContext shop;
                 try
                 {
-                    shop = ShopContextLocator.ResolveRuntimeByShopKey(snapshot.ShopKey);
+                    shop = ShopContextLocator.ResolveRuntimeByShopId(snapshot.ShopKey);
                 }
                 catch (Exception ex)
                 {
@@ -498,7 +498,7 @@ namespace Bot.ChromeNs
         private static QN ResolveQn(string shopKey)
         {
             if (string.IsNullOrWhiteSpace(shopKey)) return null;
-            return ShopContextLocator.FindConnectedQnByShopKey(shopKey);
+            return ShopContextLocator.FindConnectedQnByShopId(shopKey);
         }
 
         private static bool TryReadLocalDateTime(JToken token, out DateTime value)
