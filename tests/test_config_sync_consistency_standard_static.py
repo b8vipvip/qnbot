@@ -20,7 +20,7 @@ def test_bidirectional_configuration_modules_follow_the_consistency_standard():
     assert 'conn.execute("BEGIN IMMEDIATE")' in ai_server
     assert "bot_shop_authorization.request_shop_id(request)" in ai_server
     assert "_require_shop_scope(conn, client_id, shop_id)" in ai_server
-    assert 'request.Headers.TryAddWithoutValidation("X-Shop-Key", state.Shop.ShopKey)' in ai_client
+    assert 'request.Headers.TryAddWithoutValidation("X-Shop-Key", state.Shop.ShopId)' in ai_client
     assert 'ApplyDesiredSettings(desired, payload["current_settings"] as JObject)' in ai_client
     assert "WasUnchanged(live, sent," in ai_client
     assert "UpdateEndpoints(Func<List<AiEndpointConfig>, bool> update)" in endpoint_store
