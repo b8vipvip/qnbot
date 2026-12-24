@@ -1938,7 +1938,7 @@ namespace Bot.ChromeNs
                 burst.ShopKey);
             var task = new VisionReplyTask
             {
-                ShopKey = burst.ShopKey,
+                ShopId = burst.ShopKey,
                 SellerNick = burst.SellerNick,
                 BuyerNick = burst.BuyerNick,
                 MessageKey = visionItem.MessageKey,
