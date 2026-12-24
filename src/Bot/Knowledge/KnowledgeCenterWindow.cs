@@ -114,7 +114,7 @@ namespace Bot.Knowledge
             var wnd = new KnowledgeCenterWindow
             {
                 RequestedSeller = seller,
-                RequestedShopKey = shop.ShopKey
+                RequestedShopId = shop.ShopId
             };
             ShopScopedUiBridge.Attach(wnd, shop);
             if (owner != null) wnd.Owner = owner;
@@ -232,16 +232,16 @@ namespace Bot.Knowledge
                 var window = Window.GetWindow(this) as KnowledgeCenterWindow;
                 var seller = window == null ? string.Empty : (window.RequestedSeller ?? string.Empty).Trim();
                 if (seller.Length == 0) seller = KnowledgeCenterV2Context.ResolveSeller(window);
-                var shopId = KnowledgeCenterV2Context.ResolveShopKey(window, seller);
+                var shopId = KnowledgeCenterV2Context.ResolveShopId(window, seller);
                 if (seller.Length == 0 || shopId.Length == 0)
                 {
                     _grid.ItemsSource = null;
-                    _detail.Text = "无法确认当前店铺ShopKey，已阻止读取未隔离的AI优化记录。";
+                    _detail.Text = "无法确认当前店铺ShopId，已阻止读取未隔离的AI优化记录。";
                     _summary.Text = "店铺身份未确认";
                     return;
                 }
 
-                var shop = ShopContextLocator.ResolveRuntimeByShopKey(shopId);
+                var shop = ShopContextLocator.ResolveRuntimeByShopId(shopId);
                 var sellerMatches = string.Equals(shop.SellerNick, seller, StringComparison.Ordinal)
                     || (shop.HasStableSellerId && string.IsNullOrWhiteSpace(shop.SellerNick));
                 if (!sellerMatches && !shop.HasStableSellerId
@@ -251,7 +251,7 @@ namespace Bot.Knowledge
                         ShopKeyGenerator.NormalizeFallbackNickname(seller),
                         StringComparison.Ordinal);
                 if (!sellerMatches)
-                    throw new InvalidOperationException("卖家昵称与目标ShopKey不匹配。");
+                    throw new InvalidOperationException("卖家昵称与目标ShopId不匹配。");
 
                 var rows = new List<Row>();
                 using (ShopSettingsScope.Enter(shop))
@@ -288,7 +288,7 @@ namespace Bot.Knowledge
                 }
                 rows = rows.OrderByDescending(x => x.SortTime).Take(1000).ToList();
                 _grid.ItemsSource = rows;
-                _summary.Text = "当前店铺AI优化记录：共 " + rows.Count + " 条；ShopKey：" + shopId;
+                _summary.Text = "当前店铺AI优化记录：共 " + rows.Count + " 条；ShopId：" + shopId;
                 if (rows.Count > 0) _grid.SelectedIndex = 0;
                 else _detail.Text = "当前店铺暂无AI优化记录。";
             }
@@ -415,7 +415,7 @@ namespace Bot.ChromeNs
             {
                 var scopedShop = ShopSettingsScope.Current;
                 var shop = shopId.Length > 0
-                    ? ShopContextLocator.ResolveRuntimeByShopKey(shopId)
+                    ? ShopContextLocator.ResolveRuntimeByShopId(shopId)
                     : scopedShop ?? ShopContextLocator.ResolveRuntimeBySellerNick(seller);
                 if (shop == null) return;
                 if (scopedShop != null
@@ -567,7 +567,7 @@ namespace Bot.ChromeNs
         private static async Task RunAsync(
             string seller, string buyer, string humanAnswer, DateTime manualAt, string shopId)
         {
-            var shop = ShopContextLocator.ResolveRuntimeByShopKey(shopId);
+            var shop = ShopContextLocator.ResolveRuntimeByShopId(shopId);
             using (ShopSettingsScope.Enter(shop))
                 await RunScopedAsync(seller, buyer, humanAnswer, manualAt, shopId).ConfigureAwait(false);
         }
@@ -799,7 +799,7 @@ namespace Bot.ChromeNs
         {
             if (Application.Current == null || string.IsNullOrWhiteSpace(shopId)) return;
             ShopContext shop;
-            try { shop = ShopContextLocator.ResolveRuntimeByShopKey(shopId); }
+            try { shop = ShopContextLocator.ResolveRuntimeByShopId(shopId); }
             catch { return; }
             try
             {
