@@ -7,14 +7,17 @@ def read(path):
     return (ROOT / path).read_text(encoding="utf-8-sig")
 
 
-def test_history_scan_captures_attached_shopkey_and_refuses_nickname_only_write():
+def test_history_scan_captures_attached_shop_id_and_refuses_nickname_only_write():
     page = read("src/Bot/Knowledge/ChatHistoryScanWindow.cs")
 
-    assert "private readonly string _shopKey;" in page
-    assert "_shopKey = KnowledgeCenterV2Context.ResolveShopKey(owner, _seller);" in page
-    assert "string.IsNullOrWhiteSpace(_seller) || string.IsNullOrWhiteSpace(_shopKey)" in page
+    assert "private readonly string _shopId;" in page
+    assert "_shopId = KnowledgeCenterV2Context.ResolveShopId(owner, _seller);" in page
+    assert "string.IsNullOrWhiteSpace(_seller) || string.IsNullOrWhiteSpace(_shopId)" in page
     assert "options.LearnKnowledge = true" in page
     assert "ScanBuyerMessagesAsync" in page
+    assert "ShopContextLocator.ResolveRuntimeByShopId(_shopId)" in page
+    assert "shop.ShopId != _shopId" in page
+    assert "ShopKey" not in page
 
 
 

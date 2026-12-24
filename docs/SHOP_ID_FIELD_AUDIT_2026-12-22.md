@@ -225,3 +225,8 @@ Historical registry method names (`FindSellerDesk`, `GetShopKey`, `ResolveMapped
 ## 2026-12-24 — Knowledge Center V2 shell follow-up
 
 The remaining Knowledge Center V2 shell and overview internals now hold and resolve tenant scope as ShopId (`_shopId`, `ResolveShopId`, `ResolveRuntimeByShopId`, `GetActiveShopId`, and `FindConnectedQnByShopId`). Shop ownership comparisons and user-facing scope labels use ShopId. The old `RequestedShopKey` window input, public `ResolveShopKey`, and `RequireExactShop` helper remain explicit compatibility surfaces that forward the same non-secret ShopId; no persisted keys, paths, or tenant records are renamed.
+
+
+## 2026-12-24 — Knowledge Center history scan window
+
+The standalone/legacy Chat History scan window now stores its private scope as `_shopId`, resolves it through `ResolveShopId` and `ResolveRuntimeByShopId`, and verifies `ShopContext.ShopId` before any Knowledge V2 history write. No import payload, historical ShopKey field, database key, or learning policy is changed.
