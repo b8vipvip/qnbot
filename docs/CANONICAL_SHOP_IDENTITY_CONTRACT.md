@@ -105,3 +105,8 @@ Image-knowledge save, legacy-migration, and runtime bidirectional sync handlers 
 ## 2026-12-24 — Bot Enabled runtime poller
 
 The Windows poller uses canonical ShopId for all in-memory per-shop state and sends the canonical and legacy identity headers with the same ShopId value. Conflict detail parsing prefers `bound_shop_id` and accepts `bound_shop_key` as a legacy alias. ShopAccessKey remains Authorization-only. Historical database and response fields remain compatible.
+
+
+## 2026-12-24 — Bot Web command claims
+
+The internal command-claim helper uses canonical `shop_id` terminology for its tenant argument and runtime binding check. The stored command payload's historical `shop_key` field remains a ShopId compatibility alias and must exactly equal the canonical argument before a device-scoped command can be claimed. Database schema and command payload format remain unchanged.

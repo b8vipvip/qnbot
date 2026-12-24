@@ -427,7 +427,7 @@ def _clear_login_attempts(request: Request) -> None:
         _LOGIN_ATTEMPTS.pop(key, None)
 
 
-def _command_rows(client_id: int, shop_key: str = "", device_id: str = "") -> List[Dict[str, Any]]:
+def _command_rows(client_id: int, shop_id: str = "", device_id: str = "") -> List[Dict[str, Any]]:
     commands=[]
     with _cp.db() as conn:
         conn.execute("BEGIN IMMEDIATE")
@@ -445,10 +445,10 @@ def _command_rows(client_id: int, shop_key: str = "", device_id: str = "") -> Li
             payload=_parse(row["payload_json"],{})
             kind=row["command_type"]
             if kind=="knowledge_v2_operation":
-                if not shop_key or payload.get("shop_key")!=shop_key or not device_id or payload.get("device_id")!=device_id:
+                if not shop_id or payload.get("shop_key")!=shop_id or not device_id or payload.get("device_id")!=device_id:
                     continue
-                bound_shop_key = _shop_identity_for_runtime_client(conn, client_id)
-                if not bound_shop_key or bound_shop_key != shop_key:
+                bound_shop_id = _shop_identity_for_runtime_client(conn, client_id)
+                if not bound_shop_id or bound_shop_id != shop_id:
                     continue
                 if row["status"]=="cancel_requested":
                     kind="knowledge_v2_operation_cancel"
