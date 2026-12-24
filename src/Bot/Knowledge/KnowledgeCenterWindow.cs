@@ -427,14 +427,14 @@ namespace Bot.ChromeNs
                     : scopedShop ?? ShopContextLocator.ResolveRuntimeBySellerNick(seller);
                 if (shop == null) return;
                 if (scopedShop != null
-                    && !string.Equals(scopedShop.ShopKey, shop.ShopKey, StringComparison.Ordinal))
+                    && !string.Equals(scopedShop.ShopId, shop.ShopId, StringComparison.Ordinal))
                     return;
-                shopId = shop.ShopKey;
+                shopId = shop.ShopId;
 
                 var expectedSeller = (shop.SellerNick ?? string.Empty).Trim();
                 if (expectedSeller.Length == 0)
                 {
-                    var exactQn = ShopContextLocator.FindConnectedQnByShopKey(shopId);
+                    var exactQn = ShopContextLocator.FindConnectedQnByShopId(shopId);
                     expectedSeller = exactQn == null || exactQn.Seller == null
                         ? string.Empty : (exactQn.Seller.Nick ?? string.Empty).Trim();
                 }
@@ -817,7 +817,7 @@ namespace Bot.ChromeNs
                     {
                         using (ShopSettingsScope.Enter(shop))
                         {
-                            var qn = ShopContextLocator.FindConnectedQnByShopKey(shopId);
+                            var qn = ShopContextLocator.FindConnectedQnByShopId(shopId);
                             if (qn == null || qn.Seller == null
                                 || !string.Equals((qn.Seller.Nick ?? string.Empty).Trim(),
                                     seller, StringComparison.Ordinal)
@@ -1022,7 +1022,7 @@ namespace Bot.ChromeNs
             try
             {
                 var shop = ShopContextLocator.ResolveRuntimeBySeller(qn);
-                if (shop == null || string.IsNullOrWhiteSpace(shop.ShopKey)
+                if (shop == null || string.IsNullOrWhiteSpace(shop.ShopId)
                     || string.IsNullOrWhiteSpace(shop.SellerNick)) return;
                 var seller = shop.SellerNick.Trim();
                 var qnSeller = (qn.Seller.Nick ?? string.Empty).Trim();
@@ -1047,12 +1047,12 @@ namespace Bot.ChromeNs
                             || DirectOrderIdentityResolver.IdentityEquals(buyer, seller)) continue;
                         var variants = ExtractTexts(message);
                         if (variants.Count == 0 || variants.Any(HasAiMarker)
-                            || MatchesRecentBotAnswer(shop.ShopKey, seller, buyer, variants, message, receivedAt)) continue;
+                            || MatchesRecentBotAnswer(shop.ShopId, seller, buyer, variants, message, receivedAt)) continue;
                         DateTime manualAt;
                         if (!OrderCardParser.TryGetMessageTime(message, out manualAt))
                             manualAt = DateTime.Now;
                         AiManualReplyOptimizationService.StartForManualReply(
-                            seller, buyer, variants[0], manualAt, shop.ShopKey);
+                            seller, buyer, variants[0], manualAt, shop.ShopId);
                     }
                 }
             }
