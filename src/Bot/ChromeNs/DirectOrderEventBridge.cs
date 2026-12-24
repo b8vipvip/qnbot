@@ -336,7 +336,7 @@ namespace Bot.ChromeNs
                         try { currentShop = ShopContextLocator.ResolveRuntimeBySeller(qn); }
                         catch { return; }
                         if (currentShop == null
-                            || !string.Equals(currentShop.ShopKey, capturedShopId, StringComparison.Ordinal)
+                            || !string.Equals(currentShop.ShopId, capturedShopId, StringComparison.Ordinal)
                             || !string.Equals(currentShop.SellerNick, seller, StringComparison.Ordinal))
                             return;
 
