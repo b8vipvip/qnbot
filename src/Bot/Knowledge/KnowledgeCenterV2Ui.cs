@@ -1425,7 +1425,7 @@ namespace Bot.Knowledge
             catch { return string.Empty; }
         }
 
-        public static string ResolveShopKey(Window owner, string seller)
+        public static string ResolveShopId(Window owner, string seller)
         {
             try
             {
@@ -1434,15 +1434,21 @@ namespace Bot.Knowledge
                     && !string.IsNullOrWhiteSpace(knowledgeWindow.RequestedShopKey))
                     return knowledgeWindow.RequestedShopKey.Trim();
                 var attached = ShopScopedUiBridge.Get(owner);
-                if (attached != null) return attached.ShopKey;
+                if (attached != null) return attached.ShopId;
                 var current = QN.CurQN;
                 if (current != null && current.Seller != null
                     && string.Equals((current.Seller.Nick ?? string.Empty).Trim(),
                         (seller ?? string.Empty).Trim(), StringComparison.Ordinal))
-                    return ShopIdentityResolver.Resolve(current.Seller).ShopKey;
-                return ShopContextLocator.ResolveRuntimeBySellerNick(seller).ShopKey;
+                    return ShopIdentityResolver.Resolve(current.Seller).ShopId;
+                return ShopContextLocator.ResolveRuntimeBySellerNick(seller).ShopId;
             }
             catch { return string.Empty; }
+        }
+
+        // Historical helper name retained for source compatibility only.
+        public static string ResolveShopKey(Window owner, string seller)
+        {
+            return ResolveShopId(owner, seller);
         }
     }
 
