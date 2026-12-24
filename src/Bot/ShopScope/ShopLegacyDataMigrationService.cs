@@ -144,13 +144,13 @@ namespace Bot.ShopScope
                 Height = 31,
                 HorizontalAlignment = HorizontalAlignment.Left,
                 Margin = new Thickness(0, 14, 0, 0),
-                ToolTip = "多店铺环境不会自动猜测旧数据归属；点击后只迁移到当前 ShopKey。"
+                ToolTip = "多店铺环境不会自动猜测旧数据归属；点击后只迁移到当前店铺身份 ID（ShopId）。"
             };
             button.Click += (s, args) =>
             {
                 if (MessageBox.Show(
                     "将旧版全局 AI/知识/规则设置和 data 业务文件迁移到当前店铺：\n"
-                    + (shop.DisplayName ?? shop.ShopKey) + "\nShopKey：" + shop.ShopKey
+                    + (shop.DisplayName ?? shop.ShopId) + "\n店铺身份 ID（ShopId）：" + shop.ShopId
                     + "\n\n不会迁移旧全局 Bot 令牌、云端游标、日志、缓存或其他店铺目录。是否继续？",
                     "迁移旧全局数据",
                     MessageBoxButton.YesNo,
@@ -321,7 +321,8 @@ namespace Bot.ShopScope
             var payload = new JObject
             {
                 ["schema"] = "qnbot.shop-legacy-migration-source",
-                ["shopKey"] = shop.ShopKey,
+                ["shopId"] = shop.ShopId,
+                ["shopKey"] = shop.ShopId,
                 ["createdAt"] = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"),
                 ["legacyRoot"] = PathEx.GlobalDataDir,
                 ["settingKeys"] = new JArray(ExportLegacySettings().Keys.OrderBy(x => x)),
@@ -344,7 +345,8 @@ namespace Bot.ShopScope
             {
                 ["schema"] = MarkerSchema,
                 ["version"] = 1,
-                ["shopKey"] = shop.ShopKey,
+                ["shopId"] = shop.ShopId,
+                ["shopKey"] = shop.ShopId,
                 ["migratedAt"] = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"),
                 ["settingCount"] = settingCount,
                 ["fileCount"] = fileCount,
