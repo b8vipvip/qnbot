@@ -14,7 +14,7 @@ from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.responses import FileResponse, RedirectResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, root_validator
 
 
 router = APIRouter()
@@ -639,12 +639,26 @@ class AdminClientInput(BaseModel):
 
 
 class SyncInput(BaseModel):
-    shop_key: str = ""
+    shop_id: str = Field(default="", max_length=64)
+    shop_key: str = Field(default="", max_length=64)
     knowledge_device_id: str = ""
     status: Dict[str, Any] = Field(default_factory=dict)
     current_settings: Dict[str, Any] = Field(default_factory=dict)
     messages: List[Dict[str, Any]] = Field(default_factory=list)
     command_results: List[Dict[str, Any]] = Field(default_factory=list)
+
+    @root_validator(skip_on_failure=True)
+    def validate_shop_identity(cls, values):
+        shop_id = (values.get("shop_id") or "").strip()
+        legacy_shop_id = (values.get("shop_key") or "").strip()
+        if shop_id and legacy_shop_id and shop_id != legacy_shop_id:
+            raise ValueError("shop_id 与旧版 shop_key 店铺身份不一致")
+        identity = shop_id or legacy_shop_id
+        if not identity:
+            raise ValueError("缺少 ShopId（shop_id）")
+        values["shop_id"] = identity
+        values["shop_key"] = identity
+        return values
 
 
 class SettingsInput(BaseModel):
@@ -921,15 +935,15 @@ def runtime_bot_web_sync(
     client: Dict[str, Any] = Depends(_runtime_client),
 ) -> Dict[str, Any]:
     client_id = int(client["id"])
-    requested_shop_key = _safe(data.shop_key, 64)
-    if not requested_shop_key:
-        raise HTTPException(status_code=400, detail="缺少有效的 ShopId（X-Shop-Id）")
+    requested_shop_id = _safe(data.shop_id, 64)
+    if not requested_shop_id:
+        raise HTTPException(status_code=400, detail="缺少有效的 ShopId（shop_id）")
     # The middleware also enforces this binding from X-Shop-Key. Repeat the
     # check at the data boundary so direct route invocation or a missing header
     # cannot persist another shop's messages under this token.
     with _cp.db() as conn:
         bound_shop_key = _shop_identity_for_runtime_client(conn, client_id)
-    if not bound_shop_key or bound_shop_key != requested_shop_key:
+    if not bound_shop_key or bound_shop_key != requested_shop_id:
         raise HTTPException(status_code=403, detail="当前 ShopId 授权主体与请求店铺不匹配")
     _ensure_state(client_id)
     status_data = dict(data.status or {})
@@ -952,22 +966,22 @@ def runtime_bot_web_sync(
     if len(device_id)==32 and all(c in "0123456789abcdef" for c in device_id):
         with _cp.db() as conn:
             bound_shop_key = _shop_identity_for_runtime_client(conn, client_id)
-            if bound_shop_key and bound_shop_key == data.shop_key:
+            if bound_shop_key and bound_shop_key == data.shop_id:
                 # Keep the legacy per-token row for rolling-upgrade compatibility,
                 # but register the physical device in the ShopId tenant directory.
                 conn.execute("""INSERT INTO bot_knowledge_v2_devices(client_id,shop_key,device_id,last_seen_at)
                     VALUES(?,?,?,?) ON CONFLICT(client_id,shop_key,device_id) DO UPDATE SET last_seen_at=excluded.last_seen_at""",
-                    (client_id,data.shop_key,device_id,_now()))
+                    (client_id,data.shop_id,device_id,_now()))
                 tenant_tables = conn.execute(
                     "SELECT 1 FROM sqlite_master WHERE type='table' AND name='bot_knowledge_v2_tenants'"
                 ).fetchone()
                 if tenant_tables:
                     tenant=conn.execute("SELECT tenant_id FROM bot_knowledge_v2_tenants WHERE shop_key=?",
-                        (data.shop_key,)).fetchone()
+                        (data.shop_id,)).fetchone()
                     if not tenant:
                         now=_now()
                         conn.execute("INSERT INTO bot_knowledge_v2_tenants(shop_key,created_at,updated_at) VALUES(?,?,?)",
-                            (data.shop_key,now,now))
+                            (data.shop_id,now,now))
                         tenant_id=int(conn.execute("SELECT last_insert_rowid()").fetchone()[0])
                     else:
                         tenant_id=int(tenant["tenant_id"])
@@ -1000,7 +1014,7 @@ def runtime_bot_web_sync(
         "ok": True,
         "server_time": _now(),
         "desired_settings": settings,
-        "commands": _command_rows(client_id, data.shop_key, device_id),
+        "commands": _command_rows(client_id, data.shop_id, device_id),
         "knowledge_result_receipts": knowledge_receipts,
     }
 
