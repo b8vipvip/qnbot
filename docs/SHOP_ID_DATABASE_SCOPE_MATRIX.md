@@ -79,3 +79,32 @@
 - `bot_conversation_reads` 使用 `(client_id,seller,buyer)` 主键，没有显式 ShopId 列，依赖 Web 登录会话所绑定的 RuntimePrincipalId 与 ShopId 唯一关系。未来若允许一个 ShopId 关联多个 RuntimePrincipalId，必须单独迁移此表租户键。
 
 本次只补充语义矩阵，不改变任何表、索引、主键、外键或历史数据。以上映射依赖当前授权表的 `shop_identity_key UNIQUE` 与 `runtime_client_id UNIQUE` 不变量；不能将它们视为永久无需迁移的架构设计。
+
+
+
+## 2026-12-24 追加核实：订单事件、自动发货游标与回执认领
+
+| 存储 / 组件 | 主键或唯一约束 | ShopId 存储位置 | RuntimePrincipalId / ClientId | 语义和约束 |
+|---|---|---|---|---|
+| `OrderEventHub` 持久化订单快照 | 订单事件自身的稳定事件键；快照为持久化 JSON | 内存规范属性为 `ShopId`；历史 JSON 属性名仍为 `ShopKey`（显式 JsonProperty） | 运行时通过已验证 ShopId 解析店铺上下文；快照不把授权密钥作为身份 | 快照恢复时验证 ShopId 与当前店铺上下文一致；旧 JSON 不迁移、不改字段名；歧义事件 fail-closed。 |
+| 自动发货订单事件游标 | 按店铺与 seller 分组的游标记录 | 内存规范属性为 `ShopId`；历史 JSON 字段 `ShopKey` 保持原样 | 通过规范 ShopId 解析运行时店铺 | 游标只在唯一 seller 归属和精确 ShopId 匹配时迁移；恢复失败暂停消费，避免跳过订单；不改变游标时间戳和历史文件格式。 |
+| `SellerReceiptClaimStore` / `SellerReceiptClaim` | `ReceiptKey` SHA-256 BLOB 主键 | 不保存明文；哈希输入第一段为 ShopId，随后为 conversation key 与 canonical receipt ID | 物理发送尝试 ID 仅用于认领所有权，不是店铺主体 | 事务使用 `BEGIN IMMEDIATE`、WAL 与 `synchronous=FULL`；回执认领仅代表证据归属，不授予发送/发货权限；字段改名不改变哈希输入字节序，既有 SQLite 键兼容。 |
+
+本批次 PR #776、#777、#778 已分别完成订单事件快照、自动发货游标和回执认领的 ShopId 语义规范化。历史 JSON `ShopKey` 和 SQLite 表结构均保留；本次不执行生产数据迁移。
+
+
+
+## 2026-12-24 追加核实：Windows 本地 SQLite 业务状态表
+
+以下表使用历史列名 `ShopKey`，其值均为非秘密 ShopId。它们不是服务端 ShopAccessKey，也不使用 RuntimePrincipalId 代替店铺分区键。
+
+| 本地表 / 实体 | 主键 / 索引 | ShopId 范围 | 核验结果 |
+|---|---|---|---|
+| `VisualUnderstandingRuleEntity` | `EntityId` PK；`(ShopKey,Seller,Enabled,UpdatedAtTicks)` 索引 | 每次 Load/Save/Delete/TryMatch 均按 ShopId + Seller 查询；操作前解析精确 ShopId 并核对 Seller | 通过；不同店铺的 OCR 规则不共享。 |
+| `BotDraftOwnershipRow` / `BotDraftRecoveryRow` | 确定性草稿所有权 ID；恢复行关联 OwnerId、Generation、内容哈希 | 所有权 ID 输入含 ShopId、Seller、Buyer 和输入身份；恢复行比较 ShopId/Seller/SellerRef/Buyer/Generation/内容哈希 | 通过；恢复前再次核对当前店铺，不能仅凭 Buyer 或窗口标题恢复。 |
+| `SendDeliveryWatchdogPendingRow` | `Id` PK；ShopBuyer 与 ReplyTrace 索引 | 持久化 ShopId；未上传回执按 ShopId + Seller 读取及确认；待发送与物理尝试校验继续使用精确店铺上下文 | 通过；不能跨店上传回执或确认另一店铺的发送。 |
+| `BuyerGenerationRecoveryRow` | 复合作用域哈希 ID | ID 输入为 ShopId + Seller + Buyer；恢复快照和会话 generation 继续比较 ShopId | 通过；重启恢复按店铺隔离。 |
+| `VisualImageKnowledgeAutoImportJob` | `JobId` SHA-256 | JobId 由 ShopId + 原始消息身份生成；处理前核验当前 ShopId 和 Seller，图片缓存/知识写入继续带同一作用域 | 通过；任务租约不能把另一店铺的 OCR 图片知识写入当前店铺。 |
+| `AiOptimizationRecordEntity` | `EntityId` PK；`(ShopKey,Seller,UpdatedAtTicks)` 索引 | 新记录写入规范 ShopId；读取按 ShopId + Seller 精确过滤 | 通过；旧空 ShopKey 记录仅在 `ResolveRuntimeBySellerNick` 能从在线 QN 与持久化 profile 唯一解析到同一 ShopId 时回填；多店昵称歧义会停止回填，不做猜测。 |
+
+本轮只审阅本地 SQLite 的建表、复合索引、生成键、读取过滤和恢复校验。所有历史列名 `ShopKey` 保持不变；不重建表、不重算主键、不改写既有行。

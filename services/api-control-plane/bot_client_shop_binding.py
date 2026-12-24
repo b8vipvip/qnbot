@@ -452,7 +452,7 @@ def _reset_old_shop_server_state(conn, client_id: int) -> None:
     _delete_old_shop_wecom_handoffs(conn, client_id)
 
 
-def _create_shop_runtime_principal(conn, client_id: int, shop_key: str, seller: str) -> int:
+def _create_shop_runtime_principal(conn, client_id: int, shop_id: str, seller: str) -> int:
     parent = conn.execute("SELECT name,enabled FROM client_tokens WHERE id=?", (client_id,)).fetchone()
     if parent is None:
         raise HTTPException(status_code=401, detail="客户端令牌不存在或已停用")
@@ -461,24 +461,24 @@ def _create_shop_runtime_principal(conn, client_id: int, shop_key: str, seller: 
     cursor = conn.execute(
         """INSERT INTO client_tokens(name,token_hash,token_prefix,enabled,created_at,is_internal)
            VALUES(?,?,?,?,?,1)""",
-        (str(parent["name"]) + " / " + (seller or shop_key)[:80],
+        (str(parent["name"]) + " / " + (seller or shop_id)[:80],
          core._cp.hash_token(opaque), "internal-shop", int(parent["enabled"]), core._now()),
     )
     return int(cursor.lastrowid)
 
 
-def resolve_runtime_client_id(client_id: int, shop_key: str) -> int:
-    shop_key = (shop_key or "").strip()
-    if not shop_key:
+def resolve_runtime_client_id(client_id: int, shop_id: str) -> int:
+    shop_id = (shop_id or "").strip()
+    if not shop_id:
         return client_id
     with _cp.db() as conn:
         row = conn.execute(
             """SELECT runtime_client_id FROM bot_client_shop_binding
                WHERE client_id=? AND shop_key=? AND is_runtime_alias=0""",
-            (client_id, shop_key),
+            (client_id, shop_id),
         ).fetchone()
     if row is None or not row["runtime_client_id"]:
-        raise HTTPException(status_code=403, detail="该 ShopKey 尚未绑定到当前客户端令牌")
+        raise HTTPException(status_code=403, detail="该 ShopId 尚未绑定到当前客户端令牌")
     return int(row["runtime_client_id"])
 
 

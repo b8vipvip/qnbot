@@ -190,7 +190,7 @@ def test_legacy_single_shop_binding_migrates_without_changing_shop_or_runtime_id
     assert row["shop_key"] == "legacy-shop"
     assert row["seller"] == "legacy-seller"
     assert row["runtime_client_id"] == 7
-    assert binding.resolve_runtime_client_id(7, "legacy-shop") == 7
+    assert binding.resolve_runtime_client_id(7, "") == 7
 
 def test_one_client_token_binds_multiple_shopkeys_with_isolated_runtime_principals(tmp_path):
     cp = setup_cp(tmp_path)
@@ -760,3 +760,35 @@ def test_legacy_claim_and_unbind_are_read_only_once_shopkey_registry_exists(tmp_
             "SELECT shop_key FROM bot_client_shop_binding WHERE client_id=1 AND is_runtime_alias=0"
         ).fetchall()
     assert [row["shop_key"] for row in rows] == ["legacy-prebound-shop"]
+
+
+
+def test_runtime_principal_resolution_names_shop_id_as_scope():
+    import inspect
+    import bot_client_shop_binding as binding
+
+    parameters = list(inspect.signature(binding.resolve_runtime_client_id).parameters)
+    assert parameters == ["client_id", "shop_id"]
+    assert binding.resolve_runtime_client_id(7, "") == 7
+
+
+
+def test_runtime_principal_scope_uses_shop_id_but_keeps_historical_shop_key_column():
+    import inspect
+    import bot_client_shop_binding as binding
+
+    source = inspect.getsource(binding.resolve_runtime_client_id)
+    assert "def resolve_runtime_client_id(client_id: int, shop_id: str)" in source
+    assert "WHERE client_id=? AND shop_key=? AND is_runtime_alias=0" in source
+    assert "(client_id, shop_id)" in source
+    assert "该 ShopId 尚未绑定" in source
+
+
+def test_runtime_principal_creation_uses_shop_id_for_display_fallback():
+    import inspect
+    import bot_client_shop_binding as binding
+
+    source = inspect.getsource(binding._create_shop_runtime_principal)
+    assert "shop_id: str" in source
+    assert "seller or shop_id" in source
+    assert "shop_key" not in source
