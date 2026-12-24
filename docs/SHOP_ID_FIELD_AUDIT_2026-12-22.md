@@ -206,3 +206,10 @@ No `bot_commands` schema, payload format, claim token, device association, comma
 `ShopReceptionConfigService` validates and invalidates its per-shop cache using `ShopContext.ShopId`, and comments, validation errors, default profile notes and migration notes call the tenant identifier ShopId. The profile still resolves the exact `ShopContext` and enters the existing `ShopSettingsScope`; the path remains `shop-reception-rules.json` under the same shop-scoped directory. Legacy file path fallback, schema versions, JSON fields, backups, fingerprints and manual-review/automatic-recharge safety invariants are unchanged.
 
 No currently-v3 reception profile, backup, file path, rule, or authorization credential is rewritten by this semantic cleanup. The pre-existing V1/V2 migration remains active and unchanged in behavior; if invoked, it produces the same v3 profile with ShopId terminology in its migration note.
+
+
+## 2026-12-24 — Knowledge Center V2 UI scope
+
+Knowledge Center V2 quality, revision, conflict/operations, records, sandbox and nested reconciliation views now store their resolved tenant identity in private `_shopId` fields and resolve the exact shop with `ResolveRuntimeByShopId`. The shared UI context helper exposes `ResolveShopId`; the old `ResolveShopKey` helper remains a source-compatibility wrapper. UI-facing validation messages now call the identifier ShopId.
+
+This is a terminology/API migration only. It does not rename serialized knowledge-package fields such as `SourceShopKey` or `ShopKey`, change any JSON property names, database columns, file paths, tenant keys, authorization credentials, or existing scope checks. The `RequestedShopKey` window property remains a compatibility input until a separately audited caller migration.
