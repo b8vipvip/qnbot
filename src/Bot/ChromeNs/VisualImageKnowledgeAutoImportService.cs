@@ -453,9 +453,9 @@ namespace Bot.ChromeNs
             var fallbackDescription = string.Empty;
             try
             {
-                var shop = ShopContextLocator.ResolveRuntimeByShopKey(shopId);
+                var shop = ShopContextLocator.ResolveRuntimeByShopId(shopId);
                 if (shop == null || !shop.HasStableSellerId
-                    || !string.Equals(shop.ShopKey, shopId ?? string.Empty, StringComparison.Ordinal)
+                    || !string.Equals(shop.ShopId, shopId ?? string.Empty, StringComparison.Ordinal)
                     || (!DirectOrderIdentityResolver.IdentityEquals(shop.SellerNick, seller)
                         && !DirectOrderIdentityResolver.IdentityEquals(shop.DisplayName, seller)))
                     throw new InvalidOperationException("无法确认手动图片知识所属店铺身份。");
