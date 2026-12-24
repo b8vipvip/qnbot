@@ -168,3 +168,6 @@
 3. Python 业务模块内部仍有大量 shop_key 参数/局部变量实际表示 ShopId；要按边界逐模块改名并保留 SQL/JSON 兼容，不能全仓库替换。
 4. C# 仍存在旧 ShopKey 属性/参数调用；新改动逐步使用 ShopId API，但需继续审计跨项目公开 DTO、日志、配置、反射和脚本依赖。
 5. 完成当前 PR CI、合并前全量静态/运行时回归，再进行真实双店铺、多设备与撤销/轮换验收。没有真实设备证据前不得勾选实机验收。
+## 2026-12-24 — Bot Web conversation sync payload
+
+The `/api/runtime/v1/bot-web/sync` request body previously required the legacy `shop_key` property even though the Windows client already sent both `shop_id` and `shop_key`. The model now validates both aliases, rejects missing/conflicting identities and normalizes both to one ShopId. Route-level scope validation, device registration, tenant lookup and command polling use canonical `data.shop_id`. Historical database columns and message/device keys remain unchanged; no authorization or data migration is performed.
