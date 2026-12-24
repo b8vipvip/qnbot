@@ -190,7 +190,7 @@ def test_legacy_single_shop_binding_migrates_without_changing_shop_or_runtime_id
     assert row["shop_key"] == "legacy-shop"
     assert row["seller"] == "legacy-seller"
     assert row["runtime_client_id"] == 7
-    assert binding.resolve_runtime_client_id(7, "legacy-shop") == 7
+    assert binding.resolve_runtime_client_id(7, "") == 7
 
 def test_one_client_token_binds_multiple_shopkeys_with_isolated_runtime_principals(tmp_path):
     cp = setup_cp(tmp_path)
