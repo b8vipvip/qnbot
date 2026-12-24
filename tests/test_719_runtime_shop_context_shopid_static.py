@@ -13,6 +13,7 @@ def test_runtime_shop_context_consumers_use_canonical_shop_id_properties():
         "src/Bot/ChromeNs/BotWebAutoReplyRulesSyncService.cs",
         "src/Bot/ChromeNs/RecentVisualContextService.cs",
         "src/Bot/ChromeNs/VisionOcrPriorityService.cs",
+        "src/Bot/ChromeNs/LocalOcrService.cs",
         "src/Bot/ShopScope/ShopScopedParamBridge.cs",
     )
     for path in paths:
