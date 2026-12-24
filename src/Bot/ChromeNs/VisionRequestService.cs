@@ -440,7 +440,7 @@ namespace Bot.ChromeNs
             if (task == null || string.IsNullOrWhiteSpace(task.ShopId)) return string.Empty;
             try
             {
-                var shop = ShopContextLocator.ResolveRuntimeByShopKey(task.ShopId);
+                var shop = ShopContextLocator.ResolveRuntimeByShopId(task.ShopId);
                 var canonicalSeller = shop == null ? string.Empty : (shop.SellerNick ?? string.Empty).Trim();
                 if (shop == null || canonicalSeller.Length == 0) return string.Empty;
                 using (ShopSettingsScope.Enter(shop, false))
