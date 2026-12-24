@@ -26,12 +26,14 @@ namespace Bot.ChromeNs
 
     internal sealed class OrderSnapshot
     {
-        // Historic JSON "ShopKey" is the ShopId identity, never an access credential.
-        // Keep the serialized name for old durable snapshots; the canonical property
-        // is ignored by Json.NET to avoid duplicating persisted keys.
-        public string ShopKey { get; set; }
+        // Persist the historical JSON key verbatim while all new in-process code uses ShopId.
+        // The value is the canonical non-secret shop identity, never an access credential.
+        [JsonProperty("ShopKey")]
+        public string ShopId { get; set; }
+
+        // Source compatibility for older callers; the serialized field remains ShopKey.
         [JsonIgnore]
-        public string ShopId { get { return ShopKey; } set { ShopKey = value; } }
+        public string ShopKey { get { return ShopId; } set { ShopId = value; } }
         public string Seller { get; set; }
         public string Buyer { get; set; }
         public string OrderId { get; set; }
@@ -564,11 +566,11 @@ namespace Bot.ChromeNs
             ShopContext shop;
             try { shop = ShopContextLocator.ResolveRuntimeBySellerNick(seller); }
             catch { return new List<OrderSnapshot>(); }
-            if (shop == null || string.IsNullOrWhiteSpace(shop.ShopKey)) return new List<OrderSnapshot>();
+            if (shop == null || string.IsNullOrWhiteSpace(shop.ShopId)) return new List<OrderSnapshot>();
             var disk = TryReadState(GetPath());
             if (disk == null || disk.Events == null) return new List<OrderSnapshot>();
             return disk.Events.Where(x => x != null && x.Snapshot != null
-                    && string.Equals((x.Snapshot.ShopKey ?? "").Trim(), shop.ShopKey,
+                    && string.Equals((x.Snapshot.ShopId ?? "").Trim(), shop.ShopId,
                         StringComparison.Ordinal)
                     && string.Equals((x.Snapshot.Seller ?? "").Trim(), seller,
                         StringComparison.Ordinal))
@@ -576,7 +578,7 @@ namespace Bot.ChromeNs
                 .Take(Math.Max(1, Math.Min(200, limit)))
                 .Select(x => new OrderSnapshot
                 {
-                    ShopKey = shop.ShopKey,
+                    ShopId = shop.ShopId,
                     Seller = seller,
                     Buyer = "模拟买家",
                     OrderId = "SIM-REC-" + Guid.NewGuid().ToString("N").Substring(0, 10),
@@ -596,7 +598,7 @@ namespace Bot.ChromeNs
         {
             if (snapshot == null || string.IsNullOrWhiteSpace(snapshot.OrderId)) return snapshot;
             string scopeError;
-            if (!TryEnsureShopKey(snapshot, out scopeError)) return snapshot;
+            if (!TryEnsureShopId(snapshot, out scopeError)) return snapshot;
             lock (Sync)
             {
                 var path = GetPath();
@@ -628,9 +630,9 @@ namespace Bot.ChromeNs
                 return new OrderEventPublishResult { Detected = false, Accepted = false, Reason = "订单快照为空", Snapshot = snapshot };
             }
             string scopeError;
-            if (!TryEnsureShopKey(snapshot, out scopeError))
+            if (!TryEnsureShopId(snapshot, out scopeError))
             {
-                Log.ErrorWithMaxCount("订单事件缺少可验证的ShopKey，已阻止跨店去重/发送: seller="
+                Log.ErrorWithMaxCount("订单事件缺少可验证的ShopId，已阻止跨店去重/发送: seller="
                     + (snapshot.Seller ?? string.Empty) + ", orderId=" + snapshot.OrderId
                     + ", reason=" + scopeError, 20);
                 return new OrderEventPublishResult
@@ -675,11 +677,11 @@ namespace Bot.ChromeNs
                         var legacyKey = BuildLegacyKey(snapshot);
                         var legacy = _state.Events.FirstOrDefault(x => x != null
                             && x.Snapshot != null
-                            && string.IsNullOrWhiteSpace(x.Snapshot.ShopKey)
+                            && string.IsNullOrWhiteSpace(x.Snapshot.ShopId)
                             && string.Equals(x.Key, legacyKey, StringComparison.Ordinal));
                         if (legacy != null)
                         {
-                            // A pre-ShopKey event cannot be assigned to one of several shops
+                            // A pre-ShopId event cannot be assigned to one of several shops
                             // sharing a seller nickname. Treat it as a global at-most-once barrier:
                             // do not merge its payload into another shop and do not resend it.
                             return new OrderEventPublishResult
@@ -799,7 +801,7 @@ namespace Bot.ChromeNs
 
         private static string BuildKey(OrderSnapshot snapshot)
         {
-            return Normalize(snapshot.ShopKey) + "#" + Normalize(snapshot.Seller)
+            return Normalize(snapshot.ShopId) + "#" + Normalize(snapshot.Seller)
                 + "#" + snapshot.OrderId + "#" + snapshot.EventType;
         }
 
@@ -810,7 +812,7 @@ namespace Bot.ChromeNs
                 + (snapshot == null ? OrderEventType.Created : snapshot.EventType);
         }
 
-        private static bool TryEnsureShopKey(OrderSnapshot snapshot, out string error)
+        private static bool TryEnsureShopId(OrderSnapshot snapshot, out string error)
         {
             error = string.Empty;
             if (snapshot == null || string.IsNullOrWhiteSpace(snapshot.Seller))
@@ -820,12 +822,12 @@ namespace Bot.ChromeNs
             }
 
             ShopContext shop;
-            var requestedShopKey = (snapshot.ShopKey ?? string.Empty).Trim();
+            var requestedShopId = (snapshot.ShopId ?? string.Empty).Trim();
             var current = ShopSettingsScope.Current;
             try
             {
-                if (requestedShopKey.Length > 0)
-                    shop = ShopContextLocator.ResolveRuntimeByShopKey(requestedShopKey);
+                if (requestedShopId.Length > 0)
+                    shop = ShopContextLocator.ResolveRuntimeByShopId(requestedShopId);
                 else if (current != null)
                     shop = current;
                 else
@@ -837,7 +839,7 @@ namespace Bot.ChromeNs
                 return false;
             }
 
-            if (shop == null || string.IsNullOrWhiteSpace(shop.ShopKey))
+            if (shop == null || string.IsNullOrWhiteSpace(shop.ShopId))
             {
                 error = "shopkey_missing";
                 return false;
@@ -848,20 +850,20 @@ namespace Bot.ChromeNs
                 error = "seller_shopkey_mismatch";
                 return false;
             }
-            if (current != null && !string.Equals(current.ShopKey, shop.ShopKey, StringComparison.Ordinal))
+            if (current != null && !string.Equals(current.ShopId, shop.ShopId, StringComparison.Ordinal))
             {
                 error = "ambient_shop_scope_mismatch";
                 return false;
             }
 
-            snapshot.ShopKey = shop.ShopKey;
+            snapshot.ShopId = shop.ShopId;
             return true;
         }
 
         private static void Merge(OrderSnapshot target, OrderSnapshot incoming)
         {
             if (target == null || incoming == null) return;
-            if (string.IsNullOrWhiteSpace(target.ShopKey)) target.ShopKey = incoming.ShopKey;
+            if (string.IsNullOrWhiteSpace(target.ShopId)) target.ShopId = incoming.ShopId;
             if (string.IsNullOrWhiteSpace(target.Buyer)) target.Buyer = incoming.Buyer;
             if (string.IsNullOrWhiteSpace(target.ItemId)) target.ItemId = incoming.ItemId;
             if (string.IsNullOrWhiteSpace(target.ItemTitle)) target.ItemTitle = incoming.ItemTitle;
