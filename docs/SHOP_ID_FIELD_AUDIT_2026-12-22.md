@@ -171,3 +171,10 @@
 ## 2026-12-24 — Bot Web conversation sync payload
 
 The `/api/runtime/v1/bot-web/sync` request body previously required the legacy `shop_key` property even though the Windows client already sent both `shop_id` and `shop_key`. The model now validates both aliases, rejects missing/conflicting identities and normalizes both to one ShopId. Route-level scope validation, device registration, tenant lookup and command polling use canonical `data.shop_id`. Historical database columns and message/device keys remain unchanged; no authorization or data migration is performed.
+
+
+## 2026-12-24 — Image knowledge route canonical field consumption
+
+The image-knowledge save, legacy-migration, and bidirectional sync route implementations now consume the normalized `data.shop_id` property from the shared canonical request model. The model still accepts legacy `shop_key`, validates matching dual-field payloads and rejects missing/conflicting identity before route execution. The runtime sync header comparison also uses a canonical `header_shop_id` local variable.
+
+Existing SQL `shop_key` columns and query predicates are unchanged; response objects now expose canonical `shop_id` alongside `shop_key` as a compatibility alias with the same ShopId value. This does not change authorization credentials, image IDs, revisions, SHA-256 deduplication, tombstones, or cursor semantics.
