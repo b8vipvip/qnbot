@@ -114,7 +114,8 @@ namespace Bot.ChromeNs
             var payload = new JObject
             {
                 ["schema"] = "qnbot.handoff-policy-server-migration",
-                ["shopKey"] = shop.ShopKey,
+                ["shopId"] = shop.ShopId,
+                ["shopKey"] = shop.ShopId,
                 ["migratedAt"] = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"),
                 ["revision"] = revision ?? string.Empty,
                 ["ruleCount"] = count,
