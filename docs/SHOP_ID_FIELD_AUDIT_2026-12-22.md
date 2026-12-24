@@ -192,3 +192,10 @@ Existing SQL `shop_key` columns and query predicates are unchanged; response obj
 The Windows Bot Enabled poller now partitions its retry/backoff dictionary, in-flight synchronization set, active-shop snapshot and diagnostics by `ShopContext.ShopId`. It sends both `X-Shop-Id` and legacy `X-Shop-Key` with the same non-secret ShopId. Conflict-detail parsing prefers `bound_shop_id` and falls back to the legacy `bound_shop_key` field. The per-shop ShopAccessKey remains sourced by `ShopRuntimeCredentialAuthority` and sent only in Authorization.
 
 The server-side `bot_client_bot_enabled.shop_key` column and response compatibility fields are unchanged. No retry timing, desired/current state transition, local settings scope, authorization credential or persisted row is modified.
+
+
+## 2026-12-24 — Shop Reception Config canonical identity
+
+`ShopReceptionConfigService` validates and invalidates its per-shop cache using `ShopContext.ShopId`, and comments, validation errors, default profile notes and migration notes call the tenant identifier ShopId. The profile still resolves the exact `ShopContext` and enters the existing `ShopSettingsScope`; the path remains `shop-reception-rules.json` under the same shop-scoped directory. Legacy file path fallback, schema versions, JSON fields, backups, fingerprints and manual-review/automatic-recharge safety invariants are unchanged.
+
+No currently-v3 reception profile, backup, file path, rule, or authorization credential is rewritten by this semantic cleanup. The pre-existing V1/V2 migration remains active and unchanged in behavior; if invoked, it produces the same v3 profile with ShopId terminology in its migration note.
