@@ -71,10 +71,10 @@ def test_authority_promotion_reapplies_duplicate_cap_per_shopkey():
     )
     assert "await client.GetCurrentUser().ConfigureAwait(false)" in promotion
     assert "ResolveRuntimeBySellerIdentity(user.Result)" in promotion
-    assert "verifiedShop.ShopKey, shopKey" in promotion
-    assert "TryClaimShopSession(verifiedShop.ShopKey, sessionId, expectedIdentityProbeGeneration)" in promotion
+    assert "verifiedShop.ShopId, shopKey" in promotion
+    assert "TryClaimShopSession(verifiedShop.ShopId, sessionId, expectedIdentityProbeGeneration)" in promotion
     assert "QN.GetByShopIdentity(user.Result)" in promotion
-    assert "CDPClient.PreferRuntimeSession(" in promotion
+    assert "CDPClient.PreferRuntimeSessionByShopId(" in promotion
 
 
 def test_first_page_initializes_from_its_own_cdp_login_identity():
@@ -89,7 +89,7 @@ def test_first_page_initializes_from_its_own_cdp_login_identity():
     assert "ResolveRuntimeBySellerIdentity(user.Result)" in init
     assert "QN.GetByShopIdentity(user.Result)" in init
     assert "TryClaimShopSession(shopKey, session.SessionID, identityProbeGeneration, () =>" in init
-    assert "cdp.ShopKey = shopKey;" in init
+    assert "cdp.ShopId = shopKey;" in init
 
 
 def test_injected_page_still_reconnects_after_normal_socket_close():
@@ -176,7 +176,7 @@ def test_same_physical_websocket_a_to_b_to_a_requires_fresh_identity_binding_eac
     # event invalidates in-flight inbound payloads before any old QN is retired.
     assert claim.count("DuplicateCdpInboundRecoveryBridge.MarkSessionIdentityTransition(sessionId);") == 1
     assert "NextShopIdentityProbeGenerationLocked(sessionId);" in claim
-    assert "CDPClient.ReleasePreferredRuntimeSession(previousShopKey, sessionId);" in claim
+    assert "CDPClient.ReleasePreferredRuntimeSessionByShopId(previousShopKey, sessionId);" in claim
     assert "previousQn.CDP.IsShopIdentityRetired = true;" in claim
     assert "previousQn.CDP = null;" in claim
     assert "return false;" in claim[claim.index("if (identityChanged)"):]

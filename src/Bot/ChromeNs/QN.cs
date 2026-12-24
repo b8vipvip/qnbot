@@ -1485,10 +1485,10 @@ namespace Bot.ChromeNs
             if (client == null || !ReferenceEquals(CDP, client)
                 || client.IsInvalidated || client.IsShopIdentityRetired
                 || server == null || shop == null
-                || !string.Equals(client.ShopKey, shop.ShopKey, StringComparison.Ordinal)
-                || !server.IsAuthoritativeShopSession(shop.ShopKey, client.SessionId))
+                || !string.Equals(client.ShopId, shop.ShopId, StringComparison.Ordinal)
+                || !server.IsAuthoritativeShopSession(shop.ShopId, client.SessionId))
             {
-                Log.Info("QN已拒绝非当前ShopKey权威CDP的SellerSwitched事件，不修改Seller/Buyer/CurQN: shopRef="
+                Log.Info("QN已拒绝非当前ShopId权威CDP的SellerSwitched事件，不修改Seller/Buyer/CurQN: shopRef="
                     + MyWebSocketServer.DiagnosticRef("shop", shop == null ? string.Empty : shop.ShopKey)
                     + ", sessionRef=" + MyWebSocketServer.DiagnosticRef("session", client == null ? string.Empty : client.SessionId));
                 return;
@@ -2302,8 +2302,8 @@ namespace Bot.ChromeNs
             {
                 var matches = QNSet
                     .Where(q => q != null && q._seller != null)
-                    .Select(q => new { Qn = q, ShopKey = TryGetShopKey(q._seller) })
-                    .Where(x => string.Equals(x.ShopKey, shop.ShopKey, StringComparison.Ordinal))
+                    .Select(q => new { Qn = q, ShopId = TryGetShopId(q._seller) })
+                    .Where(x => string.Equals(x.ShopId, shop.ShopId, StringComparison.Ordinal))
                     .ToList();
                 if (matches.Count > 1 && matches.Any(x =>
                     !ShopIdentityResolver.Resolve(x.Qn._seller).HasStableSellerId))
@@ -2320,7 +2320,7 @@ namespace Bot.ChromeNs
                 }
                 else
                 {
-                    // Same stable ShopKey may receive refreshed login metadata/nickname.
+                    // Same stable ShopId may receive refreshed login metadata/nickname.
                     qn._seller = seller;
                 }
                 return qn;
@@ -2333,16 +2333,22 @@ namespace Bot.ChromeNs
             return GetByShopIdentity(seller);
         }
 
+        // Legacy entry point retained; the supplied value is the canonical ShopId.
         public static QN FindExistingByShopKey(string shopKey)
         {
-            shopKey = (shopKey ?? string.Empty).Trim();
-            if (shopKey.Length == 0) return null;
+            return FindExistingByShopId(shopKey);
+        }
+
+        public static QN FindExistingByShopId(string shopId)
+        {
+            shopId = (shopId ?? string.Empty).Trim();
+            if (shopId.Length == 0) return null;
             lock (QNSetLock)
             {
                 return QNSet
                     .Where(q => q != null && q._seller != null)
-                    .Select(q => new { Qn = q, ShopKey = TryGetShopKey(q._seller) })
-                    .Where(x => string.Equals(x.ShopKey, shopKey, StringComparison.Ordinal))
+                    .Select(q => new { Qn = q, ShopId = TryGetShopId(q._seller) })
+                    .Where(x => string.Equals(x.ShopId, shopId, StringComparison.Ordinal))
                     .OrderByDescending(x => ActiveShopSessionRegistry.IsActive(x.Qn))
                     .Select(x => x.Qn)
                     .FirstOrDefault();
@@ -2359,22 +2365,22 @@ namespace Bot.ChromeNs
             {
                 return string.Equals((scopedShop.SellerNick ?? string.Empty).Trim(),
                     sellerNick, StringComparison.Ordinal)
-                    ? FindExistingByShopKey(scopedShop.ShopKey)
+                    ? FindExistingByShopId(scopedShop.ShopId)
                     : null;
             }
 
-            var activeShopKey = ActiveShopSessionRegistry.GetActiveShopKey();
-            if (activeShopKey.Length > 0)
+            var activeShopId = ActiveShopSessionRegistry.GetActiveShopId();
+            if (activeShopId.Length > 0)
             {
                 if (!string.Equals(ActiveShopSessionRegistry.GetActiveSellerNick(),
                     sellerNick, StringComparison.Ordinal)) return null;
-                return FindExistingByShopKey(activeShopKey);
+                return FindExistingByShopId(activeShopId);
             }
 
             try
             {
                 var shop = ShopContextLocator.ResolveRuntimeBySellerNick(sellerNick);
-                return FindExistingByShopKey(shop.ShopKey);
+                return FindExistingByShopId(shop.ShopId);
             }
             catch
             {
@@ -2382,9 +2388,9 @@ namespace Bot.ChromeNs
             }
         }
 
-        private static string TryGetShopKey(LocalUser seller)
+        private static string TryGetShopId(LocalUser seller)
         {
-            try { return ShopIdentityResolver.Resolve(seller).ShopKey; }
+            try { return ShopIdentityResolver.Resolve(seller).ShopId; }
             catch { return string.Empty; }
         }
 

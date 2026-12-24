@@ -610,7 +610,7 @@ def test_periodic_identity_claim_and_qn_binding_are_atomic_against_new_status_ev
     assert claim.index("lock (_sellerSessionSync)") < claim.index("if (onClaimed != null) onClaimed();")
     assert "TryClaimShopSession(shopKey, session.SessionID, bindingGeneration, () =>" in periodic
     assert periodic.index("TryClaimShopSession(shopKey, session.SessionID, bindingGeneration, () =>") < periodic.index("qn.CDP = cdp;")
-    assert "CDPClient.PreferRuntimeSession(" in periodic
+    assert "CDPClient.PreferRuntimeSessionByShopId(" in periodic
 
 
 def test_initial_identity_claim_and_qn_binding_are_atomic_against_new_status_events():

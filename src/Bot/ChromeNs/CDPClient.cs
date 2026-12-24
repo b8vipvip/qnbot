@@ -37,7 +37,7 @@ namespace Bot.ChromeNs
         // closed session can be collected as soon as MyWebSocketServer releases it.
         private static readonly ConcurrentDictionary<string, WeakReference> SessionClients =
             new ConcurrentDictionary<string, WeakReference>(StringComparer.Ordinal);
-        private static readonly ConcurrentDictionary<string, string> PreferredShopSessions =
+        private static readonly ConcurrentDictionary<string, string> PreferredShopSessionsByShopId =
             new ConcurrentDictionary<string, string>(StringComparer.Ordinal);
         private static readonly object PreferredShopSessionSync = new object();
         private static readonly AsyncLocal<string> ForwardedInboundSourceSession = new AsyncLocal<string>();
@@ -58,13 +58,20 @@ namespace Bot.ChromeNs
         // in-flight CDP command; all ordinary probes/sends keep the short fail-fast gate.
         private const int HistoryGateWaitTimeoutMs = 10000;
         private int _sessionInvalidated;
-        private string _shopKey = string.Empty;
+        private string _shopId = string.Empty;
         private int _shopIdentityRetired;
         public string Nick { get; set; }
+        internal string ShopId
+        {
+            get { return Volatile.Read(ref _shopId); }
+            set { Volatile.Write(ref _shopId, value ?? string.Empty); }
+        }
+
+        // Historical alias only. The value is the non-secret ShopId, never ShopAccessKey.
         internal string ShopKey
         {
-            get { return Volatile.Read(ref _shopKey); }
-            set { Volatile.Write(ref _shopKey, value ?? string.Empty); }
+            get { return ShopId; }
+            set { ShopId = value; }
         }
         internal bool IsShopIdentityRetired
         {
@@ -171,12 +178,12 @@ namespace Bot.ChromeNs
 
             lock (PreferredShopSessionSync)
             {
-                foreach (var pair in PreferredShopSessions
+                foreach (var pair in PreferredShopSessionsByShopId
                     .Where(x => string.Equals(x.Value, sessionId, StringComparison.Ordinal))
                     .ToList())
                 {
                     string ignored;
-                    PreferredShopSessions.TryRemove(pair.Key, out ignored);
+                    PreferredShopSessionsByShopId.TryRemove(pair.Key, out ignored);
                     Log.Info("已释放关闭WebSocket对应的CDP活动会话偏好: shopRef="
                         + MyWebSocketServer.DiagnosticRef("shop", pair.Key)
                         + ", sessionRef=" + MyWebSocketServer.DiagnosticRef("session", sessionId));
@@ -214,34 +221,46 @@ namespace Bot.ChromeNs
             }
         }
 
+        // Historical method name retained; its first argument is the non-secret ShopId.
         internal static void ReleasePreferredRuntimeSession(string shopKey, string sessionId)
         {
-            shopKey = (shopKey ?? string.Empty).Trim();
+            ReleasePreferredRuntimeSessionByShopId(shopKey, sessionId);
+        }
+
+        internal static void ReleasePreferredRuntimeSessionByShopId(string shopId, string sessionId)
+        {
+            shopId = (shopId ?? string.Empty).Trim();
             sessionId = (sessionId ?? string.Empty).Trim();
-            if (shopKey.Length == 0 || sessionId.Length == 0) return;
+            if (shopId.Length == 0 || sessionId.Length == 0) return;
             lock (PreferredShopSessionSync)
             {
                 string current;
-                if (PreferredShopSessions.TryGetValue(shopKey, out current)
+                if (PreferredShopSessionsByShopId.TryGetValue(shopId, out current)
                     && string.Equals(current, sessionId, StringComparison.Ordinal))
                 {
                     string ignored;
-                    PreferredShopSessions.TryRemove(shopKey, out ignored);
+                    PreferredShopSessionsByShopId.TryRemove(shopId, out ignored);
                 }
             }
         }
 
+        // Historical method name retained; its first argument is the non-secret ShopId.
         internal static void PreferRuntimeSession(string shopKey, string sellerNick, string sessionId, string buyerNick, string reason)
         {
-            shopKey = (shopKey ?? string.Empty).Trim();
+            PreferRuntimeSessionByShopId(shopKey, sellerNick, sessionId, buyerNick, reason);
+        }
+
+        internal static void PreferRuntimeSessionByShopId(string shopId, string sellerNick, string sessionId, string buyerNick, string reason)
+        {
+            shopId = (shopId ?? string.Empty).Trim();
             sellerNick = (sellerNick ?? string.Empty).Trim();
             sessionId = (sessionId ?? string.Empty).Trim();
             buyerNick = (buyerNick ?? string.Empty).Trim();
-            if (shopKey.Length == 0 || sessionId.Length == 0) return;
+            if (shopId.Length == 0 || sessionId.Length == 0) return;
 
             CDPClient client;
             if (!TryGetBySessionId(sessionId, out client)) return;
-            client.ShopKey = shopKey;
+            client.ShopId = shopId;
             client.IsShopIdentityRetired = false;
             client.Nick = sellerNick;
 
@@ -249,10 +268,10 @@ namespace Bot.ChromeNs
             var changed = false;
             lock (PreferredShopSessionSync)
             {
-                PreferredShopSessions.TryGetValue(shopKey, out previous);
+                PreferredShopSessionsByShopId.TryGetValue(shopId, out previous);
                 if (!string.Equals(previous, sessionId, StringComparison.Ordinal))
                 {
-                    PreferredShopSessions[shopKey] = sessionId;
+                    PreferredShopSessionsByShopId[shopId] = sessionId;
                     changed = true;
                 }
             }
@@ -261,8 +280,8 @@ namespace Bot.ChromeNs
                 BotConnectionDiagnostics.RecordBuyerSeller(sellerNick, buyerNick);
             if (changed)
             {
-                Log.Info("检测到真实会话切换，CDP命令已跟随ShopKey对应的活动千牛WebView: shopRef="
-                    + MyWebSocketServer.DiagnosticRef("shop", shopKey)
+                Log.Info("检测到真实会话切换，CDP命令已跟随ShopId对应的活动千牛WebView: shopRef="
+                    + MyWebSocketServer.DiagnosticRef("shop", shopId)
                     + ", sellerRef=" + MyWebSocketServer.DiagnosticRef("seller", sellerNick)
                     + ", buyerRef=" + MyWebSocketServer.DiagnosticRef("buyer", buyerNick)
                     + ", previousSessionRef=" + MyWebSocketServer.DiagnosticRef("session", previous)
@@ -273,11 +292,11 @@ namespace Bot.ChromeNs
 
         private CDPClient ResolvePreferredRuntimeClient()
         {
-            var shopKey = (ShopKey ?? string.Empty).Trim();
+            var shopKey = (ShopId ?? string.Empty).Trim();
             if (shopKey.Length == 0) return null;
 
             string preferredSession;
-            if (!PreferredShopSessions.TryGetValue(shopKey, out preferredSession)
+            if (!PreferredShopSessionsByShopId.TryGetValue(shopKey, out preferredSession)
                 || string.IsNullOrWhiteSpace(preferredSession)
                 || string.Equals(preferredSession, SessionId, StringComparison.Ordinal))
             {
@@ -290,11 +309,11 @@ namespace Bot.ChromeNs
             lock (PreferredShopSessionSync)
             {
                 string current;
-                if (PreferredShopSessions.TryGetValue(shopKey, out current)
+                if (PreferredShopSessionsByShopId.TryGetValue(shopKey, out current)
                     && string.Equals(current, preferredSession, StringComparison.Ordinal))
                 {
                     string ignored;
-                    PreferredShopSessions.TryRemove(shopKey, out ignored);
+                    PreferredShopSessionsByShopId.TryRemove(shopKey, out ignored);
                 }
             }
             return null;
@@ -323,7 +342,7 @@ namespace Bot.ChromeNs
         }
 
         // The raw WebSocket dispatcher is a separate path from duplicate-page recovery.
-        // It must enforce the same ShopKey authority so a retired physical socket cannot
+        // It must enforce the same ShopId authority so a retired physical socket cannot
         // deliver directly to its former QN while the identity-transition queue is drained.
         // qnbotStatus remains available on standby/retired pages because it is needed to
         // discover and rebind the new login identity.
@@ -336,7 +355,7 @@ namespace Bot.ChromeNs
                 || DuplicateCdpInboundRecoveryBridge.IsSessionIdentityTransitioning(sessionId))
                 return false;
 
-            var shopKey = (ShopKey ?? string.Empty).Trim();
+            var shopKey = (ShopId ?? string.Empty).Trim();
             var server = MyWebSocketServer.WSocketSvrInst;
             return shopKey.Length > 0
                 && server != null
@@ -393,13 +412,13 @@ namespace Bot.ChromeNs
             {
                 var jo = JObject.Parse(response ?? "{}");
                 var sellerNick = Convert.ToString(jo["loginNick"] ?? string.Empty).Trim();
-                var shopKey = (ShopKey ?? string.Empty).Trim();
+                var shopKey = (ShopId ?? string.Empty).Trim();
                 if (shopKey.Length == 0) return;
-                var qn = QN.FindExistingByShopKey(shopKey);
+                var qn = QN.FindExistingByShopId(shopKey);
                 if (qn == null) return;
 
                 string effectiveSession;
-                if (!PreferredShopSessions.TryGetValue(shopKey, out effectiveSession)
+                if (!PreferredShopSessionsByShopId.TryGetValue(shopKey, out effectiveSession)
                     || string.IsNullOrWhiteSpace(effectiveSession))
                 {
                     effectiveSession = qn.CDP == null ? string.Empty : qn.CDP.SessionId;
@@ -425,7 +444,7 @@ namespace Bot.ChromeNs
         {
             if (IsShopIdentityRetired && !allowRetiredIdentityRead)
             {
-                Log.Info("CDP调用已阻止：当前WebSocket登录身份已变化，等待ShopKey重新绑定。desc="
+                Log.Info("CDP调用已阻止：当前WebSocket登录身份已变化，等待ShopId重新绑定。desc="
                     + desc + ", sessionRef=" + MyWebSocketServer.DiagnosticRef("session", SessionId));
                 return string.Empty;
             }
@@ -474,14 +493,14 @@ namespace Bot.ChromeNs
                 }
                 if (IsShopIdentityRetired && !allowRetiredIdentityRead)
                 {
-                    Log.Info("CDP调用已阻止：登录身份已变化，禁止旧ShopKey继续发送。desc="
+                    Log.Info("CDP调用已阻止：登录身份已变化，禁止旧ShopId继续发送。desc="
                         + desc + ", sessionRef=" + MyWebSocketServer.DiagnosticRef("session", SessionId));
                     return string.Empty;
                 }
                 if (!allowRetiredIdentityRead && !HasCurrentShopAuthority())
                 {
-                    Log.Info("CDP业务命令已阻止：当前WebSocket不再拥有该ShopKey权威身份。desc="
-                        + desc + ", shopRef=" + MyWebSocketServer.DiagnosticRef("shop", ShopKey)
+                    Log.Info("CDP业务命令已阻止：当前WebSocket不再拥有该ShopId权威身份。desc="
+                        + desc + ", shopRef=" + MyWebSocketServer.DiagnosticRef("shop", ShopId)
                         + ", sessionRef=" + MyWebSocketServer.DiagnosticRef("session", SessionId));
                     return string.Empty;
                 }
@@ -638,13 +657,13 @@ namespace Bot.ChromeNs
                 SessionClients.TryRemove(sessionId, out ignoredClient);
                 lock (PreferredShopSessionSync)
                 {
-                    foreach (var pair in PreferredShopSessions
+                    foreach (var pair in PreferredShopSessionsByShopId
                         .Where(x => string.Equals(x.Value, sessionId, StringComparison.Ordinal))
                         .ToList())
                     {
                         string ignored;
-                        PreferredShopSessions.TryRemove(pair.Key, out ignored);
-                        Log.Info("活动CDP会话失效，已撤销ShopKey会话偏好并回退权威通道: shopRef="
+                        PreferredShopSessionsByShopId.TryRemove(pair.Key, out ignored);
+                        Log.Info("活动CDP会话失效，已撤销ShopId会话偏好并回退权威通道: shopRef="
                             + MyWebSocketServer.DiagnosticRef("shop", pair.Key)
                             + ", sessionRef=" + MyWebSocketServer.DiagnosticRef("session", sessionId));
                     }
@@ -715,27 +734,27 @@ namespace Bot.ChromeNs
             try
             {
                 if (localUser.LoginID != null)
-                    shopKey = ShopContextLocator.ResolveRuntimeBySellerIdentity(localUser.LoginID).ShopKey;
+                    shopKey = ShopContextLocator.ResolveRuntimeBySellerIdentity(localUser.LoginID).ShopId;
             }
             catch { }
             var server = MyWebSocketServer.WSocketSvrInst;
-            var sessionShopKey = (ShopKey ?? string.Empty).Trim();
+            var sessionShopId = (ShopId ?? string.Empty).Trim();
             if (server == null || shopKey.Length == 0
-                || !string.Equals(sessionShopKey, shopKey, StringComparison.Ordinal)
+                || !string.Equals(sessionShopId, shopKey, StringComparison.Ordinal)
                 || !server.IsAuthoritativeShopSession(shopKey, SessionId))
             {
-                if (sessionShopKey.Length > 0
-                    && !string.Equals(sessionShopKey, shopKey, StringComparison.Ordinal))
+                if (sessionShopId.Length > 0
+                    && !string.Equals(sessionShopId, shopKey, StringComparison.Ordinal))
                     IsShopIdentityRetired = true;
                 Log.Info("千牛会话身份与当前CDP绑定不一致，已拒绝修改旧QN身份，不接管CDP命令路由: shopRef="
                     + MyWebSocketServer.DiagnosticRef("shop", shopKey)
-                    + ", boundShopRef=" + MyWebSocketServer.DiagnosticRef("shop", sessionShopKey)
+                    + ", boundShopRef=" + MyWebSocketServer.DiagnosticRef("shop", sessionShopId)
                     + ", sellerRef=" + MyWebSocketServer.DiagnosticRef("seller", sellerNick)
                     + ", sessionRef=" + MyWebSocketServer.DiagnosticRef("session", SessionId));
                 return;
             }
 
-            PreferRuntimeSession(shopKey, sellerNick, SessionId, buyerNick, "onConversationChange");
+            PreferRuntimeSessionByShopId(shopKey, sellerNick, SessionId, buyerNick, "onConversationChange");
 
             if (EvBuyerSwitched != null)
             {
@@ -757,18 +776,18 @@ namespace Bot.ChromeNs
             try { shop = ShopContextLocator.ResolveRuntimeBySellerIdentity(localUser.LoginID); }
             catch { return; }
             var server = MyWebSocketServer.WSocketSvrInst;
-            var boundShopKey = (ShopKey ?? string.Empty).Trim();
-            if (server == null || shop == null || string.IsNullOrWhiteSpace(shop.ShopKey)
-                || !string.Equals(boundShopKey, shop.ShopKey, StringComparison.Ordinal)
-                || !server.IsAuthoritativeShopSession(shop.ShopKey, SessionId))
+            var boundShopId = (ShopId ?? string.Empty).Trim();
+            if (server == null || shop == null || string.IsNullOrWhiteSpace(shop.ShopId)
+                || !string.Equals(boundShopId, shop.ShopId, StringComparison.Ordinal)
+                || !server.IsAuthoritativeShopSession(shop.ShopId, SessionId))
             {
-                if (boundShopKey.Length > 0 && shop != null
-                    && !string.Equals(boundShopKey, shop.ShopKey, StringComparison.Ordinal))
+                if (boundShopId.Length > 0 && shop != null
+                    && !string.Equals(boundShopId, shop.ShopId, StringComparison.Ordinal))
                     IsShopIdentityRetired = true;
-                Log.Info("已拒绝非当前ShopKey权威CDP的SellerSwitched迟到事件: sellerRef="
+                Log.Info("已拒绝非当前ShopId权威CDP的SellerSwitched迟到事件: sellerRef="
                     + MyWebSocketServer.DiagnosticRef("seller", sellerNick)
-                    + ", boundShopRef=" + MyWebSocketServer.DiagnosticRef("shop", boundShopKey)
-                    + ", eventShopRef=" + MyWebSocketServer.DiagnosticRef("shop", shop == null ? string.Empty : shop.ShopKey)
+                    + ", boundShopRef=" + MyWebSocketServer.DiagnosticRef("shop", boundShopId)
+                    + ", eventShopRef=" + MyWebSocketServer.DiagnosticRef("shop", shop == null ? string.Empty : shop.ShopId)
                     + ", sessionRef=" + MyWebSocketServer.DiagnosticRef("session", SessionId));
                 return;
             }
@@ -912,26 +931,26 @@ namespace Bot.ChromeNs
             {
                 throw new Exception("GetCurrentLoginID 返回为空，可能不是千牛聊天 WebView。session=" + SessionId);
             }
-            var boundShopKey = (ShopKey ?? string.Empty).Trim();
-            if (boundShopKey.Length > 0)
+            var boundShopId = (ShopId ?? string.Empty).Trim();
+            if (boundShopId.Length > 0)
             {
                 try
                 {
-                    var resolvedShopKey = ShopContextLocator.ResolveRuntimeBySellerIdentity(user.Result).ShopKey;
-                    if (!string.Equals(boundShopKey, resolvedShopKey, StringComparison.Ordinal))
+                    var resolvedShopId = ShopContextLocator.ResolveRuntimeBySellerIdentity(user.Result).ShopId;
+                    if (!string.Equals(boundShopId, resolvedShopId, StringComparison.Ordinal))
                     {
                         IsShopIdentityRetired = true;
-                        Log.Info("CDP当前登录身份与已绑定ShopKey不一致，已立即暂停旧店铺命令发送: boundShopRef="
-                            + MyWebSocketServer.DiagnosticRef("shop", boundShopKey)
-                            + ", currentShopRef=" + MyWebSocketServer.DiagnosticRef("shop", resolvedShopKey)
+                        Log.Info("CDP当前登录身份与已绑定ShopId不一致，已立即暂停旧店铺命令发送: boundShopRef="
+                            + MyWebSocketServer.DiagnosticRef("shop", boundShopId)
+                            + ", currentShopRef=" + MyWebSocketServer.DiagnosticRef("shop", resolvedShopId)
                             + ", sessionRef=" + MyWebSocketServer.DiagnosticRef("session", SessionId));
                     }
                 }
                 catch
                 {
                     IsShopIdentityRetired = true;
-                    Log.Info("CDP当前登录身份无法验证，已立即暂停旧ShopKey命令发送: shopRef="
-                        + MyWebSocketServer.DiagnosticRef("shop", boundShopKey)
+                    Log.Info("CDP当前登录身份无法验证，已立即暂停旧ShopId命令发送: shopRef="
+                        + MyWebSocketServer.DiagnosticRef("shop", boundShopId)
                         + ", sessionRef=" + MyWebSocketServer.DiagnosticRef("session", SessionId));
                 }
             }

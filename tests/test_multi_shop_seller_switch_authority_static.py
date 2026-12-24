@@ -15,8 +15,8 @@ def test_cdp_seller_switched_event_requires_exact_authoritative_shop_session():
     ]
     assert "IsInvalidated || IsShopIdentityRetired" in method
     assert "ResolveRuntimeBySellerIdentity(localUser.LoginID)" in method
-    assert "string.Equals(boundShopKey, shop.ShopKey, StringComparison.Ordinal)" in method
-    assert "server.IsAuthoritativeShopSession(shop.ShopKey, SessionId)" in method
+    assert "string.Equals(boundShopId, shop.ShopId, StringComparison.Ordinal)" in method
+    assert "server.IsAuthoritativeShopSession(shop.ShopId, SessionId)" in method
     assert method.index("IsAuthoritativeShopSession") < method.index("EvSellerSwitched(this")
     assert "IsShopIdentityRetired = true" in method
 
@@ -30,8 +30,8 @@ def test_qn_does_not_change_seller_buyer_or_curqn_from_stale_seller_switch_event
     assert "!ReferenceEquals(CDP, client)" in method
     assert "client.IsInvalidated || client.IsShopIdentityRetired" in method
     assert "ShopContextLocator.ResolveRuntimeBySellerIdentity(e.Seller)" in method
-    assert "!string.Equals(client.ShopKey, shop.ShopKey, StringComparison.Ordinal)" in method
-    assert "server.IsAuthoritativeShopSession(shop.ShopKey, client.SessionId)" in method
+    assert "!string.Equals(client.ShopId, shop.ShopId, StringComparison.Ordinal)" in method
+    assert "server.IsAuthoritativeShopSession(shop.ShopId, client.SessionId)" in method
     guard = method.index("server.IsAuthoritativeShopSession")
     assert guard < method.index("Seller = e.Seller") < method.index("CurQN = this")
     assert guard < method.index("Buyer = e.Buyer")

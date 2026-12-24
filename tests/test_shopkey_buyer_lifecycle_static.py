@@ -18,14 +18,14 @@ def test_qn_runtime_registry_uses_shopkey_not_nickname_or_display():
     ]
     find_by_nick = qn[
         qn.index("public static QN FindExistingBySellerNick"):
-        qn.index("private static string TryGetShopKey")
+        qn.index("private static string TryGetShopId")
     ]
 
     assert "ResolveRuntimeBySellerIdentity(seller)" in factory
-    assert "TryGetShopKey(q._seller)" in factory
+    assert "TryGetShopId(q._seller)" in factory
     assert "q._seller.Nick == seller.Nick || q._seller.Display == seller.Display" not in factory
     assert "ShopSettingsScope.Current" in find_by_nick
-    assert "ActiveShopSessionRegistry.GetActiveShopKey()" in find_by_nick
+    assert "ActiveShopSessionRegistry.GetActiveShopId()" in find_by_nick
     assert "ResolveRuntimeBySellerNick(sellerNick)" in find_by_nick
     assert "ResolveRuntimeBySellerIdentity(DbEntity.LocalUser seller)" in locator
     assert "if (!context.HasStableSellerId)" in locator
@@ -88,7 +88,7 @@ def test_authority_disconnect_promotes_the_best_connected_standby_immediately():
     assert "if (string.Equals(previousOwner, sessionId, StringComparison.Ordinal)) return true;" not in duplicate_promotion
     assert "await client.GetCurrentUser().ConfigureAwait(false)" in server
     assert "ResolveRuntimeBySellerIdentity(user.Result)" in server
-    assert "verifiedShop.ShopKey, shopKey" in server
+    assert "verifiedShop.ShopId, shopKey" in server
     assert "if (requireVacant" in server
     assert "!string.Equals(previousOwner, sessionId, StringComparison.Ordinal)" in server
     assert "_lastStatusBindings.TryRemove(sessionId, out ignoredStatusBinding)" in server
@@ -102,22 +102,22 @@ def test_cdp_preferred_runtime_routing_uses_shopkey_after_exact_login_identity()
     server = read("src/Bot/ChromeNs/MyWebSocketServer.cs")
 
     assert "PreferredShopSessions" in cdp
-    assert "var shopKey = (ShopKey ?? string.Empty).Trim();" in cdp
-    assert "ResolveRuntimeBySellerIdentity(localUser.LoginID).ShopKey" in cdp
+    assert "var shopKey = (ShopId ?? string.Empty).Trim();" in cdp
+    assert "ResolveRuntimeBySellerIdentity(localUser.LoginID).ShopId" in cdp
     assert "server.IsAuthoritativeShopSession(shopKey, SessionId)" in cdp
-    assert "QN.FindExistingByShopKey(shopKey)" in cdp
+    assert "QN.FindExistingByShopId(shopKey)" in cdp
     assert "IsShopIdentityRetired" in cdp
     assert "allowRetiredIdentityRead" in cdp
     assert "InvokeShopIdentity<LocalUserResponse>" in cdp
     assert "ResolveRuntimeBySellerIdentity(user.Result)" in cdp
-    assert "boundShopKey" in cdp
-    assert "cdp.ShopKey = shopKey;" in server
-    assert "client.ShopKey = shopKey;" in server
-    assert "CDPClient.ReleasePreferredRuntimeSession(previousShopKey, sessionId)" in server
+    assert "boundShopId" in cdp
+    assert "cdp.ShopId = shopKey;" in server
+    assert "client.ShopId = shopKey;" in server
+    assert "CDPClient.ReleasePreferredRuntimeSessionByShopId(previousShopKey, sessionId)" in server
     assert "previousQn.CDP.IsShopIdentityRetired = true;" in server
     assert "previousQn.CDP = null;" in server
     assert "_lastStatusBindings.TryRemove(sessionId, out ignoredStatusBinding)" in server
-    assert "!string.Equals(sessionShopKey, shopKey, StringComparison.Ordinal)" in cdp
+    assert "!string.Equals(sessionShopId, shopKey, StringComparison.Ordinal)" in cdp
     assert "return;" in cdp[cdp.index("千牛会话身份与当前CDP绑定不一致"):]
 
 
