@@ -139,7 +139,7 @@ def test_rule_version_and_snapshot_generation_are_rechecked_on_send():
     visual = read("src/Bot/ChromeNs/VisualUnderstandingRuleService.cs")
     assert "best == null || tied" in visual
     assert "RuleFingerprint = RuleFingerprint(best)" in visual
-    assert "return TryMatch(shopKey, seller, ocrText, out current)" in visual
+    assert "return TryMatch(shopId, seller, ocrText, out current)" in visual
     vision = read("src/Bot/ChromeNs/VisionRequestService.cs")
     assert "VisualUnderstandingRuleService.IsMatchCurrent(" in vision
     assert "result.MatchedVisualRuleOcrText" in vision
