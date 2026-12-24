@@ -323,3 +323,16 @@ def test_image_hit_info_and_terms_match_without_order_or_position_constraints():
     web = read("services/api-control-plane/static/bot-web.html")
     assert "顺序/位置不限" in web
     assert "未用 | 分隔的整段文字会作为一个关键词" in web
+
+
+def test_auto_import_uses_canonical_shop_id_in_memory_and_legacy_shop_key_storage():
+    auto = read("src/Bot/ChromeNs/VisualImageKnowledgeAutoImportService.cs")
+    assert "Enqueue(\n            string shopId, string seller" in auto
+    assert "var jobId = Sha256(shopId + \"|\" + messageKey);" in auto
+    assert "ResolveRuntimeByShopId(job.ShopKey)" in auto
+    assert "ResolveRuntimeByShopId(shopId)" in auto
+    assert "string.Equals(shop.ShopId, shopId" in auto
+    assert "string.Equals(shop.ShopId, job.ShopKey" in auto
+    assert "public string ShopKey { get; set; }" in auto
+    assert "ShopKey text not null" in auto
+    assert "where JobId = ?" in auto
