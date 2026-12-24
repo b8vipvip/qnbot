@@ -263,7 +263,7 @@ namespace Bot.Options
             }
             try
             {
-                var knowledge = KnowledgeCenterWindow.ShowForSeller(this, Seller, _shop.ShopId);
+                var knowledge = KnowledgeCenterWindow.ShowForSellerByShopId(this, Seller, _shop.ShopId);
                 _knowledgeCenterWindow = knowledge;
                 knowledge.Closed += delegate
                 {

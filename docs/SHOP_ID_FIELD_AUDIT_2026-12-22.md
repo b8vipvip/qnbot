@@ -230,3 +230,8 @@ The remaining Knowledge Center V2 shell and overview internals now hold and reso
 ## 2026-12-24 — Knowledge Center history scan window
 
 The standalone/legacy Chat History scan window now stores its private scope as `_shopId`, resolves it through `ResolveShopId` and `ResolveRuntimeByShopId`, and verifies `ShopContext.ShopId` before any Knowledge V2 history write. No import payload, historical ShopKey field, database key, or learning policy is changed.
+
+
+## 2026-12-24 — Knowledge Center window entrypoints
+
+The Knowledge Center window now exposes `RequestedShopId`, `ShowForSellerByShopId`, and `ShowManagerAndLocateByShopId` as canonical entrypoints. The old `RequestedShopKey` property and method names forward the same non-secret ShopId for compatibility. Window scope resolution and AI optimization history reads now use `ResolveShopId` / `ResolveRuntimeByShopId`; user-facing scope labels identify ShopId. Historical AI optimization entity fields and SQL columns named `ShopKey` remain unchanged as persisted compatibility schema.

@@ -28,7 +28,14 @@ namespace Bot.Knowledge
     public class KnowledgeCenterWindow : Window
     {
         internal string RequestedSeller { get; set; }
-        internal string RequestedShopKey { get; set; }
+        internal string RequestedShopId { get; set; }
+
+        // Legacy window contract: this alias carries the same non-secret ShopId.
+        internal string RequestedShopKey
+        {
+            get { return RequestedShopId; }
+            set { RequestedShopId = value; }
+        }
 
         public KnowledgeCenterWindow()
         {
@@ -59,24 +66,31 @@ namespace Bot.Knowledge
             wnd.Show();
         }
 
+        // Legacy entry point retained for older callers; shopKey is the historical name for ShopId.
         internal static KnowledgeCenterWindow ShowForSeller(
             Window owner, string seller, string shopKey = "")
         {
+            return ShowForSellerByShopId(owner, seller, shopKey);
+        }
+
+        internal static KnowledgeCenterWindow ShowForSellerByShopId(
+            Window owner, string seller, string shopId = "")
+        {
             seller = (seller ?? string.Empty).Trim();
-            shopKey = (shopKey ?? string.Empty).Trim();
+            shopId = (shopId ?? string.Empty).Trim();
             if (seller.Length == 0)
                 throw new InvalidOperationException("未识别当前店铺，无法打开智能知识中心。");
-            var shop = shopKey.Length == 0
+            var shop = shopId.Length == 0
                 ? ShopContextLocator.ResolveRuntimeBySellerNick(seller)
-                : ShopContextLocator.ResolveRuntimeByShopKey(shopKey);
+                : ShopContextLocator.ResolveRuntimeByShopId(shopId);
             if (shop == null || !shop.HasStableSellerId
                 || !string.Equals((shop.SellerNick ?? string.Empty).Trim(), seller, StringComparison.Ordinal))
-                throw new InvalidOperationException("Seller与目标ShopKey不匹配，已阻止跨店打开智能知识中心。");
+                throw new InvalidOperationException("Seller与目标ShopId不匹配，已阻止跨店打开智能知识中心。");
 
             var window = new KnowledgeCenterWindow
             {
                 RequestedSeller = seller,
-                RequestedShopKey = shop.ShopKey
+                RequestedShopId = shop.ShopId
             };
             ShopScopedUiBridge.Attach(window, shop);
             if (owner != null) window.Owner = owner;
@@ -100,7 +114,7 @@ namespace Bot.Knowledge
             var wnd = new KnowledgeCenterWindow
             {
                 RequestedSeller = seller,
-                RequestedShopKey = shop.ShopKey
+                RequestedShopId = shop.ShopId
             };
             ShopScopedUiBridge.Attach(wnd, shop);
             if (owner != null) wnd.Owner = owner;
@@ -117,12 +131,20 @@ namespace Bot.Knowledge
             wnd.Show();
         }
 
+        // Legacy entry point retained; the supplied value is a non-secret ShopId.
         public static void ShowManagerAndLocate(
             Window owner, string seller, string buyer, string question, string answer,
             string shopKey = "")
         {
+            ShowManagerAndLocateByShopId(owner, seller, buyer, question, answer, shopKey);
+        }
+
+        public static void ShowManagerAndLocateByShopId(
+            Window owner, string seller, string buyer, string question, string answer,
+            string shopId = "")
+        {
             KnowledgeCenterV2UiBridge.ShowBotReplySearch(
-                owner, seller, buyer, question, answer, shopKey);
+                owner, seller, buyer, question, answer, shopId);
         }
     }
 
@@ -218,16 +240,16 @@ namespace Bot.Knowledge
                 var window = Window.GetWindow(this) as KnowledgeCenterWindow;
                 var seller = window == null ? string.Empty : (window.RequestedSeller ?? string.Empty).Trim();
                 if (seller.Length == 0) seller = KnowledgeCenterV2Context.ResolveSeller(window);
-                var shopId = KnowledgeCenterV2Context.ResolveShopKey(window, seller);
+                var shopId = KnowledgeCenterV2Context.ResolveShopId(window, seller);
                 if (seller.Length == 0 || shopId.Length == 0)
                 {
                     _grid.ItemsSource = null;
-                    _detail.Text = "无法确认当前店铺ShopKey，已阻止读取未隔离的AI优化记录。";
+                    _detail.Text = "无法确认当前店铺ShopId，已阻止读取未隔离的AI优化记录。";
                     _summary.Text = "店铺身份未确认";
                     return;
                 }
 
-                var shop = ShopContextLocator.ResolveRuntimeByShopKey(shopId);
+                var shop = ShopContextLocator.ResolveRuntimeByShopId(shopId);
                 var sellerMatches = string.Equals(shop.SellerNick, seller, StringComparison.Ordinal)
                     || (shop.HasStableSellerId && string.IsNullOrWhiteSpace(shop.SellerNick));
                 if (!sellerMatches && !shop.HasStableSellerId
@@ -237,7 +259,7 @@ namespace Bot.Knowledge
                         ShopKeyGenerator.NormalizeFallbackNickname(seller),
                         StringComparison.Ordinal);
                 if (!sellerMatches)
-                    throw new InvalidOperationException("卖家昵称与目标ShopKey不匹配。");
+                    throw new InvalidOperationException("卖家昵称与目标ShopId不匹配。");
 
                 var rows = new List<Row>();
                 using (ShopSettingsScope.Enter(shop))
@@ -274,7 +296,7 @@ namespace Bot.Knowledge
                 }
                 rows = rows.OrderByDescending(x => x.SortTime).Take(1000).ToList();
                 _grid.ItemsSource = rows;
-                _summary.Text = "当前店铺AI优化记录：共 " + rows.Count + " 条；ShopKey：" + shopId;
+                _summary.Text = "当前店铺AI优化记录：共 " + rows.Count + " 条；ShopId：" + shopId;
                 if (rows.Count > 0) _grid.SelectedIndex = 0;
                 else _detail.Text = "当前店铺暂无AI优化记录。";
             }
@@ -401,18 +423,18 @@ namespace Bot.ChromeNs
             {
                 var scopedShop = ShopSettingsScope.Current;
                 var shop = shopId.Length > 0
-                    ? ShopContextLocator.ResolveRuntimeByShopKey(shopId)
+                    ? ShopContextLocator.ResolveRuntimeByShopId(shopId)
                     : scopedShop ?? ShopContextLocator.ResolveRuntimeBySellerNick(seller);
                 if (shop == null) return;
                 if (scopedShop != null
-                    && !string.Equals(scopedShop.ShopKey, shop.ShopKey, StringComparison.Ordinal))
+                    && !string.Equals(scopedShop.ShopId, shop.ShopId, StringComparison.Ordinal))
                     return;
-                shopId = shop.ShopKey;
+                shopId = shop.ShopId;
 
                 var expectedSeller = (shop.SellerNick ?? string.Empty).Trim();
                 if (expectedSeller.Length == 0)
                 {
-                    var exactQn = ShopContextLocator.FindConnectedQnByShopKey(shopId);
+                    var exactQn = ShopContextLocator.FindConnectedQnByShopId(shopId);
                     expectedSeller = exactQn == null || exactQn.Seller == null
                         ? string.Empty : (exactQn.Seller.Nick ?? string.Empty).Trim();
                 }
@@ -553,7 +575,7 @@ namespace Bot.ChromeNs
         private static async Task RunAsync(
             string seller, string buyer, string humanAnswer, DateTime manualAt, string shopId)
         {
-            var shop = ShopContextLocator.ResolveRuntimeByShopKey(shopId);
+            var shop = ShopContextLocator.ResolveRuntimeByShopId(shopId);
             using (ShopSettingsScope.Enter(shop))
                 await RunScopedAsync(seller, buyer, humanAnswer, manualAt, shopId).ConfigureAwait(false);
         }
@@ -785,7 +807,7 @@ namespace Bot.ChromeNs
         {
             if (Application.Current == null || string.IsNullOrWhiteSpace(shopId)) return;
             ShopContext shop;
-            try { shop = ShopContextLocator.ResolveRuntimeByShopKey(shopId); }
+            try { shop = ShopContextLocator.ResolveRuntimeByShopId(shopId); }
             catch { return; }
             try
             {
@@ -795,7 +817,7 @@ namespace Bot.ChromeNs
                     {
                         using (ShopSettingsScope.Enter(shop))
                         {
-                            var qn = ShopContextLocator.FindConnectedQnByShopKey(shopId);
+                            var qn = ShopContextLocator.FindConnectedQnByShopId(shopId);
                             if (qn == null || qn.Seller == null
                                 || !string.Equals((qn.Seller.Nick ?? string.Empty).Trim(),
                                     seller, StringComparison.Ordinal)
@@ -1000,7 +1022,7 @@ namespace Bot.ChromeNs
             try
             {
                 var shop = ShopContextLocator.ResolveRuntimeBySeller(qn);
-                if (shop == null || string.IsNullOrWhiteSpace(shop.ShopKey)
+                if (shop == null || string.IsNullOrWhiteSpace(shop.ShopId)
                     || string.IsNullOrWhiteSpace(shop.SellerNick)) return;
                 var seller = shop.SellerNick.Trim();
                 var qnSeller = (qn.Seller.Nick ?? string.Empty).Trim();
@@ -1025,12 +1047,12 @@ namespace Bot.ChromeNs
                             || DirectOrderIdentityResolver.IdentityEquals(buyer, seller)) continue;
                         var variants = ExtractTexts(message);
                         if (variants.Count == 0 || variants.Any(HasAiMarker)
-                            || MatchesRecentBotAnswer(shop.ShopKey, seller, buyer, variants, message, receivedAt)) continue;
+                            || MatchesRecentBotAnswer(shop.ShopId, seller, buyer, variants, message, receivedAt)) continue;
                         DateTime manualAt;
                         if (!OrderCardParser.TryGetMessageTime(message, out manualAt))
                             manualAt = DateTime.Now;
                         AiManualReplyOptimizationService.StartForManualReply(
-                            seller, buyer, variants[0], manualAt, shop.ShopKey);
+                            seller, buyer, variants[0], manualAt, shop.ShopId);
                     }
                 }
             }

@@ -135,3 +135,8 @@ Knowledge Center V2 shell and overview routing use canonical ShopId for internal
 ## 2026-12-24 — Chat History scan UI
 
 The Chat History scan UI uses canonical ShopId for its in-memory scope and exact tenant resolution. It refuses writes unless the seller and resolved ShopId match. Historical import and persistence schema remain unchanged.
+
+
+## 2026-12-24 — Knowledge Center window
+
+Knowledge Center window creation and optimization-history tenant selection now use canonical ShopId APIs. Explicit compatibility entrypoints preserve old callers and pass the same ShopId value. Historical AI optimization entity and SQLite ShopKey fields are not renamed or migrated.
