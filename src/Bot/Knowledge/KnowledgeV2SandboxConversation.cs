@@ -58,10 +58,10 @@ namespace Bot.Knowledge
         private readonly HashSet<string> _orderPreviewed = new HashSet<string>(StringComparer.Ordinal);
         private int _turns;
 
-        internal KnowledgeV2SandboxConversation(string seller, string shopKey)
+        internal KnowledgeV2SandboxConversation(string seller, string shopId)
         {
             _seller = (seller ?? string.Empty).Trim();
-            _shopId = (shopKey ?? string.Empty).Trim();
+            _shopId = (shopId ?? string.Empty).Trim();
             _syntheticBuyer = NewBuyerIdentity();
             // The conversation is the primary viewport. Optional settings,
             // knowledge teaching and diagnostics are folded away by default,
@@ -547,7 +547,7 @@ namespace Bot.Knowledge
             _scroll.ScrollToEnd();
         }
 
-        internal static async Task<JObject> RunWebSandboxAsync(string seller, string shopKey,
+        internal static async Task<JObject> RunWebSandboxAsync(string seller, string shopId,
             string question, string eventScene, string orderId, string amount, string product,
             bool enableAi, bool firstInquiryUsed, List<string> orderDedupKeys,
             List<KeyValuePair<string, string>> history, CancellationToken cancellationToken)
@@ -556,9 +556,9 @@ namespace Bot.Knowledge
             var application = Application.Current;
             if (application != null && !application.Dispatcher.CheckAccess())
                 sandbox = application.Dispatcher.Invoke(
-                    () => new KnowledgeV2SandboxConversation(seller, shopKey));
+                    () => new KnowledgeV2SandboxConversation(seller, shopId));
             else
-                sandbox = new KnowledgeV2SandboxConversation(seller, shopKey);
+                sandbox = new KnowledgeV2SandboxConversation(seller, shopId);
             return await sandbox.RunWebSandboxTurnAsync(
                 question, eventScene, orderId, amount, product, enableAi, firstInquiryUsed,
                 orderDedupKeys, history, cancellationToken).ConfigureAwait(false);
