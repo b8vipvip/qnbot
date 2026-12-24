@@ -952,7 +952,7 @@ def test_web_image_delete_cas_includes_newer_tombstone_when_active_row_coexists(
 
         with pytest.raises(conversations.HTTPException) as stale:
             conversations.web_image_knowledge_delete(
-                "image-a", shop_id="shop-a", shop_key="shop-a", seller="seller-a",
+                "image-a", shop_key="shop-a", seller="seller-a",
                 expected_revision=5, client={"id": 1},
             )
         assert stale.value.status_code == 409
