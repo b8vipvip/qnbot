@@ -12,7 +12,7 @@ namespace Bot.Knowledge
     {
         private readonly Window _owner;
         private readonly string _seller;
-        private readonly string _shopKey;
+        private readonly string _shopId;
         private RadioButton _all;
         private RadioButton _range;
         private DatePicker _start;
@@ -28,7 +28,7 @@ namespace Bot.Knowledge
         {
             _owner = owner;
             _seller = (seller ?? string.Empty).Trim();
-            _shopKey = KnowledgeCenterV2Context.ResolveShopKey(owner, _seller);
+            _shopId = KnowledgeCenterV2Context.ResolveShopId(owner, _seller);
             Build();
             Unloaded += delegate
             {
@@ -160,16 +160,16 @@ namespace Bot.Knowledge
         private async void Start_Click(object sender, RoutedEventArgs e)
         {
             if (_running) return;
-            if (string.IsNullOrWhiteSpace(_seller) || string.IsNullOrWhiteSpace(_shopKey))
+            if (string.IsNullOrWhiteSpace(_seller) || string.IsNullOrWhiteSpace(_shopId))
             {
-                MessageBox.Show(_owner, "无法确认历史聊天所属店铺的 ShopKey，已阻止写入 Knowledge V2。", "历史聊天整理", MessageBoxButton.OK, MessageBoxImage.Warning);
+                MessageBox.Show(_owner, "无法确认历史聊天所属店铺的 ShopId，已阻止写入 Knowledge V2。", "历史聊天整理", MessageBoxButton.OK, MessageBoxImage.Warning);
                 return;
             }
             var options = BuildOptions();
             if (options == null) return;
 
-            var shop = ShopContextLocator.ResolveRuntimeByShopKey(_shopKey);
-            if (shop == null || !shop.HasStableSellerId || shop.ShopKey != _shopKey)
+            var shop = ShopContextLocator.ResolveRuntimeByShopId(_shopId);
+            if (shop == null || !shop.HasStableSellerId || shop.ShopId != _shopId)
             {
                 MessageBox.Show(_owner, "无法绑定历史学习所属店铺。");
                 return;
