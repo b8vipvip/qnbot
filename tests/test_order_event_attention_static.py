@@ -21,7 +21,7 @@ def test_order_card_parser_builds_structured_snapshot_without_persisting_raw_jso
 def test_order_event_hub_separates_created_and_paid_and_persists_dedup():
     code = read("src/Bot/ChromeNs/OrderEventHub.cs")
     assert "Created = 0" in code; assert "Paid = 1" in code
-    assert 'return Normalize(snapshot.ShopKey) + "#" + Normalize(snapshot.Seller)' in code
+    assert 'return Normalize(snapshot.ShopId) + "#" + Normalize(snapshot.Seller)' in code
     assert "legacy_shop_scope_ambiguous_duplicate_blocked" in code
     assert "AddDays(-30)" in code; assert "Take(2000)" in code; assert "相同订单事件已处理" in code
 
