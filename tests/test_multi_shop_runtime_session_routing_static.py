@@ -32,7 +32,7 @@ def test_desk_registry_resolves_scope_and_never_routes_instance_ui_through_last_
     assert "QN.CurQN" in desk
     assert "DesksByHwnd[Hwnd.Handle] = this" in desk
     assert "DesksByHwnd.TryRemove" in desk
-    assert "ShopToHwnd" in binding and "ActiveSellerByHwnd" in binding
+    assert "ShopIdToHwnd" in binding and "ActiveSellerByHwnd" in binding
     assert "MarkActiveSeller" in binding
 
     change_area = desk[desk.index("public void ChangeBuyer"):desk.index("public void SetActiveQn")]
