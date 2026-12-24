@@ -943,7 +943,7 @@ def test_ai_one_sentence_entry_is_removed_but_structured_add_remains_shop_scoped
     page = read("src/Bot/Knowledge/KnowledgeCenterV2RecordsPage.cs")
     operator = read("src/Bot/Knowledge/KnowledgeV2OperatorUiBridge.cs")
     assert "private ShopContext RequireShop()" in page
-    assert "ShopContextLocator.ResolveRuntimeByShopKey(_shopKey)" in page
+    assert "ShopContextLocator.ResolveRuntimeByShopId(_shopId)" in page
     assert "TryAddAiCreatedRecord(KnowledgeV2Record record)" in page
     assert "return InShop(() =>" in page
     assert 'Btn("新增知识"' in page
@@ -971,7 +971,7 @@ def test_knowledge_center_back_navigation_preserves_page_instances_and_isolates_
     assert "page = item.Factory();" in ui
     assert "ResolveRuntimeByShopKey(shopKey)" in window
     assert "RequestedShopKey = shop.ShopKey" in window
-    assert "ShopContextLocator.ResolveRuntimeByShopKey(_shopKey)" in records
+    assert "ShopContextLocator.ResolveRuntimeByShopId(_shopId)" in records
     assert "ShopSettingsScope.Enter(RequireShop())" in records
 
 
