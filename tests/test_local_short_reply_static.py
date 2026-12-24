@@ -56,8 +56,8 @@ def test_knowledge_center_gets_phrase_direct_answer_manager_under_knowledge_mana
     nav = read("src/Bot/Knowledge/KnowledgeCenterV2Ui.cs")
 
     assert "LocalShortReplyManagerControl" in service
-    assert 'new KnowledgeV2HubTab("短语直答", "短语直答", () => new LocalShortReplyManagerControl(_seller, _shopKey))' in nav
-    assert 'new KnowledgeV2HubTab("内置固定话术", "内置固定话术", () => new KnowledgeV2BotReplyManagementPage(_owner, _seller, _shopKey, true))' in nav
+    assert 'new KnowledgeV2HubTab("短语直答", "短语直答", () => new LocalShortReplyManagerControl(_seller, _shopId))' in nav
+    assert 'new KnowledgeV2HubTab("内置固定话术", "内置固定话术", () => new KnowledgeV2BotReplyManagementPage(_owner, _seller, _shopId, true))' in nav
     assert "legacy tab injection into" in service
     assert '"新增"' in service
     assert '"编辑所选"' in service
@@ -124,7 +124,7 @@ def test_phrase_manager_uses_v2_knowledge_center_navigation_without_legacy_tab_i
     assert "Bot.Knowledge.LocalShortReplyUi.Initialize();" in coordinator
     assert "Compatibility shim for older runtime callers" in service
     assert "legacy tab injection into" in service
-    assert 'new KnowledgeV2HubTab("短语直答", "短语直答", () => new LocalShortReplyManagerControl(_seller, _shopKey))' in nav
+    assert 'new KnowledgeV2HubTab("短语直答", "短语直答", () => new LocalShortReplyManagerControl(_seller, _shopId))' in nav
 
 def test_legacy_deterministic_fallback_uses_same_manual_short_first_inquiry_priority():
     service = read("src/Bot/ChromeNs/DeterministicAutoReplyService.cs")
