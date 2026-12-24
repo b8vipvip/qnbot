@@ -88,5 +88,5 @@ def test_duplicate_conversation_change_cannot_take_outbound_cdp_route():
     )[0]
     assert "server.IsAuthoritativeShopSession(shopKey, SessionId)" in switched
     assert "ResolveRuntimeBySellerIdentity(localUser.LoginID)" in switched
-    assert "PreferRuntimeSession(shopKey, sellerNick, SessionId, buyerNick" in switched
+    assert "PreferRuntimeSessionByShopId(shopKey, sellerNick, SessionId, buyerNick" in switched
     assert "不接管CDP命令路由" in switched
