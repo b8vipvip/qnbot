@@ -86,7 +86,7 @@ def test_server_ocr_runs_before_knowledge_readiness_and_uses_shopkey():
     assert prewarm < ocr_call < knowledge_gate
     assert "task.ShopId," in decision
     assert "task.Message, null, cancellationToken, task.ShopId, task.BrowserClient" in decision
-    assert "ShopContextLocator.ResolveRuntimeByShopKey(task.ShopId)" in decision
+    assert "ShopContextLocator.ResolveRuntimeByShopId(task.ShopId)" in decision
     assert "LocalOcrService.IsServerOcrConfigured(shop.SellerNick, shopKey)" in vision_gate
     assert "CanUseServerOcr(shopKey)" in vision_gate
     assert "HasAuthoritativeShopScope(shopKey)" in vision_gate
