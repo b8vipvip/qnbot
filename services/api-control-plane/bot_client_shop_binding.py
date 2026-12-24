@@ -474,11 +474,11 @@ def resolve_runtime_client_id(client_id: int, shop_id: str) -> int:
     with _cp.db() as conn:
         row = conn.execute(
             """SELECT runtime_client_id FROM bot_client_shop_binding
-               WHERE client_id=? AND shop_id=? AND is_runtime_alias=0""",
+               WHERE client_id=? AND shop_key=? AND is_runtime_alias=0""",
             (client_id, shop_id),
         ).fetchone()
     if row is None or not row["runtime_client_id"]:
-        raise HTTPException(status_code=403, detail="该 ShopKey 尚未绑定到当前客户端令牌")
+        raise HTTPException(status_code=403, detail="该 ShopId 尚未绑定到当前客户端令牌")
     return int(row["runtime_client_id"])
 
 
