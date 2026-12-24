@@ -81,7 +81,9 @@ def test_windows_sync_applies_web_value_in_shop_scope_and_reports_current_value(
     assert "ShopSettingsScope.Enter(shop)" in source
     assert "ShopControlPlaneConnectionStore" in source
     assert '"/api/runtime/v1/bot-web/bot-enabled-sync"' in source
-    assert 'request.Headers.TryAddWithoutValidation("X-Shop-Key", shop.ShopKey)' in source
+    assert 'request.Headers.TryAddWithoutValidation("X-Shop-Id", shop.ShopId)' in source
+    assert 'request.Headers.TryAddWithoutValidation("X-Shop-Key", shop.ShopId)' in source
+    assert "shop.ShopKey" not in source
     assert '["current_enabled"] = currentEnabled' in source
     assert 'root.Value<bool?>("desired_enabled")' in source
     assert "Params.Robot.CanUseRobot = desired.Value" in source
@@ -106,9 +108,9 @@ def test_server_bootstrap_container_and_ci_package_new_bridge():
 def test_windows_bot_enabled_sync_uses_bounded_per_shop_backoff_for_transient_outages():
     source = read(WINDOWS)
     assert "TransientRetries" in source
-    assert "IsTransientRetryDue(shop.ShopKey)" in source
+    assert "IsTransientRetryDue(shop.ShopId)" in source
     assert "ScheduleTransientRetry(captured, ex.Message)" in source
-    assert "ResetTransientRetry(shop.ShopKey)" in source
+    assert "ResetTransientRetry(shop.ShopId)" in source
     assert "attempts == 1 ? 5" in source
     assert "attempts == 2 ? 10" in source
     assert "attempts == 3 ? 20" in source
@@ -116,4 +118,7 @@ def test_windows_bot_enabled_sync_uses_bounded_per_shop_backoff_for_transient_ou
     assert '"HTTP 401"' in source and '"HTTP 403"' in source and '"HTTP 409"' in source
     assert "Credential failures have their own long backoff" in source
     assert "X-Shop-Key" in source
+    assert "ExtractBoundShopId" in source
+    assert 'detail.Value<string>("bound_shop_id")' in source
+    assert 'detail.Value<string>("bound_shop_key")' in source
     assert "token=" not in source.lower()

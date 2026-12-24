@@ -185,3 +185,10 @@ The historical persistent parameter scope/key names (`shop-cloud`, `StoreRuleClo
 The image-knowledge save, legacy-migration, and bidirectional sync route implementations now consume normalized `data.shop_id` from the shared canonical request model. The model still accepts legacy `shop_key`, validates matching dual-field payloads and rejects missing/conflicting identity before route execution. The runtime sync header comparison also uses a canonical `header_shop_id` local variable.
 
 Existing SQL `shop_key` columns and query predicates are unchanged; response objects expose canonical `shop_id` alongside `shop_key` as a compatibility alias with the same ShopId value. This does not change authorization credentials, image IDs, revisions, SHA-256 deduplication, tombstones, or cursor semantics.
+
+
+## 2026-12-24 — Bot Enabled runtime poller
+
+The Windows Bot Enabled poller now partitions its retry/backoff dictionary, in-flight synchronization set, active-shop snapshot and diagnostics by `ShopContext.ShopId`. It sends both `X-Shop-Id` and legacy `X-Shop-Key` with the same non-secret ShopId. Conflict-detail parsing prefers `bound_shop_id` and falls back to the legacy `bound_shop_key` field. The per-shop ShopAccessKey remains sourced by `ShopRuntimeCredentialAuthority` and sent only in Authorization.
+
+The server-side `bot_client_bot_enabled.shop_key` column and response compatibility fields are unchanged. No retry timing, desired/current state transition, local settings scope, authorization credential or persisted row is modified.
