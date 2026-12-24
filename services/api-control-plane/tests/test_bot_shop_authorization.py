@@ -828,6 +828,41 @@ def test_runtime_client_enforces_shop_access_key_and_shop_id_pair_without_cross_
     assert still_valid_b["shop_id"] == identity_b
 
 
+def test_runtime_client_uses_legacy_token_only_for_preexisting_unmigrated_binding(tmp_path):
+    cp = setup(tmp_path)
+    legacy_token = "legacy-client-token-for-migration"
+    with cp.db() as conn:
+        conn.execute(
+            "UPDATE client_tokens SET token_hash=? WHERE id=1",
+            (cp.hash_token(legacy_token),),
+        )
+
+    request = type("Request", (), {
+        "headers": {
+            "authorization": "Bearer " + legacy_token,
+            "x-shop-id": "qn_deterministic12",
+        },
+        "url": type("Url", (), {"path": "/api/runtime/v1/knowledge/sync"})(),
+    })()
+    client = core._runtime_client(request)
+    assert client["auth_mode"] == "legacy_client_token"
+    assert client["id"] == 1
+    assert client["shop_id"] == "qn_deterministic12"
+
+    # Once the ShopId has a registry row, even a disabled/revoked row blocks
+    # the legacy-token bridge; only a fresh ShopAccessKey reissue can restore it.
+    secret = provision(cp)
+    with cp.db() as conn:
+        conn.execute(
+            "UPDATE bot_shop_authorizations SET enabled=0 WHERE shop_identity_key=?",
+            ("qn_deterministic12",),
+        )
+    with pytest.raises(HTTPException) as revoked:
+        core._runtime_client(request)
+    assert revoked.value.status_code == 403
+    assert revoked.value.detail == "该店铺已迁移到 ShopAccessKey 授权，旧客户端令牌不能回退访问"
+
+
 def test_admin_shop_identity_audit_compares_client_token_fingerprint_without_exposing_hash(tmp_path):
     cp = setup(tmp_path)
     secret = provision(cp)
