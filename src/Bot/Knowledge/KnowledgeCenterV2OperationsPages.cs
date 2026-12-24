@@ -20,7 +20,7 @@ namespace Bot.Knowledge
     {
         private readonly Window _owner;
         private readonly string _seller;
-        private readonly string _shopKey;
+        private readonly string _shopId;
         private string _conflictFingerprint;
         private readonly ObservableCollection<KnowledgeV2Conflict> _conflicts = new ObservableCollection<KnowledgeV2Conflict>();
         private readonly ObservableCollection<KnowledgeV2Record> _records = new ObservableCollection<KnowledgeV2Record>();
@@ -35,7 +35,7 @@ namespace Bot.Knowledge
         {
             _owner = owner;
             _seller = seller ?? string.Empty;
-            _shopKey = KnowledgeCenterV2Context.ResolveShopKey(owner, _seller);
+            _shopId = KnowledgeCenterV2Context.ResolveShopId(owner, _seller);
             Build();
             Loaded += delegate { RefreshView(); };
         }
@@ -279,8 +279,8 @@ namespace Bot.Knowledge
 
         private T InConflictShop<T>(Func<T> action)
         {
-            var shop = ShopContextLocator.ResolveRuntimeByShopKey(_shopKey);
-            if (shop == null || !shop.HasStableSellerId || shop.ShopKey != _shopKey)
+            var shop = ShopContextLocator.ResolveRuntimeByShopId(_shopId);
+            if (shop == null || !shop.HasStableSellerId || shop.ShopId != _shopId)
                 throw new InvalidOperationException("无法绑定冲突管理所属店铺。");
             using (ShopSettingsScope.Enter(shop)) return action();
         }
@@ -369,7 +369,7 @@ namespace Bot.Knowledge
     {
         private readonly Window _owner;
         private readonly string _seller;
-        private readonly string _shopKey;
+        private readonly string _shopId;
         private TextBox _question;
         private TextBox _result;
         private TextBlock _status;
@@ -378,20 +378,20 @@ namespace Bot.Knowledge
         {
             _owner = owner;
             _seller = (seller ?? string.Empty).Trim();
-            _shopKey = (shopKey ?? string.Empty).Trim();
+            _shopId = (shopKey ?? string.Empty).Trim();
             Build();
         }
 
         private ShopContext RequireShop()
         {
-            if (string.IsNullOrWhiteSpace(_shopKey))
-                throw new InvalidOperationException("模拟接待测试缺少精确 ShopKey。");
-            var shop = ShopContextLocator.ResolveRuntimeByShopKey(_shopKey);
+            if (string.IsNullOrWhiteSpace(_shopId))
+                throw new InvalidOperationException("模拟接待测试缺少精确 ShopId。");
+            var shop = ShopContextLocator.ResolveRuntimeByShopId(_shopId);
             if (shop == null || !shop.HasStableSellerId
-                || !string.Equals(shop.ShopKey, _shopKey, StringComparison.Ordinal)
+                || !string.Equals(shop.ShopId, _shopId, StringComparison.Ordinal)
                 || (!DirectOrderIdentityResolver.IdentityEquals(shop.SellerNick, _seller)
                     && !DirectOrderIdentityResolver.IdentityEquals(shop.DisplayName, _seller)))
-                throw new InvalidOperationException("模拟接待测试的 Seller/ShopKey 不匹配。");
+                throw new InvalidOperationException("模拟接待测试的 Seller/ShopId 不匹配。");
             return shop;
         }
 
@@ -460,7 +460,7 @@ namespace Bot.Knowledge
             Grid.SetRow(_result, 2);
             root.Children.Add(_result);
             var tabs = new TabControl();
-            tabs.Items.Add(new TabItem { Header = "模拟对话", Content = new KnowledgeV2SandboxConversation(_seller, _shopKey) });
+            tabs.Items.Add(new TabItem { Header = "模拟对话", Content = new KnowledgeV2SandboxConversation(_seller, _shopId) });
             tabs.Items.Add(new TabItem { Header = "知识检索与性能", Content = root });
             Content = tabs;
         }
@@ -581,7 +581,7 @@ namespace Bot.Knowledge
     {
         private readonly Window _owner;
         private readonly string _seller;
-        private readonly string _shopKey;
+        private readonly string _shopId;
         private TextBlock _status;
         private ComboBox _importMode;
 
@@ -589,7 +589,7 @@ namespace Bot.Knowledge
         {
             _owner = owner;
             _seller = seller ?? string.Empty;
-            _shopKey = (shopKey ?? string.Empty).Trim();
+            _shopId = (shopKey ?? string.Empty).Trim();
             Build();
             Loaded += delegate { RefreshView(); };
         }
@@ -610,11 +610,11 @@ namespace Bot.Knowledge
 
         private ShopContext RequireShop()
         {
-            if (string.IsNullOrWhiteSpace(_shopKey))
-                throw new InvalidOperationException("知识包操作缺少精确 ShopKey。");
-            var shop = ShopContextLocator.ResolveRuntimeByShopKey(_shopKey);
+            if (string.IsNullOrWhiteSpace(_shopId))
+                throw new InvalidOperationException("知识包操作缺少精确 ShopId。");
+            var shop = ShopContextLocator.ResolveRuntimeByShopId(_shopId);
             if (shop == null || !shop.HasStableSellerId
-                || !string.Equals(shop.ShopKey, _shopKey, StringComparison.Ordinal)
+                || !string.Equals(shop.ShopId, _shopId, StringComparison.Ordinal)
                 || (!DirectOrderIdentityResolver.IdentityEquals(shop.SellerNick, _seller)
                     && !DirectOrderIdentityResolver.IdentityEquals(shop.DisplayName, _seller)))
                 throw new InvalidOperationException("知识包操作的店铺身份不匹配。");
@@ -755,7 +755,7 @@ namespace Bot.Knowledge
                 var package = ParseValidatedPackage(
                     File.ReadAllText(dialog.FileName, System.Text.Encoding.UTF8));
                 if (package.FeedbackEvents != null && package.FeedbackEvents.Count > 0
-                    && !string.Equals(package.SourceShopKey, _shopKey, StringComparison.Ordinal))
+                    && !string.Equals(package.SourceShopKey, _shopId, StringComparison.Ordinal))
                     throw new InvalidDataException("该完整包包含其他店铺反馈事件，禁止跨店恢复。");
                 if (package.FeedbackEvents != null)
                 {
@@ -766,7 +766,7 @@ namespace Bot.Knowledge
                 }
                 if (MessageBox.Show(_owner,
                     "将" + (replace ? "替换" : append ? "仅追加新ID到" : "合并到") + "店铺 " + _seller
-                    + "（ShopKey: " + _shopKey + "）的 V2 知识，导入包含 " + package.Records.Count + " 条记录。"
+                    + "（ShopKey: " + _shopId + "）的 V2 知识，导入包含 " + package.Records.Count + " 条记录。"
                     + (replace && package.Records.Count == 0 ? "注意：该包为空，将清空当前知识。" : string.Empty)
                     + (replace ? "未包含的旧记录将写入删除标记。" : "保留现有知识及设置；合并时不同内容保留为禁用候选，追加不覆盖已有ID。")
                     + "已删除的ID不会自动复活。导入前自动备份。是否继续？",
@@ -782,7 +782,7 @@ namespace Bot.Knowledge
                 var backup = CreateAutomaticBackup(before);
                 var recovery = replace ? new KnowledgeEngineV2Repository.PortableImportRecovery
                 {
-                    ShopKey = _shopKey, BeforeSettings = before.Settings, TargetSettings = package.Settings,
+                    ShopKey = _shopId, BeforeSettings = before.Settings, TargetSettings = package.Settings,
                     FeedbackEvents = package.FeedbackEvents
                 } : null;
                 if (!KnowledgeEngineV2Repository.TryReplaceAllIfUnchanged(_seller, expectedFingerprint, replacement, recovery))
@@ -913,7 +913,7 @@ namespace Bot.Knowledge
                 ExportedAt = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"),
                 Records = records,
                 Settings = KnowledgeEngineV2Service.GetSettingsView(_seller),
-                SourceShopKey = _shopKey,
+                SourceShopKey = _shopId,
                 FeedbackEvents = KnowledgeEngineV2FeedbackService.ExportEvents(_seller).Where(x => ids.Contains(x.KnowledgeId)).ToList()
             };
         }
@@ -940,7 +940,7 @@ namespace Bot.Knowledge
     {
         private readonly Window _owner;
         private readonly string _seller;
-        private readonly string _shopKey;
+        private readonly string _shopId;
         private ComboBox _mode;
         private TextBox _threshold;
         private TextBox _confidence;
@@ -950,18 +950,18 @@ namespace Bot.Knowledge
         {
             _owner = owner;
             _seller = seller ?? string.Empty;
-            _shopKey = KnowledgeCenterV2Context.ResolveShopKey(owner, _seller);
+            _shopId = KnowledgeCenterV2Context.ResolveShopId(owner, _seller);
             Build();
             KnowledgeV2PageLifecycle.LoadOnce(this, RefreshView);
         }
 
         private T InShop<T>(Func<T> action)
         {
-            if (string.IsNullOrWhiteSpace(_shopKey))
-                throw new InvalidOperationException("知识设置缺少精确 ShopKey。");
-            var shop = ShopContextLocator.ResolveRuntimeByShopKey(_shopKey);
+            if (string.IsNullOrWhiteSpace(_shopId))
+                throw new InvalidOperationException("知识设置缺少精确 ShopId。");
+            var shop = ShopContextLocator.ResolveRuntimeByShopId(_shopId);
             if (shop == null || !shop.HasStableSellerId
-                || !string.Equals(shop.ShopKey, _shopKey, StringComparison.Ordinal)
+                || !string.Equals(shop.ShopId, _shopId, StringComparison.Ordinal)
                 || (!DirectOrderIdentityResolver.IdentityEquals(shop.SellerNick, _seller)
                     && !DirectOrderIdentityResolver.IdentityEquals(shop.DisplayName, _seller)))
                 throw new InvalidOperationException("知识设置店铺身份不匹配。");
