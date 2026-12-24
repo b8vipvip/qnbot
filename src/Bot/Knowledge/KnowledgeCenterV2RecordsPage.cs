@@ -1773,9 +1773,9 @@ namespace Bot.Knowledge
         private TextBox _search;
         private TextBlock _status;
 
-        public ConditionalBusinessAdviceReconciliationWindow(Window owner, string shopKey, string seller)
+        public ConditionalBusinessAdviceReconciliationWindow(Window owner, string shopId, string seller)
         {
-            _shopId = (shopKey ?? string.Empty).Trim();
+            _shopId = (shopId ?? string.Empty).Trim();
             _seller = (seller ?? string.Empty).Trim();
             KnowledgeV2ControlStyle.ApplyWorkspaceWindow(this);
             Title = "条件性建议发送状态核对";
