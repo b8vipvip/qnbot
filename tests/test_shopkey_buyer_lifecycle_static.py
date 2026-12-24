@@ -126,8 +126,8 @@ def test_native_desk_guards_count_shopkeys_not_colliding_seller_nicks():
     desk_registry = read("src/Bot/Automation/ChatDeskNs/DeskSellerBindingRegistry.cs")
     coordinator = read("src/Bot/ChromeNs/MultiShopRuntimeSessionCoordinator.cs")
 
-    assert "ShopContextLocator.ResolveRuntimeBySeller(qn).ShopKey" in rpa_desk
-    assert "ShopContextLocator.ResolveRuntimeBySeller(qn).ShopKey" in desk_registry
+    assert "ShopContextLocator.ResolveRuntimeBySeller(qn).ShopId" in rpa_desk
+    assert "ShopContextLocator.ResolveRuntimeBySeller(qn).ShopId" in desk_registry
     assert "return 2;" in rpa_desk and "return 2;" in desk_registry
     assert ".Select(qn => qn.Seller.Nick.Trim())" not in rpa_desk
     assert ".Select(qn => qn.Seller.Nick.Trim())" not in desk_registry
@@ -149,21 +149,21 @@ def test_native_desk_registry_uses_shopkey_for_window_and_composer_ownership():
 
     assert "ConcurrentDictionary<string, int> ShopToHwnd" in registry
     assert "ConcurrentDictionary<int, string> ActiveShopByHwnd" in registry
-    assert "FindSellerDesk(seller, ResolveUniqueShopKey(seller))" in registry
-    assert "IsSellerForDesk(Desk desk, string seller, string shopKey)" in registry
-    assert "Desk desk, string seller, string evidence, string shopKey, bool allowRebind = false" in registry
-    assert "ShopToHwnd.TryGetValue(shopKey, out hwnd)" in registry
-    assert "ActiveShopByHwnd.TryGetValue(desk.Hwnd.Handle, out activeShopKey)" in registry
+    assert "FindSellerDeskByShopId(seller, ResolveUniqueShopId(seller))" in registry
+    assert "IsSellerForDeskByShopId(Desk desk, string seller, string shopId)" in registry
+    assert "Desk desk, string seller, string evidence, string shopId, bool allowRebind = false" in registry
+    assert "ShopIdToHwnd.TryGetValue(shopId, out hwnd)" in registry
+    assert "ActiveShopIdByHwnd.TryGetValue(desk.Hwnd.Handle, out activeShopId)" in registry
     assert "desk.IsForeground" in registry
     assert "bool allowRebind = false" in registry
     assert "allowRebind: existing != null" in registry
     assert "Desk.FindExistingBySellerNick" not in registry
-    assert "DeskSellerBindingRegistry.FindSellerDesk(seller, shopKey)" in rpa_desk
-    assert "_sellerDeskBoundShopKey" in rpa_desk
-    assert "IsSellerForDesk(desk, seller, shopKey)" in rpa_desk
+    assert "DeskSellerBindingRegistry.FindSellerDeskByShopId(seller, shopId)" in rpa_desk
+    assert "_sellerDeskBoundShopId" in rpa_desk
+    assert "IsSellerForDeskByShopId(desk, seller, shopId)" in rpa_desk
     assert "if (focusProof)\n                DeskSellerBindingRegistry.BindForegroundSeller" in coordinator
     assert coordinator.count("DeskSellerBindingRegistry.BindForegroundSeller(") == 1
-    assert "!ShopToHwnd.TryGetValue(shopKey, out mappedHwnd) || mappedHwnd != hwnd" in registry
+    assert "!ShopIdToHwnd.TryGetValue(shopId, out mappedHwnd) || mappedHwnd != hwnd" in registry
     assert "FindSellerDesk(sellerNick, scopedShop.ShopKey)" in desk
     assert "DeskSellerBindingRegistry.IsBoundToDeskForReadOnlyUi(" in robot_ui
     assert "_desk, seller, shopKey)" in robot_ui
