@@ -281,7 +281,7 @@ def test_auto_delivery_queue_cursor_and_confirmation_ledger_are_shopkey_isolated
 
     assert "GetCursorLocked(string shopKey, string seller)" in seed
     assert "ShopContextLocator.ResolveRuntimeBySeller(qn)" in seed
-    assert "x.Snapshot.ShopKey" in seed
+    assert "x.Snapshot.ShopId" in seed
     assert "state.Schema = 3;" in seed
 
     assert "HasIntent(string shopKey, string seller, string orderId)" in ledger
