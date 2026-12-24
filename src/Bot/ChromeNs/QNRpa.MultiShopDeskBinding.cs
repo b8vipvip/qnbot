@@ -13,26 +13,26 @@ namespace Bot.ChromeNs
         private int _sellerDeskProcessId;
         private int _sellerDeskHwnd;
         private string _sellerDeskBoundSeller = string.Empty;
-        private string _sellerDeskBoundShopKey = string.Empty;
+        private string _sellerDeskBoundShopId = string.Empty;
 
-        private string ResolveShopKey()
+        private string ResolveShopId()
         {
-            try { return ShopContextLocator.ResolveRuntimeBySeller(_qn).ShopKey; }
+            try { return ShopContextLocator.ResolveRuntimeBySeller(_qn).ShopId; }
             catch { return string.Empty; }
         }
 
         internal Desk ResolveSellerDesk()
         {
             var seller = SellerNick;
-            var shopKey = ResolveShopKey();
-            if (string.IsNullOrWhiteSpace(seller) || string.IsNullOrWhiteSpace(shopKey)) return null;
-            var desk = DeskSellerBindingRegistry.FindSellerDesk(seller, shopKey);
+            var shopId = ResolveShopId();
+            if (string.IsNullOrWhiteSpace(seller) || string.IsNullOrWhiteSpace(shopId)) return null;
+            var desk = DeskSellerBindingRegistry.FindSellerDeskByShopId(seller, shopId);
             if (desk != null) return desk;
 
             var desks = Desk.Snapshot().Where(x => x != null && x.IsAlive).ToList();
             if (desks.Count == 1 && RuntimeShopCount() <= 1)
-                return DeskSellerBindingRegistry.BindResolvedSeller(
-                    desks[0], seller, "single-shop-unique-desk", shopKey);
+                return DeskSellerBindingRegistry.BindResolvedSellerByShopId(
+                    desks[0], seller, "single-shop-unique-desk", shopId);
             return null;
         }
 
@@ -45,7 +45,7 @@ namespace Bot.ChromeNs
 
             // Production 1.1.1502 showed that the seller->HWND registry can be empty after an
             // attached-window lifecycle transition even though the independently arbitrated
-            // active ShopKey/CDP session is still valid and AliWorkbench still has exactly one
+            // active ShopId/CDP session is still valid and AliWorkbench still has exactly one
             // live reception Desk. In that exact case it is safe to reconstruct the many-to-one
             // mapping. Never choose among multiple native windows and never recover a background
             // seller: both conditions remain fail-closed.
@@ -53,12 +53,12 @@ namespace Bot.ChromeNs
             if (desks.Count != 1) return null;
             if (!desks[0].IsForeground) return null;
 
-            var shopKey = ResolveShopKey();
-            if (string.IsNullOrWhiteSpace(shopKey)) return null;
-            var desk = DeskSellerBindingRegistry.BindResolvedSeller(
-                desks[0], seller, "active-session-single-desk-recovery", shopKey);
-            if (!DeskSellerBindingRegistry.IsSellerForDesk(desk, seller, shopKey)) return null;
-            Log.Info("多客服RPA已从活动ShopKey/CDP身份恢复共享千牛窗口绑定: seller=" + seller
+            var shopId = ResolveShopId();
+            if (string.IsNullOrWhiteSpace(shopId)) return null;
+            var desk = DeskSellerBindingRegistry.BindResolvedSellerByShopId(
+                desks[0], seller, "active-session-single-desk-recovery", shopId);
+            if (!DeskSellerBindingRegistry.IsSellerForDeskByShopId(desk, seller, shopId)) return null;
+            Log.Info("多客服RPA已从活动ShopId/CDP身份恢复共享千牛窗口绑定: seller=" + seller
                 + ", pid=" + desk.ProcessId + ", hwnd=" + desk.Hwnd.Handle);
             return desk;
         }
@@ -92,8 +92,8 @@ namespace Bot.ChromeNs
         internal bool EnsureSellerDeskBinding(bool force = false)
         {
             var seller = SellerNick;
-            var shopKey = ResolveShopKey();
-            if (string.IsNullOrWhiteSpace(seller) || string.IsNullOrWhiteSpace(shopKey)) return false;
+            var shopId = ResolveShopId();
+            if (string.IsNullOrWhiteSpace(seller) || string.IsNullOrWhiteSpace(shopId)) return false;
 
             if (RuntimeShopCount() > 1)
             {
@@ -121,7 +121,7 @@ namespace Bot.ChromeNs
                 return false;
             }
 
-            if (RuntimeShopCount() > 1 && !DeskSellerBindingRegistry.IsSellerForDesk(desk, seller, shopKey))
+            if (RuntimeShopCount() > 1 && !DeskSellerBindingRegistry.IsSellerForDeskByShopId(desk, seller, shopId))
             {
                 Log.ErrorWithMaxCount("多客服RPA已隔离：当前可见千牛输入框不属于目标seller，禁止跨客服写入/发送: seller="
                     + seller + ", activeSeller=" + DeskSellerBindingRegistry.GetSeller(desk)
@@ -135,7 +135,7 @@ namespace Bot.ChromeNs
                     && _sellerDeskProcessId == desk.ProcessId
                     && _sellerDeskHwnd == desk.Hwnd.Handle
                     && string.Equals(_sellerDeskBoundSeller, seller, StringComparison.Ordinal)
-                    && string.Equals(_sellerDeskBoundShopKey, shopKey, StringComparison.Ordinal))
+                    && string.Equals(_sellerDeskBoundShopId, shopId, StringComparison.Ordinal))
                 {
                     return true;
                 }
@@ -150,9 +150,9 @@ namespace Bot.ChromeNs
                     _sellerDeskProcessId = desk.ProcessId;
                     _sellerDeskHwnd = desk.Hwnd.Handle;
                     _sellerDeskBoundSeller = seller;
-                    _sellerDeskBoundShopKey = shopKey;
+                    _sellerDeskBoundShopId = shopId;
                     Log.Info("RPA已绑定当前活动客服的千牛窗口: seller=" + seller
-                        + ", shopRef=" + MyWebSocketServer.DiagnosticRef("shop", shopKey)
+                        + ", shopRef=" + MyWebSocketServer.DiagnosticRef("shop", shopId)
                         + ", pid=" + desk.ProcessId + ", hwnd=" + desk.Hwnd.Handle);
                     return true;
                 }
@@ -161,7 +161,7 @@ namespace Bot.ChromeNs
                     _sellerDeskProcessId = 0;
                     _sellerDeskHwnd = 0;
                     _sellerDeskBoundSeller = string.Empty;
-                    _sellerDeskBoundShopKey = string.Empty;
+                    _sellerDeskBoundShopId = string.Empty;
                     _messageInputTextArea = null;
                     _sendMessageButton = null;
                     Log.ErrorWithMaxCount("RPA绑定当前活动客服千牛窗口失败: seller=" + seller + ", " + ex.Message, 20);
@@ -174,35 +174,35 @@ namespace Bot.ChromeNs
         {
             get
             {
-                var shopKey = ResolveShopKey();
-                var desk = DeskSellerBindingRegistry.FindSellerDesk(SellerNick, shopKey);
+                var shopId = ResolveShopId();
+                var desk = DeskSellerBindingRegistry.FindSellerDeskByShopId(SellerNick, shopId);
                 if (RuntimeShopCount() > 1)
                 {
                     string isolationReason;
                     if (!ActiveShopSessionRegistry.ValidateNativeSend(_qn, out isolationReason)) return false;
                 }
                 return desk != null
-                    && DeskSellerBindingRegistry.IsSellerForDesk(desk, SellerNick, shopKey)
+                    && DeskSellerBindingRegistry.IsSellerForDeskByShopId(desk, SellerNick, shopId)
                     && automationApplication != null
                     && _sellerDeskProcessId == desk.ProcessId
                     && _sellerDeskHwnd == desk.Hwnd.Handle
                     && string.Equals(_sellerDeskBoundSeller, SellerNick, StringComparison.Ordinal)
-                    && string.Equals(_sellerDeskBoundShopKey, shopKey, StringComparison.Ordinal);
+                    && string.Equals(_sellerDeskBoundShopId, shopId, StringComparison.Ordinal);
             }
         }
 
         internal bool TryClearCanceledBotDraft(string buyer, string reason)
         {
             buyer = BuyerIdentityAliasService.ResolveInternalNick(SellerNick, buyer);
-            var shopKey = ResolveShopKey();
-            if (string.IsNullOrWhiteSpace(shopKey) || string.IsNullOrWhiteSpace(buyer)
+            var shopId = ResolveShopId();
+            if (string.IsNullOrWhiteSpace(shopId) || string.IsNullOrWhiteSpace(buyer)
                 || _qn == null || _qn.Buyer == null || _qn.CDP == null
                 || _qn.CDP.IsInvalidated || _qn.CDP.IsShopIdentityRetired) return false;
             var server = MyWebSocketServer.WSocketSvrInst;
-            if (server == null || !server.IsAuthoritativeShopSession(shopKey, _qn.CDP.SessionId)) return false;
+            if (server == null || !server.IsAuthoritativeShopSession(shopId, _qn.CDP.SessionId)) return false;
             if (!EnsureSellerDeskBinding()) return false;
             var desk = ResolveSellerDesk();
-            if (desk == null || !DeskSellerBindingRegistry.IsSellerForDesk(desk, SellerNick, shopKey)) return false;
+            if (desk == null || !DeskSellerBindingRegistry.IsSellerForDeskByShopId(desk, SellerNick, shopId)) return false;
 
             var currentBuyer = BuyerIdentityAliasService.ResolveInternalNick(SellerNick, _qn.Buyer.Nick);
             if (!BuyerIdentityAliasService.AreEquivalent(SellerNick, currentBuyer, buyer)) return false;
@@ -246,16 +246,16 @@ namespace Bot.ChromeNs
                 var qns = QN.GetRuntimeSafetySnapshot()
                     .Where(qn => qn != null && qn.Seller != null)
                     .ToList();
-                var shopKeys = new System.Collections.Generic.HashSet<string>(StringComparer.Ordinal);
+                var shopIds = new System.Collections.Generic.HashSet<string>(StringComparer.Ordinal);
                 foreach (var qn in qns)
                 {
-                    string shopKey;
-                    try { shopKey = ShopContextLocator.ResolveRuntimeBySeller(qn).ShopKey; }
+                    string shopId;
+                    try { shopId = ShopContextLocator.ResolveRuntimeBySeller(qn).ShopId; }
                     catch { return 2; } // Unknown identity must activate the multi-shop fail-closed gate.
-                    if (string.IsNullOrWhiteSpace(shopKey)) return 2;
-                    shopKeys.Add(shopKey.Trim());
+                    if (string.IsNullOrWhiteSpace(shopId)) return 2;
+                    shopIds.Add(shopId.Trim());
                 }
-                return shopKeys.Count;
+                return shopIds.Count;
             }
             catch { return 2; }
         }
