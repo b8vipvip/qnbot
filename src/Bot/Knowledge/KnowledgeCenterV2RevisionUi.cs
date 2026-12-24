@@ -16,7 +16,7 @@ namespace Bot.Knowledge
     internal sealed class KnowledgeV2RevisionWindow : Window
     {
         private readonly string _seller;
-        private readonly string _shopKey;
+        private readonly string _shopId;
         private readonly CancellationTokenSource _generationCancellation = new CancellationTokenSource();
         private readonly ObservableCollection<KnowledgeV2RevisionCandidate> _view =
             new ObservableCollection<KnowledgeV2RevisionCandidate>();
@@ -34,7 +34,7 @@ namespace Bot.Knowledge
         {
             Owner = owner;
             _seller = seller ?? string.Empty;
-            _shopKey = KnowledgeCenterV2Context.ResolveShopKey(owner, _seller);
+            _shopId = KnowledgeCenterV2Context.ResolveShopId(owner, _seller);
             KnowledgeV2ControlStyle.ApplyWorkspaceWindow(this);
             Closed += delegate { _generationCancellation.Cancel(); };
             Title = "Knowledge Center V2 - 修订候选复核";
@@ -145,8 +145,8 @@ namespace Bot.Knowledge
 
         private T InShop<T>(Func<T> action)
         {
-            var shop = ShopContextLocator.ResolveRuntimeByShopKey(_shopKey);
-            if (shop == null || !shop.HasStableSellerId || !string.Equals(shop.ShopKey, _shopKey, StringComparison.Ordinal)
+            var shop = ShopContextLocator.ResolveRuntimeByShopId(_shopId);
+            if (shop == null || !shop.HasStableSellerId || !string.Equals(shop.ShopId, _shopId, StringComparison.Ordinal)
                 || (!DirectOrderIdentityResolver.IdentityEquals(shop.SellerNick, _seller)
                     && !DirectOrderIdentityResolver.IdentityEquals(shop.DisplayName, _seller)))
                 throw new InvalidOperationException("知识修订店铺身份不匹配。");

@@ -26,7 +26,7 @@ namespace Bot.Knowledge
     {
         private readonly Window _owner;
         private readonly string _seller;
-        private readonly string _shopKey;
+        private readonly string _shopId;
         private readonly KnowledgeV2RecordsPageMode _mode;
         private readonly ObservableCollection<KnowledgeV2Record> _view = new ObservableCollection<KnowledgeV2Record>();
         private List<KnowledgeV2Record> _all = new List<KnowledgeV2Record>();
@@ -84,18 +84,18 @@ namespace Bot.Knowledge
             _seller = seller ?? string.Empty;
             _mode = mode;
             _openReplySearch = openReplySearch;
-            _shopKey = KnowledgeCenterV2Context.ResolveShopKey(owner, _seller);
+            _shopId = KnowledgeCenterV2Context.ResolveShopId(owner, _seller);
             Build();
             Loaded += delegate { RefreshAutomatically(); };
         }
 
         private ShopContext RequireShop()
         {
-            if (string.IsNullOrWhiteSpace(_shopKey))
-                throw new InvalidOperationException("知识操作缺少精确 ShopKey。");
-            var shop = ShopContextLocator.ResolveRuntimeByShopKey(_shopKey);
+            if (string.IsNullOrWhiteSpace(_shopId))
+                throw new InvalidOperationException("知识操作缺少精确 ShopId。");
+            var shop = ShopContextLocator.ResolveRuntimeByShopId(_shopId);
             if (shop == null || !shop.HasStableSellerId
-                || !string.Equals(shop.ShopKey, _shopKey, StringComparison.Ordinal)
+                || !string.Equals(shop.ShopId, _shopId, StringComparison.Ordinal)
                 || (!DirectOrderIdentityResolver.IdentityEquals(shop.SellerNick, _seller)
                     && !DirectOrderIdentityResolver.IdentityEquals(shop.DisplayName, _seller)))
                 throw new InvalidOperationException("知识操作店铺身份不匹配。");
@@ -140,7 +140,7 @@ namespace Bot.Knowledge
                 MinWidth = 920,
                 MinHeight = 600,
                 WindowStartupLocation = WindowStartupLocation.CenterOwner,
-                Content = new KnowledgeV2SmartImportPage(_owner, _seller, _shopKey)
+                Content = new KnowledgeV2SmartImportPage(_owner, _seller, _shopId)
             };
             KnowledgeV2ControlStyle.ApplyWorkspaceWindow(window);
             window.ShowDialog();
@@ -703,13 +703,13 @@ namespace Bot.Knowledge
                     MessageBoxButton.OK, MessageBoxImage.Warning);
                 return;
             }
-            if (shop == null || string.IsNullOrWhiteSpace(shop.ShopKey))
+            if (shop == null || string.IsNullOrWhiteSpace(shop.ShopId))
             {
-                MessageBox.Show(_owner, "无法解析当前店铺的ShopKey，已取消打开发送核对页面。", "条件性建议发送核对",
+                MessageBox.Show(_owner, "无法解析当前店铺的ShopId，已取消打开发送核对页面。", "条件性建议发送核对",
                     MessageBoxButton.OK, MessageBoxImage.Warning);
                 return;
             }
-            var window = new ConditionalBusinessAdviceReconciliationWindow(_owner, shop.ShopKey, _seller);
+            var window = new ConditionalBusinessAdviceReconciliationWindow(_owner, shop.ShopId, _seller);
             window.ShowDialog();
         }
 
@@ -1765,7 +1765,7 @@ namespace Bot.Knowledge
 
     internal sealed class ConditionalBusinessAdviceReconciliationWindow : Window
     {
-        private readonly string _shopKey;
+        private readonly string _shopId;
         private readonly string _seller;
         private readonly ObservableCollection<ConditionalBusinessAdviceReconciliationItem> _items =
             new ObservableCollection<ConditionalBusinessAdviceReconciliationItem>();
@@ -1773,9 +1773,9 @@ namespace Bot.Knowledge
         private TextBox _search;
         private TextBlock _status;
 
-        public ConditionalBusinessAdviceReconciliationWindow(Window owner, string shopKey, string seller)
+        public ConditionalBusinessAdviceReconciliationWindow(Window owner, string shopId, string seller)
         {
-            _shopKey = (shopKey ?? string.Empty).Trim();
+            _shopId = (shopId ?? string.Empty).Trim();
             _seller = (seller ?? string.Empty).Trim();
             KnowledgeV2ControlStyle.ApplyWorkspaceWindow(this);
             Title = "条件性建议发送状态核对";
@@ -1796,7 +1796,7 @@ namespace Bot.Knowledge
             });
             header.Children.Add(new TextBlock
             {
-                Text = "跨设备发送锁由服务端按ShopKey共享；所有设备必须连接同一控制面及持久化数据库。发送前会续租，租约过期后转入人工核对，不会自动释放。服务端不可用时条件性建议将被阻止。",
+                Text = "跨设备发送锁由服务端按ShopId共享；所有设备必须连接同一控制面及持久化数据库。发送前会续租，租约过期后转入人工核对，不会自动释放。服务端不可用时条件性建议将被阻止。",
                 TextWrapping = TextWrapping.Wrap,
                 Foreground = Brushes.DarkRed,
                 Margin = new Thickness(0, 0, 0, 10)
@@ -1859,7 +1859,7 @@ namespace Bot.Knowledge
             {
                 string remoteStatus;
                 var items = ConditionalBusinessAdviceService.GetPendingReconciliationRecords(
-                    _shopKey, _seller, out remoteStatus);
+                    _shopId, _seller, out remoteStatus);
                 return new { Items = items, RemoteStatus = remoteStatus ?? string.Empty };
             }).ContinueWith(task => Dispatcher.BeginInvoke(new Action(() =>
             {
@@ -1925,7 +1925,7 @@ namespace Bot.Knowledge
             {
                 string reason;
                 var ok = ConditionalBusinessAdviceService.ResolveUncertainDelivery(
-                    _shopKey, _seller, item.Buyer, item.OrderId, item.AdviceKey,
+                    _shopId, _seller, item.Buyer, item.OrderId, item.AdviceKey,
                     item.ScopeHash, confirmedDelivered, out reason);
                 return new { Ok = ok, Reason = reason };
             }).ContinueWith(task => Dispatcher.BeginInvoke(new Action(() =>

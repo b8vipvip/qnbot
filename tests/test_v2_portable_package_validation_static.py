@@ -16,7 +16,7 @@ def test_v2_package_rejects_invalid_shape_and_duplicate_ids_before_replacement()
     assert "answer.Type != JTokenType.String" in page
     assert "package.Records.Count == 0" in page
     assert "Guid.NewGuid().ToString" in page
-    assert "ShopContextLocator.ResolveRuntimeByShopKey(_shopKey)" in page
+    assert "ShopContextLocator.ResolveRuntimeByShopId(_shopId)" in page
     assert "using (ShopSettingsScope.Enter(RequireShop())) action();" in page
     for operation in ("ExportPackage", "ExportRecords", "RebuildIndex"):
         assert "InShop(" + operation + ")" in page
@@ -56,10 +56,10 @@ def test_portable_import_preserves_tombstones_and_uses_exact_backup_snapshot_for
 
 def test_complete_backup_carries_same_shop_feedback_without_replacing_existing_events():
     page = read("src/Bot/Knowledge/KnowledgeCenterV2OperationsPages.cs")
-    assert "SourceShopKey = _shopKey" in page
+    assert "SourceShopKey = _shopId" in page
     assert "KnowledgeEngineV2FeedbackService.ExportEvents(_seller)" in page
     assert "KnowledgeEngineV2FeedbackService.ValidateBackupEvents(package.FeedbackEvents, package.Records)" in page
-    assert "package.SourceShopKey, _shopKey" in page
+    assert "package.SourceShopKey, _shopId" in page
     assert "KnowledgeEngineV2Repository.ResumePortableImport" in page
 
 def test_additive_import_and_records_only_export_use_validated_v2_packages():

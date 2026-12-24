@@ -132,7 +132,7 @@ def test_feedback_cache_build_and_event_write_share_repository_lock():
     load = source.split("private static ConcurrentDictionary<string, Aggregate> GetAggregates", 1)[1].split("private static void ApplyEventToAggregate", 1)[0]
     assert load.index("lock (state.Sync)") < load.index("state.Db.Select") < load.index("while (page.Count > 0)") < load.index("AggregateCaches[shop.ShopKey] = next")
     ui = read("src/Bot/Knowledge/KnowledgeCenterV2QualityUi.cs")
-    assert "ShopContextLocator.ResolveRuntimeByShopKey(_shopKey)" in ui
+    assert "ShopContextLocator.ResolveRuntimeByShopId(_shopId)" in ui
     assert "InShop(() => KnowledgeEngineV2FeedbackService.GetQualityItems" in ui
 
 def test_feedback_restore_is_shop_bound_idempotent_and_invalidates_cache():
