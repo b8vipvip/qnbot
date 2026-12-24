@@ -928,7 +928,8 @@ namespace Bot.ChromeNs
                             .ThenBy(x => x.Key).Take(100).ToArray();
                     var payload = new JObject
                     {
-                        ["shop_key"] = state.Shop.ShopKey,
+                        ["shop_id"] = state.Shop.ShopId,
+                        ["shop_key"] = state.Shop.ShopId,
                         ["knowledge_device_id"] = KnowledgeDeviceId.Value,
                         ["status"] = BuildStatus(state),
                         ["current_settings"] = new JObject
@@ -1462,7 +1463,8 @@ namespace Bot.ChromeNs
             var connection = new ShopControlPlaneConnectionStore(state.Shop, Paths);
             var authorization = new JObject
             {
-                ["shop_key"] = state.Shop.ShopKey,
+                ["shop_id"] = state.Shop.ShopId,
+                ["shop_key"] = state.Shop.ShopId,
                 ["control_scope"] = "current_shop_only",
                 ["seller_accounts"] = new JArray(sellers),
                 ["seller_count"] = sellers.Count,
@@ -1480,7 +1482,8 @@ namespace Bot.ChromeNs
             };
             return new JObject
             {
-                ["shop_key"] = state.Shop.ShopKey,
+                ["shop_id"] = state.Shop.ShopId,
+                ["shop_key"] = state.Shop.ShopId,
                 ["app_version"] = GetVersion(),
                 ["seller_nicks"] = new JArray(sellers),
                 ["seller_count"] = sellers.Count,
@@ -1495,7 +1498,8 @@ namespace Bot.ChromeNs
                 ["authorization"] = authorization,
                 ["diagnostics"] = new JObject
                 {
-                    ["shop_key"] = state.Shop.ShopKey,
+                    ["shop_id"] = state.Shop.ShopId,
+                    ["shop_key"] = state.Shop.ShopId,
                     ["online_seller_count"] = sellers.Count,
                     ["pending_message_count"] = state.PendingMessages.Count,
                     ["pending_message_bytes"] = GetPendingMessageBytes(state),
