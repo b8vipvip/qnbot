@@ -178,3 +178,10 @@ The `/api/runtime/v1/bot-web/sync` request body previously required the legacy `
 `StoreRuleCloudSyncService` now uses `ShopContext.ShopId` for its per-shop in-process synchronization state key, diagnostics, and request identity headers. It continues sending both `X-Shop-Id` and the legacy `X-Shop-Key` header with the exact same non-secret ShopId value during the compatibility window. The Bearer ShopAccessKey remains sourced only from the per-shop credential store and is passed only to Authorization by `ShopRuntimeCredentialAuthority`.
 
 The historical persistent parameter scope/key names (`shop-cloud`, `StoreRuleCloudRevision`, `StoreRuleCloudLastHash`) and shop-scoped backup paths are unchanged. This is a source-semantic cleanup only: no local profile, revision, hash, backup, authorization credential, or server state is rewritten.
+
+
+## 2026-12-24 — Image knowledge route canonical field consumption
+
+The image-knowledge save, legacy-migration, and bidirectional sync route implementations now consume normalized `data.shop_id` from the shared canonical request model. The model still accepts legacy `shop_key`, validates matching dual-field payloads and rejects missing/conflicting identity before route execution. The runtime sync header comparison also uses a canonical `header_shop_id` local variable.
+
+Existing SQL `shop_key` columns and query predicates are unchanged; response objects expose canonical `shop_id` alongside `shop_key` as a compatibility alias with the same ShopId value. This does not change authorization credentials, image IDs, revisions, SHA-256 deduplication, tombstones, or cursor semantics.

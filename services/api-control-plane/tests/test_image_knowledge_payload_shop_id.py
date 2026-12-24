@@ -60,3 +60,12 @@ def test_runtime_sync_accepts_canonical_only_and_rejects_cross_shop_header(monke
         module.runtime_image_knowledge_sync(data, object(), {"id": 1})
     assert caught.value.status_code == 409
     assert "ShopId" in caught.value.detail
+
+
+def test_image_knowledge_routes_use_normalized_canonical_shop_id_after_model_validation():
+    source = (ROOT / "bot_web_conversation_knowledge.py").read_text(encoding="utf-8")
+    assert "data.shop_key" not in source
+    assert "data.shop_id" in source
+    assert "header_shop_id = _request_shop_id(request)" in source
+    assert "if header_shop_id != data.shop_id:" in source
+    assert '"shop_id": data.shop_id, "shop_key": data.shop_id' in source

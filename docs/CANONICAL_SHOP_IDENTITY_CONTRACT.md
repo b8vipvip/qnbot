@@ -95,3 +95,8 @@ No ShopAccessKey, authorization state, message key, database schema or historica
 ## 2026-12-24 — Store Rule Cloud Sync
 
 The Windows Store Rule Cloud Sync caller now takes its tenant identifier from `ShopContext.ShopId` for state partitioning, logs, and HTTP identity headers. It dual-sends `X-Shop-Id` and legacy `X-Shop-Key` with the same ShopId; the bearer ShopAccessKey remains in Authorization only. Local revision/hash persistence names and shop-scoped backup layout remain unchanged.
+
+
+## 2026-12-24 — Image knowledge routes
+
+Image-knowledge save, legacy-migration, and runtime bidirectional sync handlers consume normalized `data.shop_id`; `shop_key` remains an accepted legacy request alias in the Pydantic base model. Runtime header comparison uses canonical ShopId. Response payloads include `shop_id` and retain `shop_key` as an equal compatibility alias. Historical SQLite columns and scope keys remain unchanged.

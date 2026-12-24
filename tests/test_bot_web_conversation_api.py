@@ -440,7 +440,7 @@ def test_runtime_image_sync_streams_revision_events_and_returns_bounded_blob_pag
 
         request = types.SimpleNamespace(headers={"x-shop-key": "shop-a"})
         first = conversations.runtime_image_knowledge_sync(
-            types.SimpleNamespace(shop_key="shop-a", seller="seller-a", since_revision=0, upserts=[], deletes=[]),
+            types.SimpleNamespace(shop_id="shop-a", shop_key="shop-a", seller="seller-a", since_revision=0, upserts=[], deletes=[]),
             request,
             client={"id": 1},
         )
@@ -449,7 +449,7 @@ def test_runtime_image_sync_streams_revision_events_and_returns_bounded_blob_pag
         assert sum(len(base64.b64decode(x["image_base64"])) for x in first["upserts"]) == 8 * 1024 * 1024
 
         second = conversations.runtime_image_knowledge_sync(
-            types.SimpleNamespace(shop_key="shop-a", seller="seller-a", since_revision=first["revision"], upserts=[], deletes=[]),
+            types.SimpleNamespace(shop_id="shop-a", shop_key="shop-a", seller="seller-a", since_revision=first["revision"], upserts=[], deletes=[]),
             request,
             client={"id": 1},
         )
@@ -477,7 +477,7 @@ def test_runtime_image_sync_streams_revision_events_and_returns_bounded_blob_pag
         ]
         metadata_only = conversations.runtime_image_knowledge_sync(
             types.SimpleNamespace(
-                shop_key="shop-a", seller="seller-a", since_revision=0,
+                shop_id="shop-a", shop_key="shop-a", seller="seller-a", since_revision=0,
                 upserts=[], deletes=[], known_images=known_images,
             ),
             request,
@@ -530,7 +530,7 @@ def test_runtime_image_sync_uses_cloud_blob_for_metadata_only_upload_and_request
             "updated_at": cp.iso_now(),
         }
         first = conversations.runtime_image_knowledge_sync(
-            types.SimpleNamespace(shop_key="shop-a", seller="seller-a", since_revision=0, upserts=[initial], deletes=[]),
+            types.SimpleNamespace(shop_id="shop-a", shop_key="shop-a", seller="seller-a", since_revision=0, upserts=[initial], deletes=[]),
             request, client={"id": 1},
         )
         assert first["revision"] == 1
@@ -542,7 +542,7 @@ def test_runtime_image_sync_uses_cloud_blob_for_metadata_only_upload_and_request
             "updated_at": cp.iso_now(),
         })
         second = conversations.runtime_image_knowledge_sync(
-            types.SimpleNamespace(shop_key="shop-a", seller="seller-a", since_revision=1, upserts=[metadata_only], deletes=[]),
+            types.SimpleNamespace(shop_id="shop-a", shop_key="shop-a", seller="seller-a", since_revision=1, upserts=[metadata_only], deletes=[]),
             request, client={"id": 1},
         )
         assert second["revision"] == 2
@@ -559,7 +559,7 @@ def test_runtime_image_sync_uses_cloud_blob_for_metadata_only_upload_and_request
         missing = dict(metadata_only)
         missing.update({"id": "image-missing", "base_revision": 0, "image_base64": ""})
         third = conversations.runtime_image_knowledge_sync(
-            types.SimpleNamespace(shop_key="shop-a", seller="seller-a", since_revision=2, upserts=[missing], deletes=[]),
+            types.SimpleNamespace(shop_id="shop-a", shop_key="shop-a", seller="seller-a", since_revision=2, upserts=[missing], deletes=[]),
             request, client={"id": 1},
         )
         assert third["needs_blob"] == [{"id": "image-missing", "image_sha256": digest}]
@@ -608,12 +608,12 @@ def test_runtime_image_sync_replay_of_identical_payload_is_noop_and_acknowledged
             "updated_at": cp.iso_now(),
         }
         first = conversations.runtime_image_knowledge_sync(
-            types.SimpleNamespace(shop_key="shop-a", seller="seller-a", since_revision=0, upserts=[payload], deletes=[]),
+            types.SimpleNamespace(shop_id="shop-a", shop_key="shop-a", seller="seller-a", since_revision=0, upserts=[payload], deletes=[]),
             request, client={"id": 1},
         )
         assert first["revision"] == 1
         second = conversations.runtime_image_knowledge_sync(
-            types.SimpleNamespace(shop_key="shop-a", seller="seller-a", since_revision=0, upserts=[payload], deletes=[]),
+            types.SimpleNamespace(shop_id="shop-a", shop_key="shop-a", seller="seller-a", since_revision=0, upserts=[payload], deletes=[]),
             request, client={"id": 1},
         )
         assert second["revision"] == 1
@@ -698,7 +698,7 @@ def test_web_image_save_cannot_resurrect_a_tombstone_with_an_old_base_revision(t
         long_hit_info = "任一命中：" + "|".join(["可见字段"] * 900)
         assert len(long_hit_info) > 2400
         payload = types.SimpleNamespace(
-            shop_key="shop-a", seller="seller-a", image_base64="ignored", mime_type="image/png",
+            shop_id="shop-a", shop_key="shop-a", seller="seller-a", image_base64="ignored", mime_type="image/png",
             image_sha256=digest, image_name="restored.png", ocr_text="识别结果",
             hit_info=long_hit_info, description="", enabled=True, id="image-a", base_revision=0,
         )
@@ -759,7 +759,7 @@ def test_runtime_image_sync_accepts_full_ocr_hit_info_and_empty_ai_description(t
         )
         long_hit_info = "任一命中：" + "|".join(["OCR识别字段"] * 900)
         data = types.SimpleNamespace(
-            shop_key="shop-a",
+            shop_id="shop-a", shop_key="shop-a",
             seller="seller-a",
             since_revision=0,
             upserts=[{
@@ -859,7 +859,7 @@ def test_runtime_image_sync_uses_newer_tombstone_when_stale_active_row_coexists(
             lambda *_: (raw, digest, "image/png"),
         )
         data = types.SimpleNamespace(
-            shop_key="shop-a",
+            shop_id="shop-a", shop_key="shop-a",
             seller="seller-a",
             since_revision=7,
             upserts=[{
@@ -1054,7 +1054,7 @@ def test_runtime_image_sync_requests_full_reconciliation_when_cloud_cursor_was_r
                 (now,),
             )
 
-        data = types.SimpleNamespace(shop_key="shop-a", seller="seller-a", since_revision=12, upserts=[], deletes=[])
+        data = types.SimpleNamespace(shop_id="shop-a", shop_key="shop-a", seller="seller-a", since_revision=12, upserts=[], deletes=[])
         request = types.SimpleNamespace(headers={"x-shop-key": "shop-a"})
         result = conversations.runtime_image_knowledge_sync(data, request, client={"id": 1})
         assert result["reset_cursor"] is True
