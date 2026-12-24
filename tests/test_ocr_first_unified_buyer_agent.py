@@ -70,7 +70,7 @@ def test_agent_keeps_generation_boundary_separate_from_raw_events():
 
 def test_image_ocr_prewarms_knowledge_v2_and_separates_buyer_query_from_visual_evidence():
     local = read("src/Bot/ChromeNs/OcrFirstKnowledgeDecisionService.cs")
-    assert "PrepareForVision(task.ShopKey, knowledgeSeller)" in local
+    assert "PrepareForVision(task.ShopId, knowledgeSeller)" in local
     assert "SnapshotWarmWaitMs" not in local
     assert "Knowledge V2索引未就绪" not in local
     assert "cancellationToken.ThrowIfCancellationRequested();" in local
