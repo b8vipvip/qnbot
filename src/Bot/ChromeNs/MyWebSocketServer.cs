@@ -651,7 +651,7 @@ namespace Bot.ChromeNs
                 && !IsCurrentShopIdentityProbe(sessionId, expectedIdentityProbeGeneration.Value))
                 return false;
 
-            if (!string.Equals(verifiedShop.ShopKey, shopKey, StringComparison.Ordinal))
+            if (!string.Equals(verifiedShop.ShopId, shopKey, StringComparison.Ordinal))
             {
                 client.IsShopIdentityRetired = true;
                 // This also detaches the stale standby mapping. The next status event
@@ -703,6 +703,8 @@ namespace Bot.ChromeNs
                     {
                         _duplicateShopSessions[previousOwner] = shopKey;
                         _sessionShopKeys[previousOwner] = shopKey;
+                        string ignoredOwner;
+                        _shopSessions.TryRemove(verifiedShop.ShopId, out ignoredOwner);
                     }
                     else if (!string.IsNullOrWhiteSpace(previousOwner))
                     {
@@ -711,9 +713,9 @@ namespace Bot.ChromeNs
                         string ignoredStaleDuplicate;
                         _duplicateShopSessions.TryRemove(previousOwner, out ignoredStaleDuplicate);
                     }
-
-                    _shopSessions[shopKey] = sessionId;
                 }
+                if (!TryClaimShopSession(verifiedShop.ShopId, sessionId, expectedIdentityProbeGeneration))
+                    return false;
                 _sessionShopKeys[sessionId] = shopKey;
                 string ignored;
                 _duplicateShopSessions.TryRemove(sessionId, out ignored);
