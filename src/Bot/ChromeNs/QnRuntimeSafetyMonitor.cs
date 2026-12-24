@@ -253,13 +253,13 @@ namespace Bot.ChromeNs
                 Log.Info("当前买家主动探测无法确认来源ShopKey，已跳过: " + ex.Message);
                 return;
             }
-            if (shop == null || string.IsNullOrWhiteSpace(shop.ShopKey)
+            if (shop == null || string.IsNullOrWhiteSpace(shop.ShopId)
                 || !string.Equals(shop.SellerNick, seller, StringComparison.Ordinal))
                 return;
             var sourceClient = qn.CDP;
             var sourceSessionId = sourceClient == null ? string.Empty : sourceClient.SessionId;
-            if (!IsCurrentShopAuthority(qn, shop.ShopKey, sourceClient, sourceSessionId)) return;
-            if (!HasVerifiedReceptionDesk(seller, shop.ShopKey))
+            if (!IsCurrentShopAuthority(qn, shop.ShopId, sourceClient, sourceSessionId)) return;
+            if (!HasVerifiedReceptionDesk(seller, shop.ShopId))
             {
                 RecordNoActiveChat(qn, seller, "未检测到当前ShopKey对应的千牛接待聊天窗口，暂停买家探测");
                 return;
@@ -272,7 +272,7 @@ namespace Bot.ChromeNs
                 try
                 {
                     if (!qn.IsReliableSendBusy)
-                        await ProbeCurrentConversationAsync(qn, shop.ShopKey, sourceClient, sourceSessionId);
+                        await ProbeCurrentConversationAsync(qn, shop.ShopId, sourceClient, sourceSessionId);
                 }
                 catch (Exception ex)
                 {
@@ -300,7 +300,7 @@ namespace Bot.ChromeNs
                 return;
             }
             if (shop == null
-                || !string.Equals(shop.ShopKey, expectedShopKey, StringComparison.Ordinal)
+                || !string.Equals(shop.ShopId, expectedShopKey, StringComparison.Ordinal)
                 || !string.Equals(shop.SellerNick, seller, StringComparison.Ordinal)
                 || !IsCurrentShopAuthority(qn, expectedShopKey, sourceClient, sourceSessionId))
                 return;
@@ -309,7 +309,7 @@ namespace Bot.ChromeNs
             // ambiguous when two stores share the same customer-service account name.
             using (ShopSettingsScope.Enter(shop, false))
             {
-                if (!HasVerifiedReceptionDesk(seller, shop.ShopKey))
+                if (!HasVerifiedReceptionDesk(seller, shop.ShopId))
                 {
                     RecordNoActiveChat(qn, seller, "当前ShopKey接待聊天窗口已离开，暂停买家探测");
                     return;
@@ -572,12 +572,12 @@ namespace Bot.ChromeNs
                 ShopContext shop;
                 try { shop = ShopContextLocator.ResolveRuntimeBySeller(qn); }
                 catch { return; }
-                if (shop == null || string.IsNullOrWhiteSpace(shop.ShopKey)
+                if (shop == null || string.IsNullOrWhiteSpace(shop.ShopId)
                     || string.IsNullOrWhiteSpace(shop.SellerNick)) return;
                 var seller = shop.SellerNick.Trim();
                 var qnSeller = qn.Seller == null ? string.Empty : (qn.Seller.Nick ?? string.Empty).Trim();
                 if (qnSeller.Length > 0 && !DirectOrderIdentityResolver.IdentityEquals(qnSeller, seller)) return;
-                var shopKey = shop.ShopKey;
+                var shopKey = shop.ShopId;
 
                 using (ShopSettingsScope.Enter(shop))
                 {
