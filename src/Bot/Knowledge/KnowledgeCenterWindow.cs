@@ -66,24 +66,31 @@ namespace Bot.Knowledge
             wnd.Show();
         }
 
+        // Legacy entry point retained for older callers; shopKey is the historical name for ShopId.
         internal static KnowledgeCenterWindow ShowForSeller(
             Window owner, string seller, string shopKey = "")
         {
+            return ShowForSellerByShopId(owner, seller, shopKey);
+        }
+
+        internal static KnowledgeCenterWindow ShowForSellerByShopId(
+            Window owner, string seller, string shopId = "")
+        {
             seller = (seller ?? string.Empty).Trim();
-            shopKey = (shopKey ?? string.Empty).Trim();
+            shopId = (shopId ?? string.Empty).Trim();
             if (seller.Length == 0)
                 throw new InvalidOperationException("未识别当前店铺，无法打开智能知识中心。");
-            var shop = shopKey.Length == 0
+            var shop = shopId.Length == 0
                 ? ShopContextLocator.ResolveRuntimeBySellerNick(seller)
-                : ShopContextLocator.ResolveRuntimeByShopKey(shopKey);
+                : ShopContextLocator.ResolveRuntimeByShopId(shopId);
             if (shop == null || !shop.HasStableSellerId
                 || !string.Equals((shop.SellerNick ?? string.Empty).Trim(), seller, StringComparison.Ordinal))
-                throw new InvalidOperationException("Seller与目标ShopKey不匹配，已阻止跨店打开智能知识中心。");
+                throw new InvalidOperationException("Seller与目标ShopId不匹配，已阻止跨店打开智能知识中心。");
 
             var window = new KnowledgeCenterWindow
             {
                 RequestedSeller = seller,
-                RequestedShopKey = shop.ShopKey
+                RequestedShopId = shop.ShopId
             };
             ShopScopedUiBridge.Attach(window, shop);
             if (owner != null) window.Owner = owner;
