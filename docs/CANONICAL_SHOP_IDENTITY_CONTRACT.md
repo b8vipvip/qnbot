@@ -99,4 +99,4 @@ The Windows Store Rule Cloud Sync caller now takes its tenant identifier from `S
 
 ## 2026-12-24 — Shop Reception Config
 
-The reception configuration service uses `ShopContext.ShopId` for stable identity validation and cache invalidation. It still scopes file access through the exact `ShopContext` and existing `ShopSettingsScope`, preserving current per-shop profile paths and legacy backup migration. No profile schema or stored user data is changed.
+The reception configuration service uses `ShopContext.ShopId` for stable identity validation and cache invalidation. It still scopes file access through the exact `ShopContext` and existing `ShopSettingsScope`, preserving current per-shop profile paths and legacy backup migration. No profile schema or current v3 user data is changed. The pre-existing V1/V2 migration behavior remains intact; only the migration-note terminology now says ShopId.
