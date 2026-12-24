@@ -21,6 +21,12 @@ namespace Bot.ChromeNs
             catch { return string.Empty; }
         }
 
+        // Historical partial-class callers still use this name; the returned value is ShopId.
+        private string ResolveShopKey()
+        {
+            return ResolveShopId();
+        }
+
         internal Desk ResolveSellerDesk()
         {
             var seller = SellerNick;
