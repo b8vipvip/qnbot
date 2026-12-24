@@ -185,3 +185,10 @@ The historical persistent parameter scope/key names (`shop-cloud`, `StoreRuleClo
 The image-knowledge save, legacy-migration, and bidirectional sync route implementations now consume normalized `data.shop_id` from the shared canonical request model. The model still accepts legacy `shop_key`, validates matching dual-field payloads and rejects missing/conflicting identity before route execution. The runtime sync header comparison also uses a canonical `header_shop_id` local variable.
 
 Existing SQL `shop_key` columns and query predicates are unchanged; response objects expose canonical `shop_id` alongside `shop_key` as a compatibility alias with the same ShopId value. This does not change authorization credentials, image IDs, revisions, SHA-256 deduplication, tombstones, or cursor semantics.
+
+
+## 2026-12-24 — Bot Web command claim helper
+
+The private `_command_rows` helper names its tenant argument and authorization-binding local as `shop_id` / `bound_shop_id`. The queued Knowledge V2 command JSON continues to read the historical `shop_key` property as a compatibility wire field, and the helper verifies that value equals the canonical ShopId argument before claiming. The runtime principal binding is checked again before atomic claim.
+
+No `bot_commands` schema, payload format, claim token, device association, command state transition, or historical command row is changed.
