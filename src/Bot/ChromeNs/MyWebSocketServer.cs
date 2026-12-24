@@ -638,7 +638,7 @@ namespace Bot.ChromeNs
                 return false;
             }
 
-            if (verifiedShop == null || string.IsNullOrWhiteSpace(verifiedShop.ShopId))
+            if (verifiedShop == null || string.IsNullOrWhiteSpace(verifiedShop.ShopKey))
             {
                 client.IsShopIdentityRetired = true;
                 Log.Info("standby当前登录身份缺少可验证ShopKey，保持非权威: expectedShopRef="
@@ -651,15 +651,15 @@ namespace Bot.ChromeNs
                 && !IsCurrentShopIdentityProbe(sessionId, expectedIdentityProbeGeneration.Value))
                 return false;
 
-            if (!string.Equals(verifiedShop.ShopId, shopKey, StringComparison.Ordinal))
+            if (!string.Equals(verifiedShop.ShopKey, shopKey, StringComparison.Ordinal))
             {
                 client.IsShopIdentityRetired = true;
                 // This also detaches the stale standby mapping. The next status event
                 // will bind the physical page to its newly verified ShopKey.
-                TryClaimShopSession(verifiedShop.ShopId, sessionId, expectedIdentityProbeGeneration);
+                TryClaimShopSession(verifiedShop.ShopKey, sessionId, expectedIdentityProbeGeneration);
                 Log.Info("standby登录身份已变化，拒绝按旧ShopKey晋升并等待重新绑定: expectedShopRef="
                     + DiagnosticRef("shop", shopKey)
-                    + ", actualShopRef=" + DiagnosticRef("shop", verifiedShop.ShopId)
+                    + ", actualShopRef=" + DiagnosticRef("shop", verifiedShop.ShopKey)
                     + ", sessionRef=" + DiagnosticRef("session", sessionId));
                 return false;
             }

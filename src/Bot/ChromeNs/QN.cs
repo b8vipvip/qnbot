@@ -242,7 +242,7 @@ namespace Bot.ChromeNs
                     var response = await client.SendPinnedTimiMsgAsync(buyer, text, dispatch =>
                     {
                         if (!ReferenceEquals(CDP, client) || client.IsInvalidated || client.IsShopIdentityRetired
-                            || !server.IsAuthoritativeShopSession(shop.ShopId, client.SessionId)) return false;
+                            || !server.IsAuthoritativeShopSession(shop.ShopKey, client.SessionId)) return false;
 
                         // The physical checkpoint must precede the transport action, not
                         // the response. A crash/echo while awaiting the response must be
