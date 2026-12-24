@@ -64,6 +64,8 @@ def test_store_rule_cloud_sync_is_per_shop_and_has_apply_backup():
     assert '"/api/runtime/v1/bot-web/store-rule-sync"' in client
     assert "Paths.GetBackupRoot(shop)" in client
     assert "StorePromptProfileService.ApplyCloudPayload" in client
+    assert "shop.ShopKey" not in service
+    assert "profiles[0].ShopId, shop.ShopId" in service
     assert "ProfileChanged" in service
     assert "BuildCloudPayload" in service
     assert "StoreRuleCloudSyncService.cs" in props
