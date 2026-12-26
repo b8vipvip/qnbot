@@ -206,7 +206,7 @@ namespace Bot.Knowledge
                 throw new InvalidOperationException("缺少当前店铺客服身份，已阻止历史扫描。");
             var shop = ShopContextLocator.ResolveCurrentOrBySellerNick(seller);
             if (shop == null || !shop.HasStableSellerId || string.IsNullOrWhiteSpace(shop.ShopKey))
-                throw new InvalidOperationException("当前店铺 ShopKey 不可用，已阻止历史扫描。");
+                throw new InvalidOperationException("当前店铺 ShopId 不可用，已阻止历史扫描。");
             var shopKey = shop.ShopKey;
             seller = shop.SellerNick;
             if (!ActiveBuyerScans.TryAdd(shopKey, 0))
@@ -248,10 +248,10 @@ namespace Bot.Knowledge
                 // ShopKey must own the exact authoritative WebSocket session.
                 var qn = ShopContextLocator.FindConnectedQnByShopKey(shopKey);
                 if (qn == null || qn.CDP == null || qn.Seller == null)
-                    throw new InvalidOperationException("无法绑定当前 ShopKey 的权威千牛会话，请登录该店铺并打开聊天。");
+                    throw new InvalidOperationException("无法绑定当前 ShopId 的权威千牛会话，请登录该店铺并打开聊天。");
                 var boundShop = ShopContextLocator.ResolveRuntimeBySeller(qn);
                 if (boundShop == null || !string.Equals(boundShop.ShopKey, shopKey, StringComparison.Ordinal))
-                    throw new InvalidOperationException("千牛会话登录身份与扫描窗口 ShopKey 不一致，已阻止读取历史消息。");
+                    throw new InvalidOperationException("千牛会话登录身份与扫描窗口 ShopId 不一致，已阻止读取历史消息。");
                 var scanCdp = qn.CDP;
                 var scanSessionId = scanCdp.SessionId;
                 Func<bool> isOriginalSession = () =>
@@ -711,11 +711,11 @@ namespace Bot.Knowledge
         {
             shopKey = (shopKey ?? string.Empty).Trim();
             if (shopKey.Length == 0)
-                throw new InvalidOperationException("历史聊天扫描缺少 ShopKey，已阻止跨店读取或写入。");
+                throw new InvalidOperationException("历史聊天扫描缺少 ShopId，已阻止跨店读取或写入。");
             var shop = ShopContextLocator.ResolveRuntimeByShopKey(shopKey);
             if (shop == null || !shop.HasStableSellerId
                 || !string.Equals(shop.ShopKey, shopKey, StringComparison.Ordinal))
-                throw new InvalidOperationException("历史聊天扫描无法解析精确 ShopKey，已阻止写入。");
+                throw new InvalidOperationException("历史聊天扫描无法解析精确 ShopId，已阻止写入。");
 
             using (ShopSettingsScope.Enter(shop))
             {
@@ -742,7 +742,7 @@ namespace Bot.Knowledge
             Action requireOriginalSession = () =>
             {
                 if (!isOriginalSession())
-                    throw new InvalidOperationException("历史扫描期间千牛会话或 ShopKey 已变化，已停止导入，避免跨店学习。");
+                    throw new InvalidOperationException("历史扫描期间千牛会话或 ShopId 已变化，已停止导入，避免跨店学习。");
             };
             requireOriginalSession();
 
