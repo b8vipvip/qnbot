@@ -360,7 +360,7 @@ namespace Bot.ChromeNs
 
             cancellationToken.ThrowIfCancellationRequested();
             ShopContext shop = null;
-            try { shop = ShopContextLocator.ResolveRuntimeByShopKey(item.ShopKey); }
+            try { shop = ShopContextLocator.ResolveRuntimeByShopId(item.ShopKey); }
             catch { shop = null; }
             var isVisionItem = item.VisionDecision != null
                 && item.VisionDecision.Kind == VisionDecisionKind.Vision;
@@ -397,7 +397,7 @@ namespace Bot.ChromeNs
             var previousQn = QN.FindExistingByShopKey(item.ShopKey);
             // A queued turn can reach pre-merge while its original CDP is being replaced.
             // Resolve only an authoritative owner of this ShopKey, with a bounded wait.
-            var connected = ShopContextLocator.FindConnectedQnByShopKey(item.ShopKey);
+            var connected = ShopContextLocator.FindConnectedQnByShopId(item.ShopKey);
             if (connected == null)
             {
                 var deadline = System.Diagnostics.Stopwatch.StartNew();
@@ -410,7 +410,7 @@ namespace Bot.ChromeNs
                     if (!Params.Robot.CanUseRobotReal || !Params.Robot.GetIsAutoReply())
                         return CanonicalPreMergeOutcome.Cancelled;
                     await Task.Delay(150, cancellationToken).ConfigureAwait(false);
-                    connected = ShopContextLocator.FindConnectedQnByShopKey(item.ShopKey);
+                    connected = ShopContextLocator.FindConnectedQnByShopId(item.ShopKey);
                 }
             }
             cancellationToken.ThrowIfCancellationRequested();
@@ -640,7 +640,7 @@ namespace Bot.ChromeNs
             var cutoff = dispatchedAt.AddMilliseconds(120);
             try
             {
-                var shop = ShopContextLocator.ResolveRuntimeByShopKey(item.ShopKey);
+                var shop = ShopContextLocator.ResolveRuntimeByShopId(item.ShopKey);
                 var canonicalSeller = shop == null ? string.Empty : (shop.SellerNick ?? string.Empty).Trim();
                 if (shop == null || canonicalSeller.Length == 0)
                 {
@@ -1843,7 +1843,7 @@ namespace Bot.ChromeNs
             ShopContext shop = null;
             try
             {
-                shop = burst == null ? null : ShopContextLocator.ResolveRuntimeByShopKey(burst.ShopKey);
+                shop = burst == null ? null : ShopContextLocator.ResolveRuntimeByShopId(burst.ShopKey);
             }
             catch (Exception ex)
             {
