@@ -56,7 +56,7 @@
         <div class="panel-head"><div><h2>消息处理日志</h2><p>按店铺跟踪“收到买家消息 → 开始获取答案 → AI/知识结果 → 发送确认/失败”，用于快速判断卡在哪一层。</p></div><button class="secondary" onclick="loadMessageTraces()">刷新</button></div>
         <div class="form-grid">
           <label>客户端 ID<input id="traceClientId" type="number" min="1" placeholder="全部"></label>
-          <label>店铺身份 ID（ShopId）<input id="traceShopKey" placeholder="例如 qn_xxx"></label>
+          <label>店铺身份 ID（ShopId）<input id="traceShopId" placeholder="例如 qn_xxx"></label>
           <label>客服<input id="traceSeller" placeholder="seller"></label>
           <label>买家<input id="traceBuyer" placeholder="buyer"></label>
           <label>状态<select id="traceStatus"><option value="">全部</option><option value="processing">处理中</option><option value="ready">答案就绪</option><option value="success">成功</option><option value="failed">失败</option><option value="cancelled">已取消</option></select></label>
@@ -160,7 +160,7 @@
 <div id="toast" class="toast hidden"></div>
 <script src="/static/console-startup-guard.js?v=1"></script>
 <script src="/static/app.js?v=3"></script>
-<script src="/static/message-traces.js?v=5"></script>
+<script src="/static/message-traces.js?v=6"></script>
 <script src="/static/ai-requests.js?v=1"></script>
 <script src="/static/version-update.js?v=5-direct-start"></script>
 <script src="/static/server-runtime-logs.js?v=1"></script>
