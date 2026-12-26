@@ -66,7 +66,7 @@ namespace Bot.Knowledge
             });
             header.Children.Add(new TextBlock
             {
-                Text = "将文字和图片整理为 Knowledge V2 结构化记录，按当前 ShopKey 去重并写入 V2 SQLite。只接受 V2 records 格式，不读取旧版知识数据。",
+                Text = "将文字和图片整理为 Knowledge V2 结构化记录，按当前 ShopId 去重并写入 V2 SQLite。只接受 V2 records 格式，不读取旧版知识数据。",
                 TextWrapping = TextWrapping.Wrap,
                 Foreground = Brushes.DimGray,
                 Margin = new Thickness(0, 4, 0, 0)
@@ -451,7 +451,7 @@ namespace Bot.Knowledge
                 _all = new List<KnowledgeV2GovernanceAuditEntry>();
                 _sessions = new List<ConversationSessionLearningReportView>();
                 _grid.ItemsSource = null;
-                _status.Text = "当前未确认店铺ShopKey，无法读取优化记录。";
+                _status.Text = "当前未确认店铺身份（ShopId），无法读取优化记录。";
                 return;
             }
             try
@@ -466,7 +466,7 @@ namespace Bot.Knowledge
                         ShopKeyGenerator.NormalizeFallbackNickname(_seller),
                         StringComparison.Ordinal);
                 if (!sellerMatches)
-                    throw new InvalidOperationException("卖家昵称与目标ShopKey不匹配。");
+                    throw new InvalidOperationException("卖家昵称与目标ShopId不匹配。");
 
                 using (ShopSettingsScope.Enter(shop))
                 {
