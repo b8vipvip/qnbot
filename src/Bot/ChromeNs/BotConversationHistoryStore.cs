@@ -784,8 +784,8 @@ namespace Bot.ChromeNs
                 if (shopKey.Length == 0 || seller.Length == 0 || buyer.Length == 0)
                     return false;
                 BackfillLegacyShopRows(shopKey, seller);
-                var shop = ShopContextLocator.ResolveRuntimeByShopKey(shopKey);
-                if (shop == null) return false;
+                var shop = ShopContextLocator.ResolveRuntimeByShopId(shopKey);
+                if (shop == null || !string.Equals(shop.ShopId, shopKey, StringComparison.Ordinal)) return false;
 
                 var fromTicks = from == DateTime.MinValue
                     ? DateTime.Now.AddDays(-RetentionDays).Ticks : from.Ticks;

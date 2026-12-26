@@ -58,9 +58,9 @@ namespace Bot.ChromeNs
             remaining = TimeSpan.Zero;
             reason = string.Empty;
             ShopContext shop = null;
-            try { shop = ShopContextLocator.ResolveRuntimeByShopKey(shopKey); }
+            try { shop = ShopContextLocator.ResolveRuntimeByShopId(shopKey); }
             catch { shop = null; }
-            if (shop == null || !string.Equals(shop.ShopKey, (shopKey ?? string.Empty).Trim(), StringComparison.Ordinal))
+            if (shop == null || !string.Equals(shop.ShopId, (shopKey ?? string.Empty).Trim(), StringComparison.Ordinal))
             {
                 reason = "shop_scope_unavailable";
                 return false;
@@ -103,7 +103,7 @@ namespace Bot.ChromeNs
             buyer = (buyer ?? string.Empty).Trim();
 
             if (shop == null || !shop.HasStableSellerId
-                || string.IsNullOrWhiteSpace(shop.ShopKey)
+                || string.IsNullOrWhiteSpace(shop.ShopId)
                 || !string.Equals(shop.SellerNick, seller, StringComparison.Ordinal)
                 || buyer.Length == 0)
             {
@@ -131,7 +131,7 @@ namespace Bot.ChromeNs
                     }
 
                     StateDocument state;
-                    if (!TryLoad(path, shop.ShopKey, out state))
+                    if (!TryLoad(path, shop.ShopId, out state))
                     {
                         reason = "state_unavailable";
                         return false;
@@ -209,7 +209,7 @@ namespace Bot.ChromeNs
                         + TimeSpan.FromMinutes(Math.Max(2, cooldownMinutes + 2)).Ticks;
 
                     string saveError;
-                    if (!TrySave(path, shop.ShopKey, state, out saveError))
+                    if (!TrySave(path, shop.ShopId, state, out saveError))
                     {
                         reason = "state_write_failed";
                         Log.ErrorWithMaxCount("AI不可用兜底冷却状态保存失败，已阻止发送: " + saveError, 10);
@@ -221,7 +221,7 @@ namespace Bot.ChromeNs
                         Path = path,
                         BuyerKey = buyerKey,
                         ReservationId = reservationId,
-                        ShopKey = shop.ShopKey,
+                        ShopKey = shop.ShopId,
                         CooldownMinutes = cooldownMinutes
                     };
                     return true;

@@ -188,7 +188,7 @@ def test_order_plan_master_switch_is_resolved_from_the_plan_shop_not_global_fall
         source.index("private static bool TryCreateBuyerFollowUpPlan")
     ]
 
-    resolve_shop = method.index("ShopContextLocator.ResolveRuntimeByShopKey(shopKey)")
+    resolve_shop = method.index("ShopContextLocator.ResolveRuntimeByShopId(shopKey)")
     scope = method.index("using (ShopSettingsScope.Enter(shop, false))")
     master_switch = method.index("botEnabledForShop = Params.Robot.CanUseRobotReal;")
     assert resolve_shop < scope < master_switch

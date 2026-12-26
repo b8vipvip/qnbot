@@ -243,7 +243,7 @@ namespace Bot.ChromeNs
             {
                 var current = ShopSettingsScope.Current;
                 if (!string.IsNullOrWhiteSpace(shopKey))
-                    shop = ShopContextLocator.ResolveRuntimeByShopKey(shopKey);
+                    shop = ShopContextLocator.ResolveRuntimeByShopId(shopKey);
                 else if (current != null)
                     shop = current;
                 else
@@ -254,15 +254,15 @@ namespace Bot.ChromeNs
                 Log.Info("订单自动回复已阻止：无法确认订单来源ShopKey: seller=" + seller + ", error=" + ex.Message);
                 return true;
             }
-            if (shop == null || string.IsNullOrWhiteSpace(shop.ShopKey)
+            if (shop == null || string.IsNullOrWhiteSpace(shop.ShopId)
                 || !string.Equals(shop.SellerNick, (seller ?? string.Empty).Trim(), StringComparison.Ordinal)
                 || (ShopSettingsScope.Current != null
-                    && !string.Equals(ShopSettingsScope.Current.ShopKey, shop.ShopKey, StringComparison.Ordinal)))
+                    && !string.Equals(ShopSettingsScope.Current.ShopId, shop.ShopId, StringComparison.Ordinal)))
             {
                 Log.Info("订单自动回复已阻止：订单来源卖家与ShopKey不匹配: seller=" + seller);
                 return true;
             }
-            shopKey = shop.ShopKey;
+            shopKey = shop.ShopId;
             bool botEnabledForShop;
             using (ShopSettingsScope.Enter(shop, false))
                 botEnabledForShop = Params.Robot.CanUseRobotReal;
@@ -320,7 +320,7 @@ namespace Bot.ChromeNs
 
             if (snapshot.EventType == OrderEventType.Created || snapshot.EventType == OrderEventType.Paid)
             {
-                var qn = ShopContextLocator.FindConnectedQnByShopKey(shopKey);
+                var qn = ShopContextLocator.FindConnectedQnByShopId(shopKey);
                 if (qn != null)
                 {
                     qn.EnqueueNewOrderAttention(snapshot);
@@ -1545,7 +1545,7 @@ namespace Bot.ChromeNs
                 OrderPlacedAutoReplyService.FinishExecution(plan, false, 0);
                 return;
             }
-            if (shop == null || !string.Equals(shop.ShopKey, plan.ShopKey, StringComparison.Ordinal)
+            if (shop == null || !string.Equals(shop.ShopId, plan.ShopKey, StringComparison.Ordinal)
                 || !string.Equals(shop.SellerNick, (plan.Seller ?? string.Empty).Trim(), StringComparison.Ordinal))
             {
                 Log.Info("下单自动回复已阻止：当前千牛实例与订单计划ShopKey不匹配。");
