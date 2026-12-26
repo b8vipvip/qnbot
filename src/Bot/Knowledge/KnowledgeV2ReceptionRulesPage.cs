@@ -367,7 +367,7 @@ namespace Bot.Knowledge
                 try
                 {
                     if (string.IsNullOrWhiteSpace(_shopKey))
-                        throw new InvalidOperationException("当前店铺缺少稳定 ShopKey。");
+                        throw new InvalidOperationException("当前店铺缺少稳定 ShopId。");
                     catalogJson = ReceptionWorkflowCatalogService.GetActiveJson(_seller, _shopKey);
                 }
                 catch (Exception ex) { catalogError = ex.Message; }
@@ -482,13 +482,13 @@ namespace Bot.Knowledge
         private ShopContext RequireShop()
         {
             if (string.IsNullOrWhiteSpace(_shopKey))
-                throw new InvalidOperationException("接待规则操作缺少精确 ShopKey。");
+                throw new InvalidOperationException("接待规则操作缺少精确 ShopId。");
             var shop = ShopContextLocator.ResolveRuntimeByShopKey(_shopKey);
             if (shop == null || !shop.HasStableSellerId
                 || !string.Equals(shop.ShopKey, _shopKey, StringComparison.Ordinal)
                 || (!DirectOrderIdentityResolver.IdentityEquals(shop.SellerNick, _seller)
                     && !DirectOrderIdentityResolver.IdentityEquals(shop.DisplayName, _seller)))
-                throw new InvalidOperationException("接待规则操作的 Seller/ShopKey 不匹配。");
+                throw new InvalidOperationException("接待规则操作的 Seller/ShopId 不匹配。");
             return shop;
         }
 
@@ -501,7 +501,7 @@ namespace Bot.Knowledge
         {
             if (string.IsNullOrWhiteSpace(_shopKey))
             {
-                _status.Text = "当前店铺缺少稳定 ShopKey，不能打开高级流程覆盖。";
+                _status.Text = "当前店铺缺少稳定 ShopId，不能打开高级流程覆盖。";
                 return;
             }
             var window = new Window
