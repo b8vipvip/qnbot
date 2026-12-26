@@ -73,7 +73,7 @@ namespace Bot.Knowledge
         {
             var shop = ShopContextLocator.ResolveCurrentOrBySellerNick((seller ?? "").Trim());
             if (shop == null || string.IsNullOrWhiteSpace(shop.ShopKey))
-                throw new InvalidOperationException("当前店铺 ShopKey 不可用，不能恢复历史扫描。");
+                throw new InvalidOperationException("当前店铺 ShopId 不可用，不能恢复历史扫描。");
             return Path.Combine(new ShopScopedPathProvider().GetLogRoot(shop),
                 "buyer-history-resume-private");
         }
