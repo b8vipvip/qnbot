@@ -166,3 +166,12 @@ Knowledge Center window creation and optimization-history tenant selection now u
 - Historical `shop_identity_key` response fields remain aliases carrying the exact same non-secret ShopId. `shop_key` in one-time credential responses remains the historical alias for the ShopAccessKey secret and is not an identity field.
 - The read-only identity-audit endpoint accepts `shop_id` as its canonical query parameter and retains `shop_identity_key` as a compatibility alias. If both are supplied, they must match or the request returns HTTP 422.
 - No authorization hashes, credential prefixes, runtime-principal IDs, SQLite columns, stored values or existing client request contracts are changed by this response/query normalization.
+
+
+## 2026-12-26 — Admin console provisions with canonical ShopId
+
+- The admin console reads `shop_id` as the canonical identity returned by the shop list, falling back to `shop_identity_key` only for older server responses.
+- Both discovered-shop authorization and explicit new-shop provisioning now send `shop_id` in the request body.
+- The server continues accepting `shop_identity_key` as a compatibility input alias and rejects mismatched dual values with HTTP 422.
+- One-time ShopAccessKey display/copy continues to prefer `shop_access_key` and falls back to the historical `shop_key` credential alias. That fallback is a secret credential only and is never used as the ShopId.
+- No SQLite schema, stored data, RuntimePrincipalId mapping, or credential lifecycle behavior is changed.
