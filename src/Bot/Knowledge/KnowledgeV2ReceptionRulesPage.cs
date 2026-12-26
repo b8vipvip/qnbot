@@ -485,7 +485,7 @@ namespace Bot.Knowledge
                 throw new InvalidOperationException("接待规则操作缺少精确 ShopId。");
             var shop = ShopContextLocator.ResolveRuntimeByShopKey(_shopKey);
             if (shop == null || !shop.HasStableSellerId
-                || !string.Equals(shop.ShopKey, _shopKey, StringComparison.Ordinal)
+                || !string.Equals(shop.ShopId, _shopKey, StringComparison.Ordinal)
                 || (!DirectOrderIdentityResolver.IdentityEquals(shop.SellerNick, _seller)
                     && !DirectOrderIdentityResolver.IdentityEquals(shop.DisplayName, _seller)))
                 throw new InvalidOperationException("接待规则操作的 Seller/ShopId 不匹配。");
