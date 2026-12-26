@@ -257,7 +257,7 @@ namespace Bot.ChromeNs
             {
                 try
                 {
-                    var shop = ShopContextLocator.ResolveRuntimeByShopKey(shopKey);
+                    var shop = ShopContextLocator.ResolveRuntimeByShopId(shopKey);
                     if (shop == null
                         || !string.Equals((shop.SellerNick ?? string.Empty).Trim(), (seller ?? string.Empty).Trim(), StringComparison.Ordinal))
                         return "内置话术（来源待核实）";
