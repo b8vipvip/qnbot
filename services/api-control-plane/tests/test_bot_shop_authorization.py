@@ -111,7 +111,8 @@ def test_server_issued_shopkey_resolves_to_legacy_data_identity(tmp_path):
     resolved = auth.resolve_shop_access_key(secret)
     assert resolved["id"] == 1
     assert resolved["shop_key"] == "qn_deterministic12"
-    assert resolved["auth_mode"] == "shop_key"
+    assert resolved["auth_mode"] == "shop_key"  # legacy compatibility value
+    assert resolved["auth_scheme"] == "shop_access_key"
 
 
 def test_unknown_and_disabled_shopkeys_are_rejected(tmp_path):
@@ -392,6 +393,7 @@ def test_legacy_bridge_allows_only_preexisting_unmigrated_binding(tmp_path):
     cp = setup(tmp_path)
     legacy = auth.sync_legacy_binding(1, "qn_deterministic12")
     assert legacy["auth_mode"] == "legacy_client_token"
+    assert legacy["auth_scheme"] == "legacy_client_token"
     assert legacy["id"] == 1
     with pytest.raises(HTTPException) as caught:
         auth.sync_legacy_binding(1, "qn_unclaimedshop12")
@@ -632,6 +634,7 @@ def test_shop_id_is_the_only_public_business_identity_and_credentials_are_separa
     session = auth.resolve_shop_identity("qn_deterministic12")
     assert session["shop_id"] == resolved["shop_id"]
     assert session["shop_key"] == resolved["shop_id"]
+    assert session["auth_scheme"] == "shop_web_session"
     assert "runtime_client_id" not in session
 
 
