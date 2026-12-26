@@ -78,7 +78,7 @@ namespace Bot.Knowledge
             shopKey = (shopKey ?? string.Empty).Trim();
             if (seller.Length == 0 || shopKey.Length == 0)
                 throw new InvalidOperationException("智能导入必须指定卖家和精确 ShopId。");
-            var shop = ShopContextLocator.ResolveRuntimeByShopKey(shopKey);
+            var shop = ShopContextLocator.ResolveRuntimeByShopId(shopKey);
             if (shop == null || !shop.HasStableSellerId
                 || !string.Equals(shop.ShopId, shopKey, StringComparison.Ordinal)
                 || (!DirectOrderIdentityResolver.IdentityEquals(shop.SellerNick, seller)

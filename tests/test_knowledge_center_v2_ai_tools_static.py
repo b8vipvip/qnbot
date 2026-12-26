@@ -108,7 +108,7 @@ def test_smart_import_pins_exact_shop_for_all_async_batches_and_add_only_writes(
     repo = read("src/Bot/Knowledge/KnowledgeEngineV2.Repository.cs")
     assert "new KnowledgeV2SmartImportPage(_owner, _seller, _shopId)" in records
     assert "service.ImportAsync(_seller, _shopKey, _data" in page
-    assert "ShopContextLocator.ResolveRuntimeByShopKey(shopKey)" in service
+    assert "ShopContextLocator.ResolveRuntimeByShopId(shopKey)" in service
     assert "!shop.HasStableSellerId" in service
     assert "shop.ShopId, shopKey, StringComparison.Ordinal" in service
     assert "DirectOrderIdentityResolver.IdentityEquals(shop.SellerNick, seller)" in service

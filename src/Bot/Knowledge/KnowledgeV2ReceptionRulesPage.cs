@@ -483,7 +483,7 @@ namespace Bot.Knowledge
         {
             if (string.IsNullOrWhiteSpace(_shopKey))
                 throw new InvalidOperationException("接待规则操作缺少精确 ShopId。");
-            var shop = ShopContextLocator.ResolveRuntimeByShopKey(_shopKey);
+            var shop = ShopContextLocator.ResolveRuntimeByShopId(_shopKey);
             if (shop == null || !shop.HasStableSellerId
                 || !string.Equals(shop.ShopId, _shopKey, StringComparison.Ordinal)
                 || (!DirectOrderIdentityResolver.IdentityEquals(shop.SellerNick, _seller)
