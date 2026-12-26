@@ -60,8 +60,8 @@ def test_ai_failure_fallback_is_exact_shop_scoped_and_rejects_stale_or_withdrawn
         source.index("private static bool IsRetryableStreamError")
     ]
 
-    assert "ShopContextLocator.ResolveRuntimeByShopKey(shopKey)" in method
-    assert "shop.ShopKey, shopKey.Trim(), StringComparison.Ordinal" in method
+    assert "ShopContextLocator.ResolveRuntimeByShopId(shopKey)" in method
+    assert "shop.ShopId, shopKey.Trim(), StringComparison.Ordinal" in method
     assert "shop.SellerNick, (seller ?? string.Empty).Trim(), StringComparison.Ordinal" in method
     assert "KnowledgeEngineV2Service.IsEnabled(seller)" in method
     assert "KnowledgeEngineV2Service.IsSnapshotReady(seller)" in method
@@ -182,8 +182,8 @@ def test_ai_upstream_outage_uses_shop_scoped_configured_fallback_text():
         client.index("private static string TryResolveAutoRuleFallback"):
         client.index("internal static bool IsV2OfflineFallbackCurrent")
     ]
-    assert "ShopContextLocator.ResolveRuntimeByShopKey(shopKey)" in helper
-    assert "shop.ShopKey, shopKey.Trim(), StringComparison.Ordinal" in helper
+    assert "ShopContextLocator.ResolveRuntimeByShopId(shopKey)" in helper
+    assert "shop.ShopId, shopKey.Trim(), StringComparison.Ordinal" in helper
     assert "shop.SellerNick" in helper
     assert "ShopSettingsScope.Enter(shop)" in helper
     assert "BotFeatureStore.GetAutoReplyRules()" in helper

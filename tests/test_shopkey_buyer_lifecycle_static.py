@@ -255,7 +255,7 @@ def test_delivery_echo_and_progress_ui_keys_use_explicit_shopkey():
     assert "SendDeliveryWatchdog.ConfirmObservedSellerEcho(seller, buyer, text, shopKey, message, receivedAt)" in bridge
     assert "string shopKey = null" in watchdog
     assert "var shop = ResolveShop(seller, shopKey);" in watchdog
-    assert "ResolveRuntimeByShopKey(shopKey)" in watchdog
+    assert "ResolveRuntimeByShopId(shopKey)" in watchdog
     assert "ScopeKey(seller, shopKey)" in watchdog
     assert "AnswerKey(seller, buyer, answer, shopKey)" in watchdog
     assert "SendDeliveryWatchdog.ExpectDelivery(" in progress
@@ -306,7 +306,7 @@ def test_delivery_watchdog_and_progress_fallback_never_merge_ambiguous_shops():
     watchdog = read("src/Bot/ChromeNs/SendDeliveryWatchdog.cs")
     progress = read("src/Bot/ChromeNs/ResponseProgressTracker.cs")
 
-    assert "FindConnectedQnByShopKey(shop.ShopKey)" in watchdog
+    assert "FindConnectedQnByShopId(shop.ShopId)" in watchdog
     assert "current.SellerNick" in watchdog
     assert '"unresolved:" + Guid.NewGuid().ToString("N")' in watchdog
     assert "current.SellerNick" in progress

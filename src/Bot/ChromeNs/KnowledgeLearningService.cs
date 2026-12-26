@@ -124,12 +124,12 @@ namespace Bot.ChromeNs
             ShopContext shop;
             try
             {
-                resolvedShopKey = ShopContextLocator.ResolveRuntimeBySeller(qn).ShopKey;
+                resolvedShopKey = ShopContextLocator.ResolveRuntimeBySeller(qn).ShopId;
                 shopKey = string.IsNullOrWhiteSpace(shopKey) ? resolvedShopKey : shopKey.Trim();
                 if (!string.Equals(shopKey, resolvedShopKey, StringComparison.Ordinal)) return;
                 if (qn.CDP != null && (qn.CDP.IsInvalidated || qn.CDP.IsShopIdentityRetired
                     || !string.Equals(qn.CDP.ShopKey, shopKey, StringComparison.Ordinal))) return;
-                shop = ShopContextLocator.ResolveRuntimeByShopKey(shopKey);
+                shop = ShopContextLocator.ResolveRuntimeByShopId(shopKey);
             }
             catch { return; }
 
@@ -399,9 +399,9 @@ namespace Bot.ChromeNs
                 IDisposable scope = null;
                 try
                 {
-                    var shop = ShopContextLocator.ResolveRuntimeByShopKey(shopKey);
+                    var shop = ShopContextLocator.ResolveRuntimeByShopId(shopKey);
                     if (shop == null
-                        || !string.Equals(shop.ShopKey, shopKey, StringComparison.Ordinal)
+                        || !string.Equals(shop.ShopId, shopKey, StringComparison.Ordinal)
                         || !string.Equals(shop.SellerNick, seller, StringComparison.Ordinal))
                         throw new InvalidOperationException("人工答案学习拒绝使用不匹配的ShopKey/Seller身份");
                     scope = ShopSettingsScope.Enter(shop);
@@ -777,7 +777,7 @@ namespace Bot.ChromeNs
         private static string ScopeKey()
         {
             var shop = ShopSettingsScope.Current;
-            return shop == null ? "legacy" : shop.ShopKey;
+            return shop == null ? "legacy" : shop.ShopId;
         }
 
         private static string AnswerKey(string seller, string buyer, string question, string answer)

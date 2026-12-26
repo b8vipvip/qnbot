@@ -55,7 +55,7 @@ def test_learning_dedup_sensitive_redaction_and_per_shop_save_lock():
     assert "ManualComparisons" in source
     assert "var comparisonKey = shopKey + \"|\"" in source
     assert "ManualComparisons.TryRemove(comparisonKey" in source
-    assert "ShopContextLocator.ResolveRuntimeByShopKey(shopKey)" in source
+    assert "ShopContextLocator.ResolveRuntimeByShopId(shopKey)" in source
     assert "ShopSettingsScope.Enter(shop)" in source
     assert "[手机号]" in source
     assert "[API_KEY]" in source
