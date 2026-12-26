@@ -360,3 +360,9 @@ def test_conversation_timeline_never_uses_a_shared_seller_only_fallback_when_sho
     assert "ResolveShop(seller)" in scope
     assert '"unresolved:" + Guid.NewGuid().ToString("N")' in scope
     assert '"legacy-" + StableHash((seller ?? string.Empty).Trim())' not in scope
+
+
+def test_reply_preset_source_label_resolves_shop_scope_by_canonical_shop_id():
+    preset = read("src/Bot/ChromeNs/BotReplyPresetService.cs")
+    assert "ResolveRuntimeByShopId(shopKey)" in preset
+    assert "ResolveRuntimeByShopKey(" not in preset
