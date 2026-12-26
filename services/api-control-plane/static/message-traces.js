@@ -38,7 +38,7 @@ function traceQuery(){
   const query=new URLSearchParams();
   const fields=[
     ["client_id","traceClientId"],
-    ["shop_key","traceShopKey"],
+    ["shop_id","traceShopId"],
     ["seller","traceSeller"],
     ["buyer","traceBuyer"],
     ["status","traceStatus"],
@@ -133,7 +133,7 @@ async function viewMessageConversation(index){
   if(!dialog.open)dialog.showModal();
   const query=new URLSearchParams({
     client_id:String(row.client_id||""),
-    shop_key:String(row.shop_key||""),
+    shop_id:String(row.shop_id||row.shop_key||""),
     seller:String(row.seller||""),
     buyer:String(row.buyer||""),
     conversation_date:String(row.conversation_date||"")
@@ -154,7 +154,7 @@ function exportMessageConversation(index){
   if(!row)return;
   const query=new URLSearchParams({
     client_id:String(row.client_id||""),
-    shop_key:String(row.shop_key||""),
+    shop_id:String(row.shop_id||row.shop_key||""),
     seller:String(row.seller||""),
     buyer:String(row.buyer||""),
     conversation_date:String(row.conversation_date||"")
@@ -171,7 +171,7 @@ function exportMessageConversations(){
   const query=new URLSearchParams();
   const windowEl=$("traceExportWindow");
   query.set("window",windowEl?String(windowEl.value||"1d"):"1d");
-  [["client_id","traceClientId"],["shop_key","traceShopKey"],["seller","traceSeller"],["status","traceStatus"]].forEach(([key,id])=>{
+  [["client_id","traceClientId"],["shop_id","traceShopId"],["seller","traceSeller"],["status","traceStatus"]].forEach(([key,id])=>{
     const el=$(id);const value=el?String(el.value||"").trim():"";
     if(value)query.set(key,value);
   });
@@ -200,7 +200,7 @@ async function exportMessageConversationPackages(){
     const windowEl=$("traceExportWindow");
     query.set("window",windowEl?String(windowEl.value||"1d"):"1d");
   }
-  [["client_id","traceClientId"],["shop_key","traceShopKey"],["seller","traceSeller"],["buyer","traceBuyer"],["status","traceStatus"],["trace_id","traceId"]].forEach(([key,id])=>{
+  [["client_id","traceClientId"],["shop_id","traceShopId"],["seller","traceSeller"],["buyer","traceBuyer"],["status","traceStatus"],["trace_id","traceId"]].forEach(([key,id])=>{
     const el=$(id);const value=el?String(el.value||"").trim():"";
     if(value)query.set(key,value);
   });
@@ -238,7 +238,7 @@ function filterTrace(traceId){
 }
 
 function clearTraceFilters(){
-  ["traceClientId","traceShopKey","traceSeller","traceBuyer","traceId"].forEach(id=>{const el=$(id);if(el)el.value=""});
+  ["traceClientId","traceShopId","traceSeller","traceBuyer","traceId"].forEach(id=>{const el=$(id);if(el)el.value=""});
   const status=$("traceStatus");if(status)status.value="";
   loadMessageTraces().catch(err=>toast(err.message));
 }
