@@ -79,7 +79,7 @@ def test_evidence_ledger_requires_stable_seller_identity_and_nonempty_shopkey():
     ]
 
     assert "ShopContextLocator.ResolveRuntimeByShopKey(shopKey)" in path
-    assert "string.Equals(shop.ShopKey, shopKey, StringComparison.Ordinal)" in path
+    assert "string.Equals(shop.ShopId, shopKey, StringComparison.Ordinal)" in path
     assert "!shop.HasStableSellerId" in path
     assert "拒绝证据写入" in path
 
