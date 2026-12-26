@@ -16,6 +16,7 @@ def test_order_reply_plans_resolve_and_compare_canonical_shop_id():
     assert "ShopSettingsScope.Current.ShopId, shop.ShopId" in source
 
 
+# Serialized ShopKey names are retained for compatibility; runtime ownership is ShopId.
 def test_ai_unavailable_fallback_cooldown_state_is_partitioned_by_shop_id():
     source = read("src/Bot/ChromeNs/AiUnavailableFallbackThrottleService.cs")
     assert "ResolveRuntimeByShopId(shopKey)" in source
