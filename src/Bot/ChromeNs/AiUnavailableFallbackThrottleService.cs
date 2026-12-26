@@ -58,9 +58,9 @@ namespace Bot.ChromeNs
             remaining = TimeSpan.Zero;
             reason = string.Empty;
             ShopContext shop = null;
-            try { shop = ShopContextLocator.ResolveRuntimeByShopKey(shopKey); }
+            try { shop = ShopContextLocator.ResolveRuntimeByShopId(shopKey); }
             catch { shop = null; }
-            if (shop == null || !string.Equals(shop.ShopKey, (shopKey ?? string.Empty).Trim(), StringComparison.Ordinal))
+            if (shop == null || !string.Equals(shop.ShopId, (shopKey ?? string.Empty).Trim(), StringComparison.Ordinal))
             {
                 reason = "shop_scope_unavailable";
                 return false;
