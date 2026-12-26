@@ -421,3 +421,9 @@ def test_hard_cancel_checkpoints_captured_generation_not_a_turn_accepted_by_call
     assert cancel.index("cancelledGeneration = state.Generation;") < cancel.index("cts.Cancel();")
     assert "GetSnapshot(" not in cancel
     assert "cancelledGeneration, BuyerSessionAgentState.Cancelled, reason);" in cancel
+
+
+def test_vision_message_decisions_resolve_runtime_context_by_shop_id():
+    decision = read("src/Bot/ChromeNs/VisionMessageDecision.cs")
+    assert "ResolveRuntimeByShopKey" not in decision
+    assert decision.count("ResolveRuntimeByShopId(") == 3
