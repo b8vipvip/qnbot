@@ -182,3 +182,11 @@ def test_every_reception_evidence_entry_point_carries_exact_shopkey():
     assert "task.ShopId, task.SellerNick, task.BuyerNick, task.MessageKey" in vision
     assert "burst.ShopKey, burst.SellerNick, burst.BuyerNick, recent.Item.MessageKey" in followup
     assert page.count("ReceptionEvidenceLedger.GetAuditJson(_seller, _shopKey)") == 2
+
+
+def test_vision_request_service_validates_exact_canonical_shop_id():
+    vision = source("src/Bot/ChromeNs/VisionRequestService.cs")
+    assert "ResolveRuntimeByShopId" in vision
+    assert "shop.ShopKey" not in vision
+    assert "string.Equals(shop.ShopId, shopKey, StringComparison.Ordinal)" in vision
+    assert "string.Equals(shop.ShopId, burst.ShopKey, StringComparison.Ordinal)" in vision
