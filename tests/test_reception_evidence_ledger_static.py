@@ -7,7 +7,7 @@ def source(path):
 
 def test_event_ledger_is_shop_scoped_atomic_and_deduplicated():
     code=source("src/Bot/ChromeNs/ReceptionEvidenceLedger.cs")
-    assert "ShopContextLocator.ResolveRuntimeByShopKey(shopKey)" in code
+    assert "ShopContextLocator.ResolveRuntimeByShopId(shopKey)" in code
     assert "ShopSettingsScope.Current" not in code
     assert 'Path.Combine(parent, "reception-evidence-ledger.json")' in code
     assert "CrossProcessAtomicStateFile.Acquire" in code
@@ -78,7 +78,7 @@ def test_evidence_ledger_requires_stable_seller_identity_and_nonempty_shopkey():
         code.index("/// <summary>", code.index("private static string PathForShopKey"))
     ]
 
-    assert "ShopContextLocator.ResolveRuntimeByShopKey(shopKey)" in path
+    assert "ShopContextLocator.ResolveRuntimeByShopId(shopKey)" in path
     assert "string.Equals(shop.ShopId, shopKey, StringComparison.Ordinal)" in path
     assert "!shop.HasStableSellerId" in path
     assert "拒绝证据写入" in path
@@ -174,7 +174,7 @@ def test_every_reception_evidence_entry_point_carries_exact_shopkey():
     page = source("src/Bot/Knowledge/KnowledgeV2ReceptionAuditPage.cs")
 
     assert "PathForShopKey(string seller, string shopKey)" in ledger
-    assert "ShopContextLocator.ResolveRuntimeByShopKey(shopKey)" in ledger
+    assert "ShopContextLocator.ResolveRuntimeByShopId(shopKey)" in ledger
     assert "string.Equals(shop.SellerNick, seller, StringComparison.OrdinalIgnoreCase)" in ledger
     assert "PathForSeller(" not in ledger
     assert "RecordDeliveredEvidenceRequest(shopKey, seller, buyer, text)" in policy
