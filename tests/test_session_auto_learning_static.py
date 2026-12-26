@@ -129,7 +129,7 @@ def test_learning_history_refresh_is_typed_and_shop_scoped():
     assert 'internal static async Task<ConversationHistoryRefreshResult> RefreshLearningHistoryCompleteAsync(' in ctx
     assert 'RefreshRemoteHistoryCompleteAsync(' in bridge
     assert 'method.Invoke(null, new[] { state, seller, buyer, ccode })' not in bridge
-    assert 'ShopContextLocator.ResolveRuntimeByShopKey(shopKey)' in ctx
+    assert 'ShopContextLocator.ResolveRuntimeByShopId(shopKey)' in ctx
     assert 'LearningHistoryPageSize = 100' in ctx
     assert 'LearningHistoryMaxPages = 200' in ctx
 
