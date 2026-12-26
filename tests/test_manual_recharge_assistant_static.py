@@ -177,7 +177,7 @@ def test_manual_recharge_uses_exact_shop_scope_and_guards_sms_charge_and_reply_s
         service.index("private static async Task StopAndHandoffAsync")
     ]
 
-    assert "ShopContextLocator.ResolveRuntimeByShopKey(item.ShopKey)" in start
+    assert "ShopContextLocator.ResolveRuntimeByShopId(item.ShopKey)" in start
     assert "sourceServer.IsAuthoritativeShopSession(shop.ShopId, sourceClient.SessionId)" in start
     assert "TryFindRecentRedeemCode(seller, buyer, shop.ShopId, out orderId)" in start
     assert "GetRecentTurns(seller, buyer, string.Empty, 24, shopKey)" in service
