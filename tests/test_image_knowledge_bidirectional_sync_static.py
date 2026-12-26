@@ -147,8 +147,8 @@ def test_sync_preserves_local_edits_and_deletes_that_race_with_cloud_responses()
     assert "local.UpdatedAtTicks > cloudUpdatedAt || localContentChanged" in upsert
     assert "localDelete != null && localDelete.SyncDirty" in upsert
     assert "localDelete.DeletedAtTicks > cloudUpdatedAt" not in upsert
-    assert "Save(shop.ShopKey, seller, entry, temp)" in upsert
-    assert upsert.index("lock (Sync)") < upsert.index("Save(shop.ShopKey, seller, entry, temp)")
+    assert "Save(shop.ShopId, seller, entry, temp)" in upsert
+    assert upsert.index("lock (Sync)") < upsert.index("Save(shop.ShopId, seller, entry, temp)")
     assert "set Enabled=?,SyncDirty=0,CloudRevision=?" in upsert
     assert "cloudEnabled ? 1 : 0" in upsert
     assert "IsStaleCloudImageRevision(old.CloudRevision, revision)" in delete
@@ -417,7 +417,7 @@ def test_image_save_and_remote_delete_commit_row_and_tombstone_as_single_sqlite_
     assert "delete from VisualImageKnowledgeEntry" in delete
     assert "DbHelper.Db.RunInTransaction(conn =>" in remote_delete
     assert "ImageSha256" in remote_delete
-    assert "TryDeleteManagedImageIfUnreferenced(old.ImagePath, GetImageDirectory(shop), shop.ShopKey)" in remote_delete
+    assert "TryDeleteManagedImageIfUnreferenced(old.ImagePath, GetImageDirectory(shop), shop.ShopId)" in remote_delete
 
 
 def test_reusing_deleted_image_id_carries_tombstone_revision_into_explicit_restore():
@@ -647,7 +647,7 @@ def test_cloud_image_rekey_retires_old_local_identity_through_revoke_outbox():
     service = read("src/Bot/ChromeNs/VisualImageKnowledgeService.cs")
     rekey = service.split("private static void RekeyLocalDuplicateForCloudUpsert", 1)[1].split("private static void ReconcilePendingDeletedImageKnowledge", 1)[0]
     assert "insert or replace into VisualImageKnowledgeSyncTombstone" in rekey
-    assert "localId, shop.ShopKey, seller, imageSha256" in rekey
+    assert "localId, shop.ShopId, seller, imageSha256" in rekey
     assert "SyncDirty,CloudRevision,DependentKnowledgeRevoked,IdentityRetiredOnly) values(?,?,?,?,?,0,?,0,1)" in rekey
     assert "ReconcilePendingDeletedImageKnowledge(shop);" in service
 
@@ -805,3 +805,13 @@ def test_image_sync_blob_hash_deduplication_remains_shop_scoped():
     assert "WHERE client_id=? AND shop_key=? AND id=?" in api
     assert "where ImageSha256=? and ShopKey=? and Seller=? limit 1" in service
     assert "ShopKey=? and Seller=?" in service
+
+
+def test_visual_image_knowledge_uses_canonical_shop_id_for_context_bound_storage_and_sync():
+    service = read("src/Bot/ChromeNs/VisualImageKnowledgeService.cs")
+    assert "shop.ShopKey" not in service
+    assert "shop.ShopId" in service
+    # Historical entity/database/JSON field names remain compatibility contracts.
+    assert "entry.ShopKey = shop.ShopId" in service
+    assert '["shop_key"] = shop.ShopId' in service
+    assert 'response["shop_key"]' in service
