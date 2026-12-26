@@ -815,3 +815,14 @@ def test_visual_image_knowledge_uses_canonical_shop_id_for_context_bound_storage
     assert "entry.ShopKey = shop.ShopId" in service
     assert '["shop_key"] = shop.ShopId' in service
     assert 'response["shop_key"]' in service
+
+
+def test_image_knowledge_scope_uses_canonical_shop_id_helper_and_legacy_alias():
+    api = read("services/api-control-plane/bot_web_conversation_knowledge.py")
+    assert "def _require_image_shop_id_scope(runtime_principal_id: int, shop_id: str, seller: str, conn=None)" in api
+    assert "def _require_image_shop_scope(client_id: int, shop_key: str, seller: str, conn=None)" in api
+    assert "return _require_image_shop_id_scope(client_id, shop_key, seller, conn)" in api
+    assert "runtime_principal_id" in api
+    assert "shop_id" in api
+    assert "WHERE shop_identity_key=?" in api
+    assert "WHERE client_id=? AND shop_key=?" in api
