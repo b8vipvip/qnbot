@@ -406,16 +406,16 @@ namespace Bot.ChromeNs
                 {
                     var normalizedShopKey = shopKey.Trim();
                     if (currentShop != null
-                        && !string.Equals(currentShop.ShopKey, normalizedShopKey, StringComparison.Ordinal))
+                        && !string.Equals(currentShop.ShopId, normalizedShopKey, StringComparison.Ordinal))
                     {
                         Log.ErrorWithMaxCount("消息处理追踪因异步 ShopId 作用域不匹配而拒绝写入: current="
-                            + MyWebSocketServer.DiagnosticRef("shop", currentShop.ShopKey)
+                            + MyWebSocketServer.DiagnosticRef("shop", currentShop.ShopId)
                             + ", requested=" + MyWebSocketServer.DiagnosticRef("shop", normalizedShopKey), 20);
                         return;
                     }
                     shop = currentShop ?? ShopContextLocator.ResolveRuntimeByShopKey(normalizedShopKey);
                     if (shop == null
-                        || !string.Equals(shop.ShopKey, normalizedShopKey, StringComparison.Ordinal))
+                        || !string.Equals(shop.ShopId, normalizedShopKey, StringComparison.Ordinal))
                     {
                         Log.ErrorWithMaxCount("消息处理追踪无法解析精确 ShopId，拒绝写入: "
                             + MyWebSocketServer.DiagnosticRef("shop", normalizedShopKey), 20);
@@ -432,18 +432,18 @@ namespace Bot.ChromeNs
                 Log.ErrorWithMaxCount("消息处理追踪店铺上下文解析失败: " + ex.GetType().Name, 20);
                 return;
             }
-            if (shop == null || string.IsNullOrWhiteSpace(shop.ShopKey))
+            if (shop == null || string.IsNullOrWhiteSpace(shop.ShopId))
             {
                 Log.ErrorWithMaxCount("消息处理追踪缺少稳定店铺身份，事件未入队。", 20);
                 return;
             }
 
-            var key = shop.ShopKey + "|" + seller + "|" + buyer;
+            var key = shop.ShopId + "|" + seller + "|" + buyer;
             if (string.IsNullOrWhiteSpace(turnKey))
-                turnKey = ResponseProgressTracker.ResolveCurrentTraceTurnKey(seller, buyer, shop.ShopKey);
+                turnKey = ResponseProgressTracker.ResolveCurrentTraceTurnKey(seller, buyer, shop.ShopId);
             else
             {
-                var expectedTurnPrefix = shop.ShopKey + "#" + seller + "#" + buyer + "#turn:";
+                var expectedTurnPrefix = shop.ShopId + "#" + seller + "#" + buyer + "#turn:";
                 if (!turnKey.StartsWith(expectedTurnPrefix, StringComparison.Ordinal))
                 {
                     Log.ErrorWithMaxCount("消息处理追踪拒绝与当前店铺/买家不匹配的turn身份。", 20);
@@ -486,7 +486,7 @@ namespace Bot.ChromeNs
                     };
                 });
 
-            var state = States.GetOrAdd(shop.ShopKey, _ => new ShopTraceState { Shop = shop });
+            var state = States.GetOrAdd(shop.ShopId, _ => new ShopTraceState { Shop = shop });
             state.Shop = shop;
             state.Pending.Enqueue(new TraceItem
             {
@@ -530,11 +530,11 @@ namespace Bot.ChromeNs
                     try
                     {
                         var shop = ShopContextLocator.ResolveRuntimeByShopKey(row.ShopKey);
-                        if (shop == null || !string.Equals(shop.ShopKey, row.ShopKey, StringComparison.Ordinal)
+                        if (shop == null || !string.Equals(shop.ShopId, row.ShopKey, StringComparison.Ordinal)
                             ) continue;
-                        var state = States.GetOrAdd(shop.ShopKey, _ => new ShopTraceState { Shop = shop });
+                        var state = States.GetOrAdd(shop.ShopId, _ => new ShopTraceState { Shop = shop });
                         state.Shop = shop;
-                        durableShops.Add(shop.ShopKey);
+                        durableShops.Add(shop.ShopId);
                     }
                     catch (Exception ex)
                     {
@@ -543,7 +543,7 @@ namespace Bot.ChromeNs
                 }
                 foreach (var state in States.Values)
                 {
-                    if (state == null || (state.Pending.IsEmpty && !durableShops.Contains(state.Shop.ShopKey))) continue;
+                    if (state == null || (state.Pending.IsEmpty && !durableShops.Contains(state.Shop.ShopId))) continue;
                     QueueSync(state);
                 }
             }
@@ -622,12 +622,12 @@ namespace Bot.ChromeNs
             {
                 // Bind this upload to one immutable shop snapshot across awaits.
                 var uploadShop = state.Shop;
-                foreach (var row in SendDeliveryWatchdog.ReadUnuploadedReplies(uploadShop.ShopKey, uploadShop.SellerNick, 100))
+                foreach (var row in SendDeliveryWatchdog.ReadUnuploadedReplies(uploadShop.ShopId, uploadShop.SellerNick, 100))
                 {
                     if (IsOperatorSource(row.Source))
                     {
                         // Explicit operator-authored sends are not Bot messages.
-                        SendDeliveryWatchdog.AcknowledgeReplyTraces(uploadShop.ShopKey, new[] { row.Id });
+                        SendDeliveryWatchdog.AcknowledgeReplyTraces(uploadShop.ShopId, new[] { row.Id });
                         continue;
                     }
                     var events = BuildSentReplyEvents(row);
@@ -669,8 +669,8 @@ namespace Bot.ChromeNs
                     request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
                     request.Headers.TryAddWithoutValidation("Accept", "application/json");
                     request.Headers.TryAddWithoutValidation("User-Agent", "qianniu-bot-processing-trace/1.0");
-                    request.Headers.TryAddWithoutValidation("X-Shop-Id", uploadShop.ShopKey);
-                    request.Headers.TryAddWithoutValidation("X-Shop-Key", uploadShop.ShopKey);
+                    request.Headers.TryAddWithoutValidation("X-Shop-Id", uploadShop.ShopId);
+                    request.Headers.TryAddWithoutValidation("X-Shop-Key", uploadShop.ShopId);
                     request.Content = new StringContent(payload.ToString(Formatting.None), Encoding.UTF8, "application/json");
                     using (var response = await http.SendAsync(request))
                     {
@@ -679,11 +679,11 @@ namespace Bot.ChromeNs
                             throw new InvalidOperationException("HTTP " + (int)response.StatusCode + " " + Safe(body, 500));
                         var acknowledgement = JObject.Parse(body);
                         if (acknowledgement.Value<bool?>("ok") != true
-                            || !string.Equals(acknowledgement.Value<string>("shop_key"), uploadShop.ShopKey, StringComparison.Ordinal))
+                            || !string.Equals(acknowledgement.Value<string>("shop_key"), uploadShop.ShopId, StringComparison.Ordinal))
                             throw new InvalidOperationException("消息处理日志服务端确认与当前 ShopId 不匹配。");
                         // Server INSERT OR IGNORE uses stable event IDs. If acknowledgement
                         // persistence fails or the process dies, replay is idempotent.
-                        SendDeliveryWatchdog.AcknowledgeReplyTraces(uploadShop.ShopKey, durableIds);
+                        SendDeliveryWatchdog.AcknowledgeReplyTraces(uploadShop.ShopId, durableIds);
                     }
                 }
             }
