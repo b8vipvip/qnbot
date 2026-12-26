@@ -9,7 +9,7 @@ def test_generic_reception_caption_still_binds_when_finder_has_exact_shopkey():
     # The native caption can be generic while QnAccountFinder has already resolved
     # the HWND to one canonical ShopKey using stable TargetId evidence.
     assert "if (desk != null && !string.IsNullOrWhiteSpace(chatWnd.ShopKey))" in scanner
-    assert "ShopContextLocator.ResolveRuntimeByShopKey(chatWnd.ShopKey)" in scanner
+    assert "ShopContextLocator.ResolveRuntimeByShopId(chatWnd.ShopKey)" in scanner
     assert '"native-window-shopkey-identity", chatWnd.ShopKey' in scanner
     assert "canonicalSeller" in scanner
 
