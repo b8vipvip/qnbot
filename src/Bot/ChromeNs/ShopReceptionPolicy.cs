@@ -84,9 +84,9 @@ namespace Bot.ChromeNs
             if (seller.Length == 0 || shopKey.Length == 0) return false;
             try
             {
-                var shop = ShopContextLocator.ResolveRuntimeByShopKey(shopKey);
+                var shop = ShopContextLocator.ResolveRuntimeByShopId(shopKey);
                 if (shop == null || !shop.HasStableSellerId
-                    || !string.Equals(shop.ShopKey, shopKey, StringComparison.Ordinal)
+                    || !string.Equals(shop.ShopId, shopKey, StringComparison.Ordinal)
                     || !string.Equals(shop.SellerNick, seller, StringComparison.OrdinalIgnoreCase))
                     return false;
                 using (ShopSettingsScope.Enter(shop)) return Applies(seller);
@@ -107,7 +107,7 @@ namespace Bot.ChromeNs
             try
             {
                 shop = ResolveShopForSeller(seller);
-                if (shop == null || string.IsNullOrWhiteSpace(shop.ShopKey) || !shop.HasStableSellerId)
+                if (shop == null || string.IsNullOrWhiteSpace(shop.ShopId) || !shop.HasStableSellerId)
                     return false;
             }
             catch (Exception ex)
@@ -116,7 +116,7 @@ namespace Bot.ChromeNs
                 return false;
             }
 
-            var cacheKey = shop.ShopKey;
+            var cacheKey = shop.ShopId;
             // The cache is shared by multiple Bot processes indirectly through the
             // same profile file. Compare its on-disk revision before reusing a match,
             // so a disable/product-scope change from another process takes effect now.
@@ -194,9 +194,9 @@ namespace Bot.ChromeNs
             ShopContext shop;
             try
             {
-                shop = ShopContextLocator.ResolveRuntimeByShopKey(shopKey);
+                shop = ShopContextLocator.ResolveRuntimeByShopId(shopKey);
                 if (shop == null || !shop.HasStableSellerId
-                    || !string.Equals(shop.ShopKey, shopKey, StringComparison.Ordinal)
+                    || !string.Equals(shop.ShopId, shopKey, StringComparison.Ordinal)
                     || !string.Equals(shop.SellerNick, seller, StringComparison.OrdinalIgnoreCase))
                     throw new InvalidOperationException("Seller/ShopKey身份不匹配");
             }
@@ -293,9 +293,9 @@ namespace Bot.ChromeNs
             }
             try
             {
-                var shop = ShopContextLocator.ResolveRuntimeByShopKey(shopKey);
+                var shop = ShopContextLocator.ResolveRuntimeByShopId(shopKey);
                 if (shop == null || !shop.HasStableSellerId
-                    || !string.Equals(shop.ShopKey, shopKey, StringComparison.Ordinal)
+                    || !string.Equals(shop.ShopId, shopKey, StringComparison.Ordinal)
                     || !string.Equals(shop.SellerNick, seller, StringComparison.OrdinalIgnoreCase))
                 {
                     reason = "Seller/ShopKey身份不匹配，拒绝发送接待流程回复";
