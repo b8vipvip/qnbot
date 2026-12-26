@@ -77,6 +77,18 @@ jobs:
           set -Eeuo pipefail
           mkdir -p /tmp/gptauto-repair
           gh run view "$FAILED_RUN_ID" --repo "$REPOSITORY" --log-failed > /tmp/gptauto-repair/failed-full.log 2>&1 || true
+          run_row="$(gh api "repos/$REPOSITORY/actions/runs/$FAILED_RUN_ID" 2>/dev/null || echo '{}')"
+          jobs_row="$(gh api "repos/$REPOSITORY/actions/runs/$FAILED_RUN_ID/jobs?per_page=100" 2>/dev/null || echo '{"jobs":[]}')"
+          {
+            echo "[Run]"
+            jq -r '"name=\(.name // "") workflow_id=\(.workflow_id // "") event=\(.event // "") status=\(.status // "") conclusion=\(.conclusion // "") head_sha=\(.head_sha // "") run_attempt=\(.run_attempt // 1)"' <<<"$run_row"
+            echo "[Failed jobs]"
+            jq -r '.jobs[]? | select(.conclusion == "failure" or .conclusion == "timed_out" or .conclusion == "startup_failure") | "job=\(.name) conclusion=\(.conclusion) id=\(.id)"' <<<"$jobs_row"
+            jq -r '.jobs[]? | select(.conclusion == "failure" or .conclusion == "timed_out" or .conclusion == "startup_failure") | .steps[]? | select(.conclusion == "failure" or .conclusion == "timed_out" or .conclusion == "startup_failure") | "step=\(.name) conclusion=\(.conclusion) number=\(.number)"' <<<"$jobs_row"
+            echo "[Failed log]"
+          } > /tmp/gptauto-repair/evidence-header.log
+          cat /tmp/gptauto-repair/evidence-header.log /tmp/gptauto-repair/failed-full.log > /tmp/gptauto-repair/failed-full.log.with-header
+          mv /tmp/gptauto-repair/failed-full.log.with-header /tmp/gptauto-repair/failed-full.log
           tail -c 80000 /tmp/gptauto-repair/failed-full.log > /tmp/gptauto-repair/failed.log
           {
             echo "# GPTAuto tiered repair"

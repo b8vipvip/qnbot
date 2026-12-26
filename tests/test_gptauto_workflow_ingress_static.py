@@ -559,6 +559,19 @@ def test_gptauto_registry_preserves_corrupt_history_and_uses_atomic_replace():
     assert "os.replace(temp_path,path)" in register
     assert "temp_path.unlink(missing_ok=True)" in register
 
+def test_tiered_repair_collects_run_and_failed_job_metadata_when_logs_are_empty():
+    repair = read(".github/workflows/gptauto-repair.yml")
+
+    evidence = repair[
+        repair.index("- name: Collect bounded failed-run evidence"):
+        repair.index("- name: Tier 1 - deterministic repair engine")
+    ]
+    assert 'gh api "repos/$REPOSITORY/actions/runs/$FAILED_RUN_ID"' in evidence
+    assert 'jobs?per_page=100' in evidence
+    assert '[Failed jobs]' in evidence
+    assert '[Failed log]' in evidence
+    assert "tail -c 80000" in evidence
+
 def test_reconcile_accepts_a_published_descendant_release_for_an_ancestor_merge():
     reconcile = read(".github/workflows/gptauto-reconcile.yml")
     release_proof = reconcile[
