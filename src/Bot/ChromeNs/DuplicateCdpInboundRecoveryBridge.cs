@@ -691,7 +691,7 @@ namespace Bot.ChromeNs
 
             // Resolve the receiver only from the ShopKey that was bound to this physical
             // WebSocket. Seller nickname is diagnostic data and must never choose a QN.
-            var qn = ShopContextLocator.FindConnectedQnByShopKey(shopKey);
+            var qn = ShopContextLocator.FindConnectedQnByShopId(shopKey);
             var target = qn == null ? null : qn.CDP;
             if (target == null || target.IsInvalidated || target.IsShopIdentityRetired
                 || !server.IsAuthoritativeShopSession(shopKey, target.SessionId))
