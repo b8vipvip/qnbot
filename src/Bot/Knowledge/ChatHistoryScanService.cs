@@ -712,9 +712,9 @@ namespace Bot.Knowledge
             shopKey = (shopKey ?? string.Empty).Trim();
             if (shopKey.Length == 0)
                 throw new InvalidOperationException("历史聊天扫描缺少 ShopId，已阻止跨店读取或写入。");
-            var shop = ShopContextLocator.ResolveRuntimeByShopKey(shopKey);
+            var shop = ShopContextLocator.ResolveRuntimeByShopId(shopKey);
             if (shop == null || !shop.HasStableSellerId
-                || !string.Equals(shop.ShopKey, shopKey, StringComparison.Ordinal))
+                || !string.Equals(shop.ShopId, shopKey, StringComparison.Ordinal))
                 throw new InvalidOperationException("历史聊天扫描无法解析精确 ShopId，已阻止写入。");
 
             using (ShopSettingsScope.Enter(shop))
