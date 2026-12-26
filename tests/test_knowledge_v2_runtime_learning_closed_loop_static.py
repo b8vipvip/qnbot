@@ -116,7 +116,7 @@ def test_v2_runtime_initialization_and_working_memory_are_shop_scoped():
 
     assert "shopScope.ShopKey, burst.ShopKey" in runtime
     assert "WarmingShopKeys.TryAdd(shopKey, 1)" in runtime
-    assert "ShopContextLocator.ResolveRuntimeByShopKey(shopKey)" in runtime
+    assert "ShopContextLocator.ResolveRuntimeByShopId(shopKey)" in runtime
     assert "ShopSettingsScope.Enter(shop, false)" in runtime
     assert "GetWorkingMemory(shop.ShopKey, seller, buyer)" in public
     assert "UpdateWorkingMemory(shop.ShopKey, seller, buyer, query)" in public
@@ -235,3 +235,11 @@ def test_shop_scoped_knowledge_circuit_breakers_are_bounded_without_evicting_ope
     assert "pair.Value.LastTouchedUtc" in trim
     assert "ICollection<KeyValuePair<string, KnowledgeCorpusCircuitState>>" in trim
     assert "TrimKnowledgeCorpusCircuitBreakers();" in service
+
+
+def test_v2_runtime_bridge_uses_canonical_shop_id_for_exact_context_checks():
+    runtime = read("src/Bot/ChromeNs/KnowledgeEngineV2RuntimeBridge.cs")
+    assert "ResolveRuntimeByShopKey" not in runtime
+    assert "ResolveRuntimeByShopId" in runtime
+    assert "shop.ShopKey" not in runtime
+    assert "shop.ShopId" in runtime
