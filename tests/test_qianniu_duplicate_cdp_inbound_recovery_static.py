@@ -157,7 +157,7 @@ def test_duplicate_cdp_inbound_routing_is_bound_to_source_shopkey_not_seller_nic
     ]
 
     assert "GetShopKeyForSession(item.SourceSession)" in deliver
-    assert "ShopContextLocator.FindConnectedQnByShopKey(shopKey)" in deliver
+    assert "ShopContextLocator.FindConnectedQnByShopId(shopKey)" in deliver
     assert "server.IsAuthoritativeShopSession(shopKey, target.SessionId)" in deliver
     assert "target.IsShopIdentityRetired" in deliver
     assert "QN.FindExistingBySellerNick" not in bridge
