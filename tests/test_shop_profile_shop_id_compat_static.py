@@ -55,3 +55,11 @@ def test_admin_console_distinguishes_shop_id_from_shop_access_key():
     assert 'ShopKey<input id="traceShopKey"' not in page
     assert 'ShopKey<input id="aiRequestShopKey"' not in page
     assert 'ShopAccessKey 是服务端签发的秘密凭证' in page
+
+
+def test_ai_request_history_ui_sends_canonical_shop_id_filter():
+    page = (ROOT / "services/api-control-plane/static/index.html").read_text(encoding="utf-8")
+    script = (ROOT / "services/api-control-plane/static/ai-requests.js").read_text(encoding="utf-8")
+    assert 'id="aiRequestShopId"' in page
+    assert '["shop_id","aiRequestShopId"]' in script
+    assert '["shop_key","aiRequestShopKey"]' not in script
