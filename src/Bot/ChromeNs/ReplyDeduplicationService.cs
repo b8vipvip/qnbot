@@ -250,9 +250,9 @@ namespace Bot.ChromeNs
             CancellationToken token, string approvedEvidence)
         {
             token.ThrowIfCancellationRequested();
-            var shop = ShopContextLocator.ResolveRuntimeByShopKey(shopKey);
+            var shop = ShopContextLocator.ResolveRuntimeByShopId(shopKey);
             if (shop == null || !shop.HasStableSellerId
-                || !string.Equals(shop.ShopKey, shopKey, StringComparison.Ordinal)
+                || !string.Equals(shop.ShopId, shopKey, StringComparison.Ordinal)
                 || !string.Equals(shop.SellerNick, seller, StringComparison.Ordinal))
                 return BuildBlockedResult("无法确认兜底所属店铺");
             using (ShopSettingsScope.Enter(shop, false))
@@ -290,14 +290,14 @@ namespace Bot.ChromeNs
             ShopContext shop;
             try
             {
-                shop = ShopContextLocator.ResolveRuntimeByShopKey(shopKey);
+                shop = ShopContextLocator.ResolveRuntimeByShopId(shopKey);
             }
             catch
             {
                 return BuildBlockedResult("无法按精确ShopKey验证接待流程回复，已阻止发送。");
             }
             if (shop == null || !shop.HasStableSellerId
-                || !string.Equals(shop.ShopKey, (shopKey ?? string.Empty).Trim(), StringComparison.Ordinal)
+                || !string.Equals(shop.ShopId, (shopKey ?? string.Empty).Trim(), StringComparison.Ordinal)
                 || !string.Equals(shop.SellerNick, (seller ?? string.Empty).Trim(), StringComparison.OrdinalIgnoreCase))
                 return BuildBlockedResult("接待流程回复的Seller/ShopKey身份不匹配，已阻止发送。");
 
@@ -318,10 +318,10 @@ namespace Bot.ChromeNs
             string seller, string buyer, string answer, string shopKey)
         {
             ShopContext shop;
-            try { shop = ShopContextLocator.ResolveRuntimeByShopKey(shopKey); }
+            try { shop = ShopContextLocator.ResolveRuntimeByShopId(shopKey); }
             catch { return; }
             if (shop == null || !shop.HasStableSellerId
-                || !string.Equals(shop.ShopKey, (shopKey ?? string.Empty).Trim(), StringComparison.Ordinal)
+                || !string.Equals(shop.ShopId, (shopKey ?? string.Empty).Trim(), StringComparison.Ordinal)
                 || !string.Equals(shop.SellerNick, (seller ?? string.Empty).Trim(), StringComparison.OrdinalIgnoreCase))
                 return;
             using (ShopSettingsScope.Enter(shop)) RememberDelivered(seller, buyer, answer);

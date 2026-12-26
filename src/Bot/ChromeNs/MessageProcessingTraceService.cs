@@ -413,7 +413,7 @@ namespace Bot.ChromeNs
                             + ", requested=" + MyWebSocketServer.DiagnosticRef("shop", normalizedShopKey), 20);
                         return;
                     }
-                    shop = currentShop ?? ShopContextLocator.ResolveRuntimeByShopKey(normalizedShopKey);
+                    shop = currentShop ?? ShopContextLocator.ResolveRuntimeByShopId(normalizedShopKey);
                     if (shop == null
                         || !string.Equals(shop.ShopId, normalizedShopKey, StringComparison.Ordinal))
                     {
@@ -529,7 +529,7 @@ namespace Bot.ChromeNs
                 {
                     try
                     {
-                        var shop = ShopContextLocator.ResolveRuntimeByShopKey(row.ShopKey);
+                        var shop = ShopContextLocator.ResolveRuntimeByShopId(row.ShopKey);
                         if (shop == null || !string.Equals(shop.ShopId, row.ShopKey, StringComparison.Ordinal)
                             ) continue;
                         var state = States.GetOrAdd(shop.ShopId, _ => new ShopTraceState { Shop = shop });
