@@ -191,7 +191,7 @@ namespace Bot.ChromeNs
             }
             if (currentScope != null
                 && (shop == null
-                    || !string.Equals(currentScope.ShopKey, shop.ShopKey, StringComparison.Ordinal)))
+                    || !string.Equals(currentScope.ShopId, shop.ShopId, StringComparison.Ordinal)))
             {
                 Log.ErrorWithMaxCount("会话时间线拒绝与当前ShopKey作用域不匹配的消息。", 10);
                 return string.Empty;
@@ -1221,7 +1221,7 @@ namespace Bot.ChromeNs
             ShopContext shop;
             try
             {
-                shop = ShopContextLocator.ResolveRuntimeByShopKey(shopKey);
+                shop = ShopContextLocator.ResolveRuntimeByShopId(shopKey);
             }
             catch
             {
@@ -1230,7 +1230,7 @@ namespace Bot.ChromeNs
             }
 
             if (shop == null
-                || !string.Equals(shop.ShopKey, shopKey, StringComparison.Ordinal))
+                || !string.Equals(shop.ShopId, shopKey, StringComparison.Ordinal))
             {
                 result.ErrorCode = "shop_scope_mismatch";
                 return result;
@@ -1593,9 +1593,11 @@ namespace Bot.ChromeNs
             {
                 try
                 {
-                    var exact = ShopContextLocator.ResolveRuntimeByShopKey(shopKey);
-                    return string.Equals((exact.SellerNick ?? string.Empty).Trim(),
-                        seller, StringComparison.Ordinal) ? exact : null;
+                    var exact = ShopContextLocator.ResolveRuntimeByShopId(shopKey);
+                    return exact != null
+                        && string.Equals(exact.ShopId, shopKey, StringComparison.Ordinal)
+                        && string.Equals((exact.SellerNick ?? string.Empty).Trim(),
+                            seller, StringComparison.Ordinal) ? exact : null;
                 }
                 catch { return null; }
             }
@@ -1620,7 +1622,7 @@ namespace Bot.ChromeNs
             {
                 try
                 {
-                    var shop = ShopContextLocator.ResolveRuntimeByShopKey(shopKey);
+                    var shop = ShopContextLocator.ResolveRuntimeByShopId(shopKey);
                     if (shop == null || !DirectOrderIdentityResolver.IsMessageFromShop(message, shop))
                         return string.Empty;
                     return shop.SellerNick.Trim();
