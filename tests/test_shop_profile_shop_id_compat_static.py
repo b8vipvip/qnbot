@@ -73,3 +73,21 @@ def test_admin_console_uses_canonical_shop_id_for_authorization_provisioning():
     assert 'JSON.stringify({shop_id:identity,name,seller})' in app
     assert 'JSON.stringify({shop_id:identity.trim(),name:name.trim(),seller})' in app
     assert 'JSON.stringify({shop_identity_key:' not in app
+
+
+def test_user_facing_shop_scope_labels_use_canonical_shop_id():
+    paths = [
+        "src/Bot/Knowledge/StorePromptProfileUi.cs",
+        "src/Bot/Knowledge/KnowledgeCenterHelpWindow.cs",
+        "src/Bot/Options/CtlRobotOptions.xaml.cs",
+        "src/Bot/Knowledge/KnowledgeCenterV2AiToolsUi.cs",
+        "src/Bot/Options/FeatureSettingsOptionsControl.cs",
+        "docs/KNOWLEDGE_CENTER_V2_USER_HELP.md",
+    ]
+    for path in paths:
+        source = (ROOT / path).read_text(encoding="utf-8")
+        assert "当前 ShopKey" not in source, path
+        assert "当前ShopKey" not in source, path
+        assert "精确 ShopKey" not in source, path
+    assert "当前 ShopId" in (ROOT / paths[0]).read_text(encoding="utf-8")
+    assert "ShopId 隔离" in (ROOT / paths[-1]).read_text(encoding="utf-8")
