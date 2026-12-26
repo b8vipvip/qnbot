@@ -23,7 +23,7 @@ def test_seller_echo_enters_canonical_mirror_before_agent_event():
     assert mirror < event
     assert "seller, buyer, message, text, shopKey" in bridge
     assert "out canonicalMessageKey" in bridge
-    assert "ResolveRuntimeByShopKey(shopKey)" in store
+    assert "ResolveRuntimeByShopId(shopKey)" in store
     assert "RefreshRemoteHistory" not in classify
 
 
