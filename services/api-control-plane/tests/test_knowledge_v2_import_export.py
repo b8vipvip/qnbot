@@ -541,3 +541,17 @@ def test_paged_upload_race_rejects_stale_device_and_preserves_both_changes_after
     with module._cp.db() as conn:
         assert conn.execute("SELECT COUNT(*) FROM bot_knowledge_v2_upload_page").fetchone()[0] == 0
         assert conn.execute("SELECT COUNT(*) FROM bot_knowledge_v2_upload").fetchone()[0] == 0
+
+
+@needs_server_deps
+def test_knowledge_v2_canonical_shop_id_helpers_keep_legacy_aliases(tmp_path):
+    module = load_module(tmp_path)
+    with module._cp.db() as conn:
+        assert module._feedback_shop_id_binding(conn, 1, "shop-a") == "shop-a"
+        assert module._feedback_binding(conn, 1, "shop-a") == "shop-a"
+        tenant_id = module._tenant_id_for_shop_id(conn, "shop-a")
+        assert tenant_id == module._tenant_id_for_shop(conn, "shop-a")
+        assert module._knowledge_tenant(conn, 1, "shop-a") == (tenant_id, "shop-a")
+        with pytest.raises(module.HTTPException) as caught:
+            module._feedback_shop_id_binding(conn, 1, "shop-b")
+        assert caught.value.status_code == 403
