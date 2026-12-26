@@ -17,7 +17,7 @@ def test_catalog_is_v2_shop_scoped_and_requires_stable_shop_identity():
 
     assert 'qnbot.reception-workflows.v2' in service
     assert 'reception-workflow-catalog.json' in service
-    assert "ShopContextLocator.ResolveRuntimeByShopKey(shopKey)" in scope
+    assert "ShopContextLocator.ResolveRuntimeByShopId(shopKey)" in scope
     assert "string.Equals(shop.ShopId, shopKey, StringComparison.Ordinal)" in scope
     assert "resolvedSeller.Length > 0" in scope
     assert "string.Equals(resolvedSeller, seller, StringComparison.OrdinalIgnoreCase)" in scope

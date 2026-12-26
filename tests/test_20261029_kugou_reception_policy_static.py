@@ -104,7 +104,7 @@ def test_reception_policy_cache_and_knowledge_detection_are_shopkey_scoped():
     ]
 
     assert "internal static ShopContext ResolveShopForSeller(string seller)" in policy
-    assert "var cacheKey = shop.ShopKey;" in applies
+    assert "var cacheKey = shop.ShopId;" in applies
     assert "Shops.TryGetValue(cacheKey" in applies
     assert "Shops[cacheKey]" in applies
     assert "using (ShopSettingsScope.Enter(shop))" in applies
@@ -123,7 +123,7 @@ def test_reception_config_and_audit_keep_the_exact_current_shop_scope():
 
     assert "ShopReceptionPolicy.ResolveShopForSeller(seller)" in config
     assert policy.count("var shop = ResolveShopForSeller(seller);") >= 3
-    assert "var cacheKey = shop.ShopKey;" in policy
+    assert "var cacheKey = shop.ShopId;" in policy
 
 
 

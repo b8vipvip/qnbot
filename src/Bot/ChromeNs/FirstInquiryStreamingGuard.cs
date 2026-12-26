@@ -98,7 +98,7 @@ namespace Bot.ChromeNs
                 }
 
                 ShopContext shop;
-                try { shop = ShopContextLocator.ResolveRuntimeByShopKey(shopKey); }
+                try { shop = ShopContextLocator.ResolveRuntimeByShopId(shopKey); }
                 catch (Exception ex)
                 {
                     Log.Info("首条咨询快路径无法恢复来源ShopKey，已跳过: error=" + ex.Message);
@@ -112,7 +112,7 @@ namespace Bot.ChromeNs
                     return;
                 }
 
-                var qn = ShopContextLocator.FindConnectedQnByShopKey(shopKey, sessionId);
+                var qn = ShopContextLocator.FindConnectedQnByShopId(shopKey, sessionId);
                 if (qn == null || qn.Seller == null
                     || !string.Equals((qn.Seller.Nick ?? string.Empty).Trim(), seller, StringComparison.Ordinal))
                 {
@@ -151,7 +151,7 @@ namespace Bot.ChromeNs
             sourceSessionId = (sourceSessionId ?? string.Empty).Trim();
             ccode = (ccode ?? string.Empty).Trim();
             ShopContext shop;
-            try { shop = ShopContextLocator.ResolveRuntimeByShopKey(sourceShopKey); }
+            try { shop = ShopContextLocator.ResolveRuntimeByShopId(sourceShopKey); }
             catch { return; }
             if (shop == null || !string.Equals(shop.SellerNick, seller, StringComparison.Ordinal)
                 || !IsFirstInquirySourceSessionCurrent(sourceShopKey, sourceSessionId)) return;
@@ -237,7 +237,7 @@ namespace Bot.ChromeNs
                 || !server.IsAuthoritativeShopSession(shopKey, sessionId))
                 return false;
             return ReferenceEquals(
-                ShopContextLocator.FindConnectedQnByShopKey(shopKey, sessionId),
+                ShopContextLocator.FindConnectedQnByShopId(shopKey, sessionId),
                 this);
         }
 
@@ -252,7 +252,7 @@ namespace Bot.ChromeNs
             await Task.Delay(80).ConfigureAwait(false);
             if (!IsFirstInquirySourceSessionCurrent(sourceShopKey, sourceSessionId)) return false;
             ShopContext shop;
-            try { shop = ShopContextLocator.ResolveRuntimeByShopKey(sourceShopKey); }
+            try { shop = ShopContextLocator.ResolveRuntimeByShopId(sourceShopKey); }
             catch { return false; }
             if (shop == null || !string.Equals(shop.SellerNick, seller, StringComparison.Ordinal)) return false;
 
