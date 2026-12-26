@@ -77,10 +77,10 @@ namespace Bot.Knowledge
             seller = (seller ?? string.Empty).Trim();
             shopKey = (shopKey ?? string.Empty).Trim();
             if (seller.Length == 0 || shopKey.Length == 0)
-                throw new InvalidOperationException("智能导入必须指定卖家和精确 ShopKey。");
+                throw new InvalidOperationException("智能导入必须指定卖家和精确 ShopId。");
             var shop = ShopContextLocator.ResolveRuntimeByShopKey(shopKey);
             if (shop == null || !shop.HasStableSellerId
-                || !string.Equals(shop.ShopKey, shopKey, StringComparison.Ordinal)
+                || !string.Equals(shop.ShopId, shopKey, StringComparison.Ordinal)
                 || (!DirectOrderIdentityResolver.IdentityEquals(shop.SellerNick, seller)
                     && !DirectOrderIdentityResolver.IdentityEquals(shop.DisplayName, seller)))
                 throw new InvalidOperationException("智能导入店铺身份不匹配，已阻止跨店写入。");

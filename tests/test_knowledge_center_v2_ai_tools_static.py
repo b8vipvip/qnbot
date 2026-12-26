@@ -110,7 +110,7 @@ def test_smart_import_pins_exact_shop_for_all_async_batches_and_add_only_writes(
     assert "service.ImportAsync(_seller, _shopKey, _data" in page
     assert "ShopContextLocator.ResolveRuntimeByShopKey(shopKey)" in service
     assert "!shop.HasStableSellerId" in service
-    assert "shop.ShopKey, shopKey, StringComparison.Ordinal" in service
+    assert "shop.ShopId, shopKey, StringComparison.Ordinal" in service
     assert "DirectOrderIdentityResolver.IdentityEquals(shop.SellerNick, seller)" in service
     assert service.index("using (ShopSettingsScope.Enter(shop))") < service.index("return await ImportInShopAsync")
     assert service.index("return await ImportInShopAsync") < service.index("KnowledgeEngineV2Repository.TryAddHistoryImportRecords")

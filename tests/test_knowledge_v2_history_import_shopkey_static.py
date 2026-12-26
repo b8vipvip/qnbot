@@ -31,7 +31,7 @@ def test_history_promotion_uses_exact_shopkey_and_v2_repository_only():
 
     assert "ShopContextLocator.ResolveRuntimeByShopKey(shopKey)" in method
     assert "shop == null || !shop.HasStableSellerId" in method
-    assert "string.Equals(shop.ShopKey, shopKey, StringComparison.Ordinal)" in method
+    assert "string.Equals(shop.ShopId, shopKey, StringComparison.Ordinal)" in method
     assert "using (ShopSettingsScope.Enter(shop))" in method
     assert method.index("pendingRecords.Add(record)") < method.index(
         "KnowledgeEngineV2Repository.TryAddHistoryImportRecords("
