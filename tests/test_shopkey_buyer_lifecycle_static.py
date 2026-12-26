@@ -198,7 +198,7 @@ def test_buyer_burst_and_deterministic_reply_require_exact_shopkey():
     assert "shop_scope_unresolved" in burst
     assert "qn.CDP.IsShopIdentityRetired" in burst
     assert "ShopKey = shopKey" in qn
-    assert "ResolveRuntimeByShopKey(item.ShopKey)" in autoreply
+    assert "ResolveRuntimeByShopId(item.ShopKey)" in autoreply
     assert "QN.FindExistingByShopKey" in autoreply
     assert "qn.CDP.IsShopIdentityRetired" in autoreply
     assert "Key(shop.ShopKey, item.SellerNick, item.BuyerNick)" in autoreply
