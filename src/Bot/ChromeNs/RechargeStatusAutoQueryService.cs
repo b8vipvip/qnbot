@@ -175,15 +175,15 @@ namespace Bot.ChromeNs
             var shop = ShopContextLocator.ResolveRuntimeBySeller(qn);
             var sourceClient = qn.CDP;
             var sourceServer = MyWebSocketServer.WSocketSvrInst;
-            if (shop == null || string.IsNullOrWhiteSpace(shop.ShopKey)
+            if (shop == null || string.IsNullOrWhiteSpace(shop.ShopId)
                 || !string.Equals(shop.SellerNick, seller, StringComparison.Ordinal)
                 || sourceClient == null || sourceClient.IsInvalidated || sourceClient.IsShopIdentityRetired
-                || !string.Equals(sourceClient.ShopKey, shop.ShopKey, StringComparison.Ordinal)
+                || !string.Equals(sourceClient.ShopKey, shop.ShopId, StringComparison.Ordinal)
                 || sourceServer == null
-                || !sourceServer.IsAuthoritativeShopSession(shop.ShopKey, sourceClient.SessionId))
+                || !sourceServer.IsAuthoritativeShopSession(shop.ShopId, sourceClient.SessionId))
                 return;
 
-            if (!TryFindRecentRedeemCode(seller, from, question, shop.ShopKey, out code, out codeTime))
+            if (!TryFindRecentRedeemCode(seller, from, question, shop.ShopId, out code, out codeTime))
             {
                 Log.Info("买家询问充值进度，但同一会话未发现客服发送的明确兑换码标签: seller="
                     + seller + ", buyer=" + from);
@@ -192,7 +192,7 @@ namespace Bot.ChromeNs
 
             var messageKey = IncomingMessageSafety.BuildMessageKey(message, question);
             if (string.IsNullOrWhiteSpace(messageKey)) return;
-            var scopedMessageKey = shop.ShopKey + "|" + messageKey;
+            var scopedMessageKey = shop.ShopId + "|" + messageKey;
             var entry = new GateEntry
             {
                 Until = DateTime.Now.AddMinutes(3),
@@ -207,7 +207,7 @@ namespace Bot.ChromeNs
 
             var detectedAt = DateTime.Now;
             Task.Run(async () => await QueryAndReplyAsync(
-                qn, shop.ShopKey, sourceClient, sourceClient.SessionId,
+                qn, shop.ShopId, sourceClient, sourceClient.SessionId,
                 seller, from, question, code, detectedAt));
         }
 
@@ -418,8 +418,8 @@ namespace Bot.ChromeNs
                 serverUrl + "/api/runtime/v1/recharge-query/status"))
             {
                 request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
-                request.Headers.TryAddWithoutValidation("X-Shop-Id", shop.ShopKey);
-                request.Headers.TryAddWithoutValidation("X-Shop-Key", shop.ShopKey);
+                request.Headers.TryAddWithoutValidation("X-Shop-Id", shop.ShopId);
+                request.Headers.TryAddWithoutValidation("X-Shop-Key", shop.ShopId);
                 request.Headers.TryAddWithoutValidation("Accept", "application/json");
                 request.Headers.TryAddWithoutValidation("User-Agent", "qianniu-bot-recharge-query/1.0");
                 request.Content = new StringContent(
@@ -501,8 +501,8 @@ namespace Bot.ChromeNs
                                 serverUrl + "/api/runtime/v1/recharge-query/config"))
                             {
                                 request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
-                                request.Headers.TryAddWithoutValidation("X-Shop-Id", shop.ShopKey);
-                                request.Headers.TryAddWithoutValidation("X-Shop-Key", shop.ShopKey);
+                                request.Headers.TryAddWithoutValidation("X-Shop-Id", shop.ShopId);
+                                request.Headers.TryAddWithoutValidation("X-Shop-Key", shop.ShopId);
                                 request.Headers.TryAddWithoutValidation("Accept", "application/json");
                                 using (var response = await Http.SendAsync(request))
                                 {
