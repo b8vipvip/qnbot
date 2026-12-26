@@ -133,7 +133,7 @@ def test_message_processing_trace_ids_are_isolated_by_buyer_turn_and_terminal_cl
     assert 'key + "|turn:" + turnKey' in trace
     assert "Active.TryRemove(activeKey, out ignored)" in trace
     assert "((ICollection<KeyValuePair<string, ActiveTrace>>)Active).Remove(pair)" in trace
-    assert "ResolveCurrentTraceTurnKey(seller, buyer, shop.ShopKey)" in trace
+    assert "ResolveCurrentTraceTurnKey(seller, buyer, shop.ShopId)" in trace
     assert "消息处理追踪因异步 ShopId 作用域不匹配而拒绝写入" in trace
     assert "消息处理追踪无法解析精确 ShopId，拒绝写入" in trace
     assert "RecordQuestion(seller, buyer, entry.Question, shopKey, turnKey)" in progress
@@ -152,7 +152,7 @@ def test_ai_generated_and_late_answer_events_keep_their_originating_trace_turn()
     assert "burst.SellerNick, burst.BuyerNick, detectedAt, burst.ShopKey));" in pipeline
     assert "string turnKey = null" in trace[trace.index("public static void RecordAnswerGenerated"):trace.index("public static void RecordAnswerValidation")]
     assert "string turnKey = null" in trace[trace.index("public static void RecordLateAnswerDiscarded"):trace.index("public static void RecordDelivery")]
-    assert "var expectedTurnPrefix = shop.ShopKey + \"#\" + seller + \"#\" + buyer + \"#turn:\";" in trace
+    assert "var expectedTurnPrefix = shop.ShopId + \"#\" + seller + \"#\" + buyer + \"#turn:\";" in trace
     assert "if (terminal && !hasTurnScope)" in trace
     assert "private const int MaxActiveTraces = 50000;" in trace
     assert "public bool Terminal;" in trace
