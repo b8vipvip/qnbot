@@ -14,6 +14,10 @@
 | `OwnerClientId` / 父级 `client_id` | 授权管理关系中的 owner 主体 | 否 |
 | `auth_version` | 使旧 Web 登录会话在密钥轮换/状态变更后失效的版本号 | 否 |
 
+## 运行时认证方案标识
+
+新响应提供 `auth_scheme`：`shop_access_key` 表示 Bearer ShopAccessKey，`shop_web_session` 表示已认证的管理端 Web 会话，`legacy_client_token` 表示仅限迁移窗口的旧令牌桥接。旧 `auth_mode` 字段及其历史值继续保留，供旧客户端兼容；新逻辑应读取 `auth_scheme`，不得从 `shop_key` 字段名推断凭证语义。
+
 ## 状态与允许的转换
 
 | 状态 | 持久化事实 | 运行时结果 | 允许的下一步 |
