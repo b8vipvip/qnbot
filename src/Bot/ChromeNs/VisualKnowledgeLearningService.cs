@@ -207,9 +207,9 @@ namespace Bot.ChromeNs
         {
             var exactShopKey = Clean(shopKey, 200);
             var exactSeller = Clean(seller, 160);
-            var shop = ShopContextLocator.ResolveRuntimeByShopKey(exactShopKey);
+            var shop = ShopContextLocator.ResolveRuntimeByShopId(exactShopKey);
             if (shop == null
-                || !string.Equals(shop.ShopKey, exactShopKey, StringComparison.Ordinal)
+                || !string.Equals(shop.ShopId, exactShopKey, StringComparison.Ordinal)
                 || !string.Equals((shop.SellerNick ?? string.Empty).Trim(), exactSeller, StringComparison.Ordinal))
                 throw new InvalidOperationException("原始图片附件引用无法绑定唯一店铺作用域。");
             using (ShopSettingsScope.Enter(shop, false))
@@ -338,13 +338,13 @@ namespace Bot.ChromeNs
             {
                 // Resolve the persisted profile by its exact ShopKey. This also works
                 // after restart while the corresponding Qianniu window is offline.
-                shop = ShopContextLocator.ResolveRuntimeByShopKey(shopKey);
-                if (shop == null || !string.Equals(shop.ShopKey, shopKey, StringComparison.Ordinal))
+                shop = ShopContextLocator.ResolveRuntimeByShopId(shopKey);
+                if (shop == null || !string.Equals(shop.ShopId, shopKey, StringComparison.Ordinal))
                     return;
             }
             catch (Exception ex)
             {
-                Log.ErrorWithMaxCount("无法按精确ShopKey恢复图片附件清理作用域: " + ex.GetType().Name, 10);
+                Log.ErrorWithMaxCount("无法按精确 ShopId恢复图片附件清理作用域: " + ex.GetType().Name, 10);
                 return;
             }
 
@@ -386,13 +386,13 @@ namespace Bot.ChromeNs
             ShopContext shop;
             try
             {
-                shop = ShopContextLocator.ResolveRuntimeByShopKey(shopKey);
-                if (shop == null || !string.Equals(shop.ShopKey, shopKey, StringComparison.Ordinal))
+                shop = ShopContextLocator.ResolveRuntimeByShopId(shopKey);
+                if (shop == null || !string.Equals(shop.ShopId, shopKey, StringComparison.Ordinal))
                     return false;
             }
             catch (Exception ex)
             {
-                Log.ErrorWithMaxCount("无法按精确ShopKey检查原图附件过期条件: " + ex.GetType().Name, 10);
+                Log.ErrorWithMaxCount("无法按精确 ShopId检查原图附件过期条件: " + ex.GetType().Name, 10);
                 return false;
             }
 
@@ -463,9 +463,9 @@ namespace Bot.ChromeNs
         {
             var exactShopKey = Clean(shopKey, 200);
             var exactSeller = Clean(seller, 160);
-            var shop = ShopContextLocator.ResolveRuntimeByShopKey(exactShopKey);
+            var shop = ShopContextLocator.ResolveRuntimeByShopId(exactShopKey);
             if (shop == null
-                || !string.Equals(shop.ShopKey, exactShopKey, StringComparison.Ordinal)
+                || !string.Equals(shop.ShopId, exactShopKey, StringComparison.Ordinal)
                 || !string.Equals((shop.SellerNick ?? string.Empty).Trim(), exactSeller, StringComparison.Ordinal))
                 return;
             using (ShopSettingsScope.Enter(shop, false))
@@ -801,8 +801,8 @@ namespace Bot.ChromeNs
 
             try
             {
-                var shop = ShopContextLocator.ResolveRuntimeByShopKey(shopKey);
-                if (shop == null || !string.Equals(shop.ShopKey, shopKey, StringComparison.Ordinal))
+                var shop = ShopContextLocator.ResolveRuntimeByShopId(shopKey);
+                if (shop == null || !string.Equals(shop.ShopId, shopKey, StringComparison.Ordinal))
                     return false;
                 using (ShopSettingsScope.Enter(shop, false))
                     return MarkObservationWithdrawnInScope(shopKey, seller, buyer, messageKey);
@@ -1079,9 +1079,9 @@ namespace Bot.ChromeNs
             var observation = LoadObservation(id);
             if (observation == null || observation.Status != "等待人工接待结束") return;
             ShopContext shop;
-            try { shop = ShopContextLocator.ResolveRuntimeByShopKey(observation.ShopKey); }
+            try { shop = ShopContextLocator.ResolveRuntimeByShopId(observation.ShopKey); }
             catch { Schedule(id, TimeSpan.FromMinutes(1)); return; }
-            if (shop == null || !string.Equals(shop.ShopKey, observation.ShopKey, StringComparison.Ordinal)
+            if (shop == null || !string.Equals(shop.ShopId, observation.ShopKey, StringComparison.Ordinal)
                 || !string.Equals(shop.SellerNick, observation.Seller, StringComparison.Ordinal))
             {
                 Schedule(id, TimeSpan.FromMinutes(1));
@@ -1354,8 +1354,8 @@ namespace Bot.ChromeNs
                         try
                         {
                             var shop = ShopContextLocator.ResolveRuntimeBySellerNick(item.Seller);
-                            if (shop == null || string.IsNullOrWhiteSpace(shop.ShopKey)) continue;
-                            item.ShopKey = shop.ShopKey;
+                            if (shop == null || string.IsNullOrWhiteSpace(shop.ShopId)) continue;
+                            item.ShopKey = shop.ShopId;
                             lock (DbSync) DbHelper.Db.SaveRecordsInTransaction(new List<object> { item });
                         }
                         catch (AmbiguousShopIdentityException) { continue; }
