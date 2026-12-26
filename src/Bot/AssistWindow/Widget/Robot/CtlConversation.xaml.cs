@@ -171,7 +171,7 @@ namespace Bot.AssistWindow.Widget.Robot
             if (string.IsNullOrWhiteSpace(_shopKey)) return string.Empty;
             try
             {
-                var shop = ShopContextLocator.ResolveRuntimeByShopKey(_shopKey);
+                var shop = ShopContextLocator.ResolveRuntimeByShopId(_shopKey);
                 using (ShopSettingsScope.Enter(shop))
                     return KnowledgeLearningService.ResolveAnswerSource(
                         _seller, _buyer, _question, _answer);
@@ -252,7 +252,7 @@ namespace Bot.AssistWindow.Widget.Robot
                 {
                     try
                     {
-                        var shop = ShopContextLocator.ResolveRuntimeByShopKey(_shopKey);
+                        var shop = ShopContextLocator.ResolveRuntimeByShopId(_shopKey);
                         using (ShopSettingsScope.Enter(shop))
                             blocked = KnowledgeLearningService.TryTakeSendBlock(
                                 _seller, _buyer, _answer, out blockedReason, out manualAnswer);
