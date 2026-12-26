@@ -103,7 +103,7 @@ def test_ai_history_exposes_existing_session_learning_reports():
     shell = read("src/Bot/Knowledge/KnowledgeCenterV2Ui.cs")
     assert "ConversationSessionLearningService.GetReportsForShop(" in ui
     assert "_shopKey, _seller, 1000" in ui
-    assert "ShopContextLocator.ResolveRuntimeByShopKey(_shopKey)" in ui
+    assert "ShopContextLocator.ResolveRuntimeByShopId(_shopKey)" in ui
     assert "using (ShopSettingsScope.Enter(shop))" in ui
     assert "new KnowledgeV2AiOptimizationHistoryPage(_owner, _seller, _shopId)" in shell
     assert "OpenOptimizationHistory" in shell

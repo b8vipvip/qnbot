@@ -456,7 +456,7 @@ namespace Bot.Knowledge
             }
             try
             {
-                var shop = ShopContextLocator.ResolveRuntimeByShopKey(_shopKey);
+                var shop = ShopContextLocator.ResolveRuntimeByShopId(_shopKey);
                 var sellerMatches = string.Equals(shop.SellerNick, _seller, StringComparison.Ordinal)
                     || (shop.HasStableSellerId && string.IsNullOrWhiteSpace(shop.SellerNick));
                 if (!sellerMatches && !shop.HasStableSellerId

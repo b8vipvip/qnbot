@@ -128,7 +128,7 @@ namespace Bot.ChromeNs
             if (seller.Length == 0 || buyer.Length == 0 || shopKey.Length == 0) return context;
 
             ShopContext shop;
-            try { shop = ShopContextLocator.ResolveRuntimeByShopKey(shopKey); }
+            try { shop = ShopContextLocator.ResolveRuntimeByShopId(shopKey); }
             catch { return context; }
             if (shop == null || !shop.HasStableSellerId
                 || !string.Equals(shop.ShopId, shopKey, StringComparison.Ordinal)
@@ -695,7 +695,7 @@ namespace Bot.ChromeNs
             }
 
             ShopContext shop;
-            try { shop = ShopContextLocator.ResolveRuntimeByShopKey(shopKey); }
+            try { shop = ShopContextLocator.ResolveRuntimeByShopId(shopKey); }
             catch
             {
                 result.SkippedCount = proposals.Count;
