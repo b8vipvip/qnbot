@@ -951,3 +951,35 @@ def test_admin_identity_audit_prefers_canonical_shop_id_and_rejects_conflicting_
         auth.admin_shop_identity_audit(
             "qn_otheridentity12", "admin", shop_id="qn_deterministic12")
     assert conflict.value.status_code == 422
+
+
+def test_admin_shop_provisioning_accepts_canonical_shop_id_and_legacy_alias(tmp_path):
+    cp = setup(tmp_path)
+    canonical = auth.admin_create_shop(auth.ShopAuthorizationInput(
+        shop_id="qn_canonical123", name="Canonical Shop", seller="Seller Canonical"
+    ), "admin")
+    assert canonical["shop"]["shop_id"] == "qn_canonical123"
+    assert auth.resolve_shop_access_key(canonical["shop_access_key"])["shop_id"] == "qn_canonical123"
+
+    legacy = auth.admin_create_shop(auth.ShopAuthorizationInput(
+        shop_identity_key="qn_legacyinput12", name="Legacy Shop", seller="Seller Legacy"
+    ), "admin")
+    assert legacy["shop"]["shop_id"] == "qn_legacyinput12"
+    assert auth.resolve_shop_access_key(legacy["shop_access_key"])["shop_id"] == "qn_legacyinput12"
+
+
+def test_admin_shop_provisioning_rejects_conflicting_canonical_and_legacy_shop_ids(tmp_path):
+    cp = setup(tmp_path)
+    with pytest.raises(HTTPException) as caught:
+        auth.admin_create_shop(auth.ShopAuthorizationInput(
+            shop_id="qn_canonical123",
+            shop_identity_key="qn_otheridentity12",
+            name="Conflicting Shop",
+            seller="Seller",
+        ), "admin")
+    assert caught.value.status_code == 422
+    with cp.db() as conn:
+        assert conn.execute(
+            "SELECT COUNT(*) FROM bot_shop_authorization_candidates WHERE shop_identity_key IN (?,?)",
+            ("qn_canonical123", "qn_otheridentity12"),
+        ).fetchone()[0] == 0
