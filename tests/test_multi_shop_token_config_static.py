@@ -365,3 +365,18 @@ def test_legacy_token_fallback_matches_only_the_unknown_shop_access_key_error():
         source = read(path)
         assert 'if auth_error.detail != "ShopAccessKey 不存在或未授权":' in source
         assert 'if auth_error.detail != "店铺授权 ShopAccessKey 不存在或未授权":' not in source
+
+
+def test_windows_shop_auth_verification_prefers_canonical_auth_scheme_with_legacy_mode_fallback():
+    binding = read("src/Bot/ShopScope/ShopTokenBindingService.cs")
+    ui = read("src/Bot/Options/ShopBindingOptionsControl.cs")
+    assert "public string AuthScheme { get; set; }" in binding
+    assert 'shopPayload.Value<string>("auth_scheme")' in binding
+    assert 'shopPayload.Value<string>("auth_mode")' in binding
+    assert 'string.Equals(authMode, "shop_key"' in binding
+    assert 'authScheme = "shop_access_key"' in binding
+    assert 'authScheme = "shop_web_session"' in binding
+    assert 'AuthScheme = authScheme' in binding
+    assert "_lastCredentialAuthScheme" in ui
+    assert 'string.Equals(_lastCredentialAuthScheme, "legacy_client_token"' in ui
+    assert "_lastCredentialAuthMode" not in ui
