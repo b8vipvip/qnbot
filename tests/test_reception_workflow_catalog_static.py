@@ -18,10 +18,10 @@ def test_catalog_is_v2_shop_scoped_and_requires_stable_shop_identity():
     assert 'qnbot.reception-workflows.v2' in service
     assert 'reception-workflow-catalog.json' in service
     assert "ShopContextLocator.ResolveRuntimeByShopKey(shopKey)" in scope
-    assert "string.Equals(shop.ShopKey, shopKey, StringComparison.Ordinal)" in scope
+    assert "string.Equals(shop.ShopId, shopKey, StringComparison.Ordinal)" in scope
     assert "resolvedSeller.Length > 0" in scope
     assert "string.Equals(resolvedSeller, seller, StringComparison.OrdinalIgnoreCase)" in scope
-    assert "string.IsNullOrWhiteSpace(shop.ShopKey)" in scope
+    assert "string.IsNullOrWhiteSpace(shop.ShopId)" in scope
     assert "!shop.HasStableSellerId" in scope
     assert "ShopSettingsScope.Enter(shop)" in scope
     assert "private static string PathForShop(ShopContext shop)" in service
@@ -205,3 +205,9 @@ def test_workflow_editor_requires_explicit_discard_for_unpublished_changes():
     assert "private void DiscardChanges()" in page
     assert "当前有尚未发布的人工修改" in page
     assert "generation != _loadGeneration" in page
+
+
+def test_reception_rules_editor_validates_canonical_shop_id():
+    page = source("src/Bot/Knowledge/KnowledgeV2ReceptionRulesPage.cs")
+    assert "string.Equals(shop.ShopId, _shopKey, StringComparison.Ordinal)" in page
+    assert "string.Equals(shop.ShopKey, _shopKey, StringComparison.Ordinal)" not in page

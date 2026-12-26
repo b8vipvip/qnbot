@@ -608,7 +608,7 @@ def test_persisted_reception_rollbacks_resume_after_restart_without_waiting_for_
     assert "Profiles.GetAll()" in recovery
     assert 'CrossProcessAtomicStateFile.Acquire(path, "ReceptionWorkflowRuntime", 3000)' in recovery
     assert "Where(IsPendingRollback)" in recovery
-    assert "EnsureRollbackRetryScheduled(shop.SellerNick, shop.ShopKey, item.Item1, item.Item2)" in recovery
+    assert "EnsureRollbackRetryScheduled(shop.SellerNick, shop.ShopId, item.Item1, item.Item2)" in recovery
     assert "buyer message" in bootstrap
 
 

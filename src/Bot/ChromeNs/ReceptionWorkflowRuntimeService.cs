@@ -114,7 +114,7 @@ namespace Bot.ChromeNs
                 ShopContext shop;
                 try { shop = profile.ToContext(); }
                 catch { continue; }
-                if (shop == null || string.IsNullOrWhiteSpace(shop.ShopKey)) continue;
+                if (shop == null || string.IsNullOrWhiteSpace(shop.ShopId)) continue;
                 try
                 {
                     var pending = new List<Tuple<string, long>>();
@@ -133,12 +133,12 @@ namespace Bot.ChromeNs
                         }
                     }
                     foreach (var item in pending)
-                        EnsureRollbackRetryScheduled(shop.SellerNick, shop.ShopKey, item.Item1, item.Item2);
+                        EnsureRollbackRetryScheduled(shop.SellerNick, shop.ShopId, item.Item1, item.Item2);
                 }
                 catch (Exception ex)
                 {
                     Log.ErrorWithMaxCount("Reception Agent启动回滚恢复扫描失败：shopRef="
-                        + MyWebSocketServer.DiagnosticRef("shop", shop.ShopKey) + ", " + ex.Message, 10);
+                        + MyWebSocketServer.DiagnosticRef("shop", shop.ShopId) + ", " + ex.Message, 10);
                 }
             }
         }
@@ -236,8 +236,8 @@ namespace Bot.ChromeNs
 
         private static string RuntimePath(ShopContext shop)
         {
-            if (shop == null || string.IsNullOrWhiteSpace(shop.ShopKey) || !shop.HasStableSellerId)
-                throw new InvalidOperationException("Reception Agent runtime requires a stable ShopKey");
+            if (shop == null || string.IsNullOrWhiteSpace(shop.ShopId) || !shop.HasStableSellerId)
+                throw new InvalidOperationException("Reception Agent runtime requires a stable ShopId");
             using (ShopSettingsScope.Enter(shop))
             {
                 var directory = Path.GetDirectoryName(BusinessPolicyProfileService.GetUserPath());
@@ -253,7 +253,7 @@ namespace Bot.ChromeNs
             shopKey = (shopKey ?? string.Empty).Trim();
             if (shopKey.Length == 0) throw new InvalidOperationException("ShopKey is required");
             var shop = ShopContextLocator.ResolveRuntimeByShopKey(shopKey);
-            if (shop == null || !string.Equals(shop.ShopKey, shopKey, StringComparison.Ordinal)
+            if (shop == null || !string.Equals(shop.ShopId, shopKey, StringComparison.Ordinal)
                 || !shop.HasStableSellerId
                 || (seller.Length > 0 && !string.Equals(shop.SellerNick, seller, StringComparison.OrdinalIgnoreCase)))
                 throw new InvalidOperationException("Seller/ShopKey mismatch");
@@ -449,8 +449,8 @@ namespace Bot.ChromeNs
                 if (snapshot.EventTime.Kind == DateTimeKind.Utc)
                     snapshot.EventTime = snapshot.EventTime.ToLocalTime();
                 var shop = ResolveShop(snapshot.Seller, snapshot.ShopKey);
-                if (shop == null || !string.Equals(shop.ShopKey, snapshot.ShopKey, StringComparison.Ordinal))
-                    throw new InvalidOperationException("订单事件ShopKey无法再次验证");
+                if (shop == null || !string.Equals(shop.ShopId, snapshot.ShopKey, StringComparison.Ordinal))
+                    throw new InvalidOperationException("订单事件 ShopId 无法再次验证");
                 using (ShopSettingsScope.Enter(shop))
                     OrderGuidanceDeliveryGuard.ObserveOrder(snapshot);
                 var eventKey = "order-event|" + Digest(snapshot.ShopKey + "|" + snapshot.Seller + "|"

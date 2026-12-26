@@ -48,8 +48,8 @@ namespace Bot.ChromeNs
             var shop = ShopContextLocator.ResolveRuntimeByShopKey(shopKey);
             var resolvedSeller = (shop == null ? string.Empty : shop.SellerNick ?? string.Empty).Trim();
             if (shop == null
-                || string.IsNullOrWhiteSpace(shop.ShopKey)
-                || !string.Equals(shop.ShopKey, shopKey, StringComparison.Ordinal)
+                || string.IsNullOrWhiteSpace(shop.ShopId)
+                || !string.Equals(shop.ShopId, shopKey, StringComparison.Ordinal)
                 || !shop.HasStableSellerId
                 || (seller.Length > 0 && resolvedSeller.Length > 0
                     && !string.Equals(resolvedSeller, seller, StringComparison.OrdinalIgnoreCase)))
@@ -60,7 +60,7 @@ namespace Bot.ChromeNs
         private static string ShopDirectoryForShop(ShopContext shop)
         {
             if (shop == null
-                || string.IsNullOrWhiteSpace(shop.ShopKey)
+                || string.IsNullOrWhiteSpace(shop.ShopId)
                 || !shop.HasStableSellerId)
                 throw new InvalidOperationException("店铺身份不稳定或未绑定唯一ShopKey，拒绝读取或发布接待流程");
             using (ShopSettingsScope.Enter(shop))
