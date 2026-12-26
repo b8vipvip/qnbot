@@ -81,7 +81,7 @@ namespace Bot.ChromeNs
             if (Interlocked.Exchange(ref _initialized, 1) != 0) return;
             HandoffPolicyUiBridge.Initialize();
             BulkListManagementUi.Initialize();
-            Log.Info("本机AI自动答复风险策略已启动：策略按 ShopKey 独立保存，不再访问服务端规则接口。");
+            Log.Info("本机AI自动答复风险策略已启动：策略按 ShopId 独立保存，不再访问服务端规则接口。");
         }
 
         public static string GetPath()

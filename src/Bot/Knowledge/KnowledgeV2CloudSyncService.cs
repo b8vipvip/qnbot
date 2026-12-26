@@ -145,7 +145,7 @@ namespace Bot.Knowledge
                 _timer=new Timer(_=>QueueAll(),null,9000,10000);
                 _cacheTrimTimer = new Timer(_ => TrimStateCache(null), null,
                     TimeSpan.FromMinutes(2), TimeSpan.FromMinutes(2));
-                Log.Info("Knowledge V2 云同步服务已启动：按 ShopKey/客户端令牌隔离，并启用全局基线 LRU 内存预算。");
+                Log.Info("Knowledge V2 云同步服务已启动：按 ShopId/客户端令牌隔离，并启用全局基线 LRU 内存预算。");
             }
             return new object();
         }
