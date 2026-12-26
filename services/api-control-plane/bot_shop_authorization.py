@@ -440,7 +440,7 @@ def runtime_verify_shop_key(request: Request) -> Dict[str, Any]:
         raise HTTPException(status_code=403, detail="ShopId 与当前已认证店铺身份不匹配")
     # Never expose runtime_client_id as a second shop identity. Both legacy
     # and current clients receive the same canonical Shop ID.
-    public_shop = {k: v for k, v in shop.items() if k != "id"}
+    public_shop = {k: v for k, v in shop.items() if k not in {"id", "runtime_client_id"}}
     public_shop["shop_id"] = public_shop.get("shop_id") or public_shop.get("shop_key", "")
     return {"ok": True, "shop": public_shop}
 
