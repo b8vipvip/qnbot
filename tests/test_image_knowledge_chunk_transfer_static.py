@@ -24,7 +24,7 @@ def test_chunk_upload_enforces_shop_scope_hashes_bounds_and_idempotency():
     assert 'Depends(core._runtime_client)' in module
     assert "from bot_shop_authorization import request_shop_id" in module
     assert "return request_shop_id(request)" in module
-    assert "image_api._require_image_shop_scope" in module
+    assert "image_api._require_image_shop_id_scope" in module
     assert "hashlib.sha256(payload).hexdigest()" in module
     assert "x_chunk_sha256.lower()" in module
     assert "offset % _CHUNK_BYTES != 0" in module
@@ -80,3 +80,8 @@ def test_chunk_upload_complete_acknowledges_its_own_blob_without_echoing_base64(
     )[0]
     assert 'known_images=[{"id": row["image_id"], "image_sha256": row["image_sha256"]}]' in complete
     assert "image_api.runtime_image_knowledge_sync(data, request, client)" in complete
+
+
+def test_chunk_upload_scope_uses_explicit_shop_id_helper():
+    module = read("services/api-control-plane/image_knowledge_chunk_transfer.py")
+    assert "image_api._require_image_shop_id_scope(client_id, shop_key, seller, conn)" in module
