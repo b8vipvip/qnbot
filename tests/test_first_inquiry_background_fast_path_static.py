@@ -93,8 +93,8 @@ def test_first_inquiry_fast_path_routes_by_authoritative_source_websocket_not_se
     assert "session.SessionID" in method
     assert "server.GetShopKeyForSession(sessionId)" in method
     assert "server.IsAuthoritativeShopSession(shopKey, sessionId)" in method
-    assert "ShopContextLocator.ResolveRuntimeByShopKey(shopKey)" in method
-    assert "ShopContextLocator.FindConnectedQnByShopKey(shopKey, sessionId)" in method
+    assert "ShopContextLocator.ResolveRuntimeByShopId(shopKey)" in method
+    assert "ShopContextLocator.FindConnectedQnByShopId(shopKey, sessionId)" in method
     assert "QN.FindExistingBySellerNick(seller)" not in method
     assert method.index("IsAuthoritativeShopSession(shopKey, sessionId)") < method.index("FindConnectedQnByShopKey(shopKey, sessionId)")
     assert method.index("FindConnectedQnByShopKey(shopKey, sessionId)") < method.index("ScheduleFirstInquiryFastRecovery")
