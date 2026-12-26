@@ -250,7 +250,7 @@ def test_conversation_timeline_rejects_ambient_shop_scope_mismatch():
     assert "catch (AmbiguousShopIdentityException ex)" in refresh
     assert "currentScope != null" in refresh
     assert "shop == null" in refresh
-    assert "currentScope.ShopKey, shop.ShopKey" in refresh
+    assert "currentScope.ShopId, shop.ShopId" in refresh
     assert "会话时间线拒绝与当前ShopKey作用域不匹配的消息" in refresh
     assert "if (shop != null && currentScope == null)" in refresh
 
