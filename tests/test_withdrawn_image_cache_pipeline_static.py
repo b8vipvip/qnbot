@@ -358,5 +358,5 @@ def test_withdrawal_aware_vision_pipeline_resolves_and_checks_canonical_shop_id(
     pipeline = read("src/Bot/ChromeNs/VisionWithdrawalAwarePipeline.cs")
     assert "ResolveRuntimeByShopKey" not in pipeline
     assert "ResolveRuntimeByShopId" in pipeline
-    assert "shop.ShopId" not in pipeline
+    assert "shop.ShopKey" not in pipeline
     assert "shop.ShopId" in pipeline
