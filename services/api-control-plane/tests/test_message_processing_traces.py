@@ -433,3 +433,75 @@ def test_delayed_trace_upload_does_not_replace_latest_conversation_or_send_statu
             assert package["conversation"]["buyer"] == "a"
             assert package["summary"]["latest_status"] == "success"
             assert [e["event_id"] for e in package["events"]] == ["late", "send", "send-part1"]
+
+
+def test_message_trace_admin_filters_accept_shop_id_and_guard_legacy_alias_conflicts(tmp_path):
+    cp = FakeControlPlane(tmp_path / "shop-id-traces.db")
+    with cp.db() as conn:
+        conn.executescript(
+            "CREATE TABLE client_tokens(id INTEGER PRIMARY KEY, name TEXT NOT NULL);"
+            "INSERT INTO client_tokens(id,name) VALUES(1,'trace client');"
+        )
+    message_processing_traces.install(cp)
+    message_processing_traces.init_db()
+    occurred = "2026-12-26T09:00:00+00:00"
+    with cp.db() as conn:
+        for shop, event, trace, buyer in (
+            ("shop_test", "event-1", "trace-1", "buyer-a"),
+            ("shop_other", "event-2", "trace-2", "buyer-b"),
+        ):
+            conn.execute(
+                """INSERT INTO bot_message_processing_traces
+                   (client_id,shop_key,event_id,trace_id,seller,buyer,stage,status,summary,detail,
+                    duration_ms,occurred_at,created_at)
+                   VALUES (1,?,?,?,?,?,'bot_reply_sent','success','sent','reply',1,?,?)""",
+                (shop, event, trace, "seller-a", buyer, occurred, occurred),
+            )
+
+    admin = {"X-Test-Admin": "yes"}
+    base = "/api/admin/message-processing-conversations"
+    raw = "/api/admin/message-processing-traces"
+    with TestClient(cp.app) as client:
+        canonical = client.get(base, headers=admin, params={"shop_id": "shop_test"})
+        legacy = client.get(base, headers=admin, params={"shop_key": "shop_test"})
+        dual = client.get(base, headers=admin, params={"shop_id": "shop_test", "shop_key": "shop_test"})
+        conflict = client.get(base, headers=admin, params={"shop_id": "shop_test", "shop_key": "shop_other"})
+        raw_canonical = client.get(raw, headers=admin, params={"shop_id": "shop_test"})
+        detail = client.get(base + "/detail", headers=admin, params={
+            "client_id": 1, "shop_id": "shop_test", "seller": "seller-a",
+            "buyer": "buyer-a", "conversation_date": "2026-12-26",
+        })
+        detail_legacy = client.get(base + "/detail", headers=admin, params={
+            "client_id": 1, "shop_key": "shop_test", "seller": "seller-a",
+            "buyer": "buyer-a", "conversation_date": "2026-12-26",
+        })
+        detail_conflict = client.get(base + "/detail", headers=admin, params={
+            "client_id": 1, "shop_id": "shop_test", "shop_key": "shop_other",
+            "seller": "seller-a", "buyer": "buyer-a", "conversation_date": "2026-12-26",
+        })
+        csv_export = client.get(base + "/export", headers=admin, params={"shop_id": "shop_test"})
+        zip_export = client.get(base + "/export-package", headers=admin, params={
+            "mode": "count", "limit": 10, "shop_id": "shop_test",
+        })
+        zip_legacy = client.get(base + "/export-package", headers=admin, params={
+            "mode": "count", "limit": 10, "shop_key": "shop_test",
+        })
+        zip_conflict = client.get(base + "/export-package", headers=admin, params={
+            "mode": "count", "limit": 10, "shop_id": "shop_test", "shop_key": "shop_other",
+        })
+
+    assert canonical.status_code == 200 and [row["shop_key"] for row in canonical.json()] == ["shop_test"]
+    assert legacy.status_code == 200 and [row["shop_key"] for row in legacy.json()] == ["shop_test"]
+    assert dual.status_code == 200 and len(dual.json()) == 1
+    assert conflict.status_code == 422
+    assert raw_canonical.status_code == 200 and [row["shop_key"] for row in raw_canonical.json()] == ["shop_test"]
+    assert detail.status_code == 200 and detail.json()["shop_id"] == "shop_test"
+    assert detail_legacy.status_code == 200 and detail_legacy.json()["shop_id"] == "shop_test"
+    assert detail_conflict.status_code == 422
+    assert csv_export.status_code == 200 and "shop_test" in csv_export.text and "shop_other" not in csv_export.text
+    assert zip_export.status_code == 200
+    assert zip_legacy.status_code == 200
+    assert zip_conflict.status_code == 422
+    with zipfile.ZipFile(io.BytesIO(zip_export.content)) as archive:
+        manifest = json.loads(archive.read("manifest.json"))
+        assert manifest["package_count"] == 1
