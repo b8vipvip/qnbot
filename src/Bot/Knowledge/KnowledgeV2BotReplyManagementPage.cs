@@ -611,7 +611,7 @@ namespace Bot.Knowledge
             bool saved;
             try
             {
-                var shop = ShopContextLocator.ResolveRuntimeByShopKey(_shopKey);
+                var shop = ShopContextLocator.ResolveRuntimeByShopId(_shopKey);
                 using (ShopSettingsScope.Enter(shop))
                     saved = KnowledgeEngineV2Repository.TrySaveReviewedDirectAnswer(
                         _seller, completeQuestion, reviewedAnswer, entity.EntityId, out outcome, out id);
