@@ -68,3 +68,11 @@ def test_resumable_scan_checks_authoritative_cdp_before_each_history_page_and_ch
     assert "&& isOriginalSession()" in method
     assert "history_pagination_incomplete:missing_message_array" in scan
     assert "history_seller_identity_mismatch" in scan
+
+
+def test_history_scan_import_resolves_and_validates_the_canonical_shop_id():
+    scan = read("src/Bot/Knowledge/ChatHistoryScanService.cs")
+    method = scan.split("public async Task<ChatHistoryScanResult> ScanAndImportAsync(", 1)[1]
+    assert "ShopContextLocator.ResolveRuntimeByShopId(shopKey)" in method
+    assert "string.Equals(shop.ShopId, shopKey, StringComparison.Ordinal)" in method
+    assert "string.Equals(shop.ShopKey, shopKey, StringComparison.Ordinal)" not in method
