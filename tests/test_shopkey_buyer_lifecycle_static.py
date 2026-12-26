@@ -226,7 +226,7 @@ def test_seller_echo_runtime_monitor_and_learning_are_shopkey_scoped():
     assert "SendDeliveryWatchdog.IsKnownBotAnswer(seller, buyer, answer, shopKey)" in classifier
     assert "RecordObservedSellerMessage(" in mirror
     assert "ResolveShop(seller, shopKey)" in mirror
-    assert "ResolveRuntimeByShopId(shopKey)" in mirror
+    assert "ResolveRuntimeByShopKey(shopKey)" in mirror
 
 
 def test_delivery_echo_and_progress_ui_keys_use_explicit_shopkey():
@@ -255,7 +255,7 @@ def test_delivery_echo_and_progress_ui_keys_use_explicit_shopkey():
     assert "SendDeliveryWatchdog.ConfirmObservedSellerEcho(seller, buyer, text, shopKey, message, receivedAt)" in bridge
     assert "string shopKey = null" in watchdog
     assert "var shop = ResolveShop(seller, shopKey);" in watchdog
-    assert "ResolveRuntimeByShopKey(shopKey)" in watchdog
+    assert "ResolveRuntimeByShopId(shopKey)" in watchdog
     assert "ScopeKey(seller, shopKey)" in watchdog
     assert "AnswerKey(seller, buyer, answer, shopKey)" in watchdog
     assert "SendDeliveryWatchdog.ExpectDelivery(" in progress
