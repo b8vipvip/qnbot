@@ -590,7 +590,7 @@ namespace Bot.ChromeNs
             }
             try
             {
-                var shop = ShopContextLocator.ResolveRuntimeByShopKey(shopKey);
+                var shop = ShopContextLocator.ResolveRuntimeByShopId(shopKey);
                 var payload = new JObject
                 {
                     ["buyer"] = buyer,
@@ -628,7 +628,7 @@ namespace Bot.ChromeNs
             reason = string.Empty;
             try
             {
-                var shop = ShopContextLocator.ResolveRuntimeByShopKey(shopKey);
+                var shop = ShopContextLocator.ResolveRuntimeByShopId(shopKey);
                 var payload = new JObject
                 {
                     ["buyer"] = buyer,
@@ -684,7 +684,7 @@ namespace Bot.ChromeNs
             if (lease == null || string.IsNullOrWhiteSpace(lease.LeaseToken)) return;
             try
             {
-                var shop = ShopContextLocator.ResolveRuntimeByShopKey(shopKey);
+                var shop = ShopContextLocator.ResolveRuntimeByShopId(shopKey);
                 var payload = new JObject
                 {
                     ["buyer"] = buyer,
@@ -710,7 +710,7 @@ namespace Bot.ChromeNs
             int maxCount)
         {
             var result = new List<ConditionalBusinessAdviceReconciliationItem>();
-            var shop = ShopContextLocator.ResolveRuntimeByShopKey(shopKey);
+            var shop = ShopContextLocator.ResolveRuntimeByShopId(shopKey);
             var root = SendDistributedAdviceRequest(
                 shop, HttpMethod.Get,
                 "/api/runtime/v1/bot-web/conditional-business-advice/pending", null);
@@ -742,7 +742,7 @@ namespace Bot.ChromeNs
             reason = string.Empty;
             try
             {
-                var shop = ShopContextLocator.ResolveRuntimeByShopKey(shopKey);
+                var shop = ShopContextLocator.ResolveRuntimeByShopId(shopKey);
                 var payload = new JObject
                 {
                     ["scope_hash"] = scopeHash,
