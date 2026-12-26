@@ -738,7 +738,7 @@ namespace Bot.Knowledge
             generated = generated ?? new List<KnowledgeV2Record>();
             var shop = ShopSettingsScope.Current;
             if (shop == null || !shop.HasStableSellerId || string.IsNullOrWhiteSpace(shop.SellerNick))
-                throw new InvalidOperationException("历史/智能导入必须在精确 ShopKey 作用域内执行。");
+                throw new InvalidOperationException("历史/智能导入必须在精确 ShopId 作用域内执行。");
 
             var existing = KnowledgeEngineV2Repository.LoadAll(shop.SellerNick)
                 ?? new List<KnowledgeV2Record>();
