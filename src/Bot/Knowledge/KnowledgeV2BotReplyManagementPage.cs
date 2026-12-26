@@ -439,7 +439,7 @@ namespace Bot.Knowledge
             if (_sourcesLoading) return;
             if (string.IsNullOrWhiteSpace(_seller) || string.IsNullOrWhiteSpace(_shopKey))
             {
-                _sourceStatus.Text = "无法确认当前店铺ShopKey，已阻止跨店读取 Bot 回复来源。";
+                _sourceStatus.Text = "无法确认当前店铺 ShopId，已阻止跨店读取 Bot 回复来源。";
                 return;
             }
             ShopContext shop;
@@ -618,7 +618,7 @@ namespace Bot.Knowledge
             }
             catch (Exception ex)
             {
-                outcome = "无法确认本店ShopKey：" + ex.Message;
+                outcome = "无法确认本店 ShopId：" + ex.Message;
                 saved = false;
             }
             if (!saved)
