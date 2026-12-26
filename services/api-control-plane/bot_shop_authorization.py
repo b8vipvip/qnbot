@@ -512,7 +512,7 @@ def admin_create_shop(data: ShopAuthorizationInput, _: str = Depends(_admin)) ->
             ))
     return {
         "ok": True,
-        "shop": {"name": data.name.strip(), "seller": data.seller.strip(), "shop_identity_key": identity},
+        "shop": {"name": data.name.strip(), "seller": data.seller.strip(), "shop_id": identity, "shop_identity_key": identity},
         "shop_access_key": shop_access_key,
         "shop_key": shop_access_key,  # legacy response alias; same secret, one-time display only
         "warning": "服务端授权密钥只显示这一次。请将其配置到对应 Windows 店铺。"
@@ -535,10 +535,12 @@ def admin_list_shops(_: str = Depends(_admin)) -> List[Dict[str, Any]]:
             FROM bot_shop_authorization_migration_conflicts ORDER BY detected_at DESC
         """).fetchall()
     result = [dict(row) | {
+        "shop_id": str(row["shop_identity_key"]),
         "authorized": bool(row["key_prefix"]),
         "enabled": bool(row["enabled"]) if row["enabled"] is not None else False,
     } for row in rows]
     result.extend({
+        "shop_id": str(row["shop_identity_key"]),
         "shop_identity_key": row["shop_identity_key"],
         "authorized": False,
         "migration_conflict": True,
@@ -567,7 +569,8 @@ def admin_rotate_shop_key(runtime_client_id: int, _: str = Depends(_admin)) -> D
         """, (_shop_access_key_hash(shop_access_key), shop_access_key[:12], now, runtime_client_id))
     return {
         "ok": True,
-        "shop_identity_key": str(row["shop_identity_key"]),
+        "shop_id": str(row["shop_identity_key"]),
+        "shop_identity_key": str(row["shop_identity_key"]),  # legacy response alias
         "enabled": bool(row["enabled"]),
         "shop_access_key": shop_access_key,
         "shop_key": shop_access_key,  # legacy response alias; same secret, one-time display only
@@ -651,7 +654,8 @@ def admin_delete_shop_authorization(runtime_client_id: int, _: str = Depends(_ad
     return {
         "ok": True,
         "deleted": True,
-        "shop_identity_key": str(row["shop_identity_key"]),
+        "shop_id": str(row["shop_identity_key"]),
+        "shop_identity_key": str(row["shop_identity_key"]),  # legacy response alias
         "data_preserved": True,
         "message": "授权凭证已删除并撤销；服务端保留身份撤销记录以阻止旧令牌回退访问，可重新签发。",
     }
@@ -661,13 +665,18 @@ def admin_shop_identity_audit(
     shop_identity_key: str = "",
     _: str = Depends(_admin),
     client_token_fingerprint: str = "",
+    shop_id: str = "",
 ) -> Dict[str, Any]:
     """Read-only inventory of identity, runtime-principal and shop-scoped rows.
 
     This endpoint deliberately does not merge identities or mutate tenant data.
     Counts are diagnostic evidence for a separately reviewed migration.
     """
-    requested = (shop_identity_key or "").strip()
+    canonical = (shop_id or "").strip()
+    legacy = (shop_identity_key or "").strip()
+    if canonical and legacy and canonical != legacy:
+        raise HTTPException(status_code=422, detail="shop_id 与旧 shop_identity_key 店铺身份不一致")
+    requested = canonical or legacy
     if not requested or len(requested) > 128:
         raise HTTPException(status_code=422, detail="必须指定有效的 Shop ID，避免全库批量扫描")
     fingerprint = (client_token_fingerprint or "").strip().lower()
