@@ -40,7 +40,7 @@ def test_history_import_writes_only_to_v2_and_auto_publishes_only_with_human_evi
     history = read("src/Bot/Knowledge/ChatHistoryScanService.cs")
     props = read("src/Bot/Directory.Build.props")
 
-    assert "ShopContextLocator.ResolveRuntimeByShopKey(shopKey)" in importer
+    assert "ShopContextLocator.ResolveRuntimeByShopId(shopKey)" in importer
     assert "shop == null || !shop.HasStableSellerId" in importer
     assert "using (ShopSettingsScope.Enter(shop))" in importer
     assert "KnowledgeEngineV2Repository.TryAddHistoryImportRecords(" in importer

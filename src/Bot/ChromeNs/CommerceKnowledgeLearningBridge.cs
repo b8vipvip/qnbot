@@ -108,7 +108,7 @@ namespace Bot.ChromeNs
             // The report already carries its authoritative ShopKey. Resolving by display nickname
             // is ambiguous when two accounts share the same seller nickname and can bind to the wrong
             // shop if a different account is currently active.
-            var shop = ShopContextLocator.ResolveRuntimeByShopKey(report.ShopKey);
+            var shop = ShopContextLocator.ResolveRuntimeByShopId(report.ShopKey);
             if (shop == null) return false;
             if (!string.Equals(
                 (shop.SellerNick ?? string.Empty).Trim(),

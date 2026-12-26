@@ -153,7 +153,7 @@ namespace Bot.ChromeNs
                         var sellerDesk = DeskSellerBindingRegistry.FindSellerDesk(seller, expectedShopKey);
                         if (sellerDesk != null)
                         {
-                            var cardShop = ShopContextLocator.ResolveRuntimeByShopKey(expectedShopKey);
+                            var cardShop = ShopContextLocator.ResolveRuntimeByShopId(expectedShopKey);
                             entry.Control = sellerDesk.AddConversationForShop(
                                 cardShop, seller, buyer, entry.Question,
                                 "正在识别并等待买家本轮消息结束...", false, "处理中");
@@ -326,7 +326,7 @@ namespace Bot.ChromeNs
             if (!string.IsNullOrWhiteSpace(shopKey))
             {
                 ShopContext shop;
-                try { shop = ShopContextLocator.ResolveRuntimeByShopKey(shopKey); }
+                try { shop = ShopContextLocator.ResolveRuntimeByShopId(shopKey); }
                 catch { return; }
                 using (ShopSettingsScope.Enter(shop))
                     MarkDeliveryConfirmedCore(seller, buyer, answer, detail, shopKey, detectedAt);
@@ -408,7 +408,7 @@ namespace Bot.ChromeNs
             if (!string.IsNullOrWhiteSpace(shopKey))
             {
                 ShopContext shop;
-                try { shop = ShopContextLocator.ResolveRuntimeByShopKey(shopKey); }
+                try { shop = ShopContextLocator.ResolveRuntimeByShopId(shopKey); }
                 catch { return; }
                 using (ShopSettingsScope.Enter(shop))
                     MarkDeliveryTimedOutCore(seller, buyer, answer, detail, shopKey, detectedAt);

@@ -59,7 +59,7 @@ def test_history_result_is_written_directly_to_v2_with_evidence_gated_publicatio
         "KnowledgeEngineV2Semantics.NormalizePredicate",
         "pendingRecords.Add(record)",
         "KnowledgeEngineV2Repository.TryAddHistoryImportRecords(",
-        "ShopContextLocator.ResolveRuntimeByShopKey(shopKey)",
+        "ShopContextLocator.ResolveRuntimeByShopId(shopKey)",
         "using (ShopSettingsScope.Enter(shop))",
         "SourceEvidenceByToken",
         "ImportEvidenceTokens",
