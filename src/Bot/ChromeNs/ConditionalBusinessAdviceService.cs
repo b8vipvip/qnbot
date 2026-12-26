@@ -502,8 +502,8 @@ namespace Bot.ChromeNs
             string route,
             JObject payload)
         {
-            if (shop == null || string.IsNullOrWhiteSpace(shop.ShopKey))
-                throw new InvalidOperationException("无法解析条件性建议对应的精确ShopKey。");
+            if (shop == null || string.IsNullOrWhiteSpace(shop.ShopId))
+                throw new InvalidOperationException("无法解析条件性建议对应的精确 ShopId。");
             if (!ShopTokenBindingService.ShouldAttemptSync(shop))
                 throw new InvalidOperationException("本店控制面令牌处于安全退避期，已阻止条件性建议发送。");
 
@@ -536,8 +536,8 @@ namespace Bot.ChromeNs
                                 using (var request = new HttpRequestMessage(method, url.TrimEnd('/') + route))
                                 {
                                     request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", requestToken);
-                                    request.Headers.TryAddWithoutValidation("X-Shop-Id", shop.ShopKey);
-                                    request.Headers.TryAddWithoutValidation("X-Shop-Key", shop.ShopKey);
+                                    request.Headers.TryAddWithoutValidation("X-Shop-Id", shop.ShopId);
+                                    request.Headers.TryAddWithoutValidation("X-Shop-Key", shop.ShopId);
                                     request.Headers.TryAddWithoutValidation("User-Agent", "qianniu-conditional-advice/1.0");
                                     if (payload != null)
                                         request.Content = new StringContent(payload.ToString(Formatting.None), Encoding.UTF8, "application/json");
