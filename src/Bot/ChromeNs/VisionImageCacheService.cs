@@ -156,7 +156,7 @@ namespace Bot.ChromeNs
                     Log.ErrorWithMaxCount("买家图片缓存无法确认唯一ShopKey，已阻止跨店缓存: seller=" + seller, 20);
                     return;
                 }
-                shopKey = shop.ShopKey;
+                shopKey = shop.ShopId;
                 AiEndpointConfig endpoint;
                 using (ShopSettingsScope.Enter(shop))
                 {
@@ -307,7 +307,7 @@ namespace Bot.ChromeNs
                         return;
                     }
 
-                    var shop = ShopContextLocator.ResolveRuntimeByShopKey(record.ShopKey);
+                    var shop = ShopContextLocator.ResolveRuntimeByShopId(record.ShopKey);
                     if (shop == null
                         || !string.Equals((shop.SellerNick ?? string.Empty).Trim(),
                             (record.SellerNick ?? string.Empty).Trim(), StringComparison.Ordinal))
@@ -427,7 +427,7 @@ namespace Bot.ChromeNs
                 }
                 var cutoff = noticeAt.AddMinutes(-5);
                 var candidate = Records.Values
-                    .Where(x => x != null && string.Equals(x.ShopKey, shop.ShopKey, StringComparison.Ordinal))
+                    .Where(x => x != null && string.Equals(x.ShopKey, shop.ShopId, StringComparison.Ordinal))
                     // Duplicate/replayed withdrawal notices must keep selecting the same
                     // latest cached image even after its first notice marked it withdrawn.
                     .Where(x => x.ObservedAt >= cutoff
@@ -442,12 +442,12 @@ namespace Bot.ChromeNs
                 var messageKey = candidate == null ? string.Empty : (candidate.MessageKey ?? string.Empty);
                 if (messageKey.Length == 0)
                     messageKey = VisualKnowledgeLearningService.FindLatestObservationMessageKey(
-                        shop.ShopKey, seller, buyer, cutoff, noticeAt.AddSeconds(2));
+                        shop.ShopId, seller, buyer, cutoff, noticeAt.AddSeconds(2));
                 if (messageKey.Length == 0)
                 {
                     Log.Info("检测到买家撤回图片，但内存缓存和持久化视觉观察均未找到可确认的原图消息: seller="
                         + seller + ", buyer=" + buyer
-                        + ", shopRef=" + MyWebSocketServer.DiagnosticRef("shop", shop.ShopKey));
+                        + ", shopRef=" + MyWebSocketServer.DiagnosticRef("shop", shop.ShopId));
                     return;
                 }
 
@@ -459,7 +459,7 @@ namespace Bot.ChromeNs
                 try
                 {
                     tombstonePersisted = VisualKnowledgeLearningService.MarkObservationWithdrawn(
-                        shop.ShopKey, seller, buyer, messageKey);
+                        shop.ShopId, seller, buyer, messageKey);
                 }
                 catch (Exception ex)
                 {
@@ -467,7 +467,7 @@ namespace Bot.ChromeNs
                 }
                 if (!tombstonePersisted)
                     Log.ErrorWithMaxCount("图片撤回墓碑未能持久化，保留原始附件等待安全重试: shop="
-                        + shop.ShopKey + ", messageKey=" + Short(messageKey, 100), 10);
+                        + shop.ShopId + ", messageKey=" + Short(messageKey, 100), 10);
                 Log.Info("已标记买家图片撤回，视觉分析仍将继续: seller=" + seller
                     + ", buyer=" + buyer
                     + ", messageKey=" + Short(messageKey, 100)
@@ -493,7 +493,7 @@ namespace Bot.ChromeNs
             var seller = GetSellerNick(message, shopKey);
             var shop = ResolveShop(seller, shopKey);
             if (shop == null) return Fail("无法确认图片消息所属ShopKey，已阻止跨店缓存读取");
-            shopKey = shop.ShopKey;
+            shopKey = shop.ShopId;
             var messageKey = IncomingMessageSafety.BuildMessageKey(message, GetMessageText(message));
             Prime(message, GetMessageText(message), shopKey, browserClient);
             var record = FindRecord(messageKey, url, shopKey, seller, GetBuyerNick(message, seller));
@@ -550,14 +550,14 @@ namespace Bot.ChromeNs
             var shop = ResolveShop(seller, shopKey);
             if (shop == null) return true;
             var record = FindRecord(
-                messageKey, VisionImageResolver.ExtractUrl(message), shop.ShopKey, seller, buyer);
+                messageKey, VisionImageResolver.ExtractUrl(message), shop.ShopId, seller, buyer);
             // The in-memory cache is deliberately short-lived and is rebuilt after restart.
             // The durable observation tombstone is the source of truth for replayed messages.
             // Keep the message-key guard so a withdrawn earlier image cannot suppress a
             // different later image in the same conversation.
             if (!string.IsNullOrWhiteSpace(messageKey)
                 && VisualKnowledgeLearningService.IsObservationWithdrawn(
-                    shop.ShopKey, seller, buyer, messageKey))
+                    shop.ShopId, seller, buyer, messageKey))
                 return true;
             return record != null && record.Withdrawn;
         }
@@ -567,12 +567,12 @@ namespace Bot.ChromeNs
         {
             if (string.IsNullOrWhiteSpace(messageKey)) return false;
             var shop = ResolveShop(seller, shopKey);
-            if (shop == null || !string.Equals(shop.ShopKey, shopKey, StringComparison.Ordinal))
+            if (shop == null || !string.Equals(shop.ShopId, shopKey, StringComparison.Ordinal))
                 return true;
-            var record = FindRecord(messageKey, string.Empty, shop.ShopKey, seller, buyer);
+            var record = FindRecord(messageKey, string.Empty, shop.ShopId, seller, buyer);
             return (record != null && record.Withdrawn)
                 || VisualKnowledgeLearningService.IsObservationWithdrawn(
-                    shop.ShopKey, seller, buyer, messageKey);
+                    shop.ShopId, seller, buyer, messageKey);
         }
 
         internal static void OnOcrCompleted(
@@ -591,7 +591,7 @@ namespace Bot.ChromeNs
             catch { return; }
 
             ShopContext canonicalShop;
-            try { canonicalShop = ShopContextLocator.ResolveRuntimeByShopKey(shopKey); }
+            try { canonicalShop = ShopContextLocator.ResolveRuntimeByShopId(shopKey); }
             catch { return; }
             var canonicalSeller = canonicalShop == null
                 ? string.Empty : (canonicalShop.SellerNick ?? string.Empty).Trim();
@@ -684,7 +684,7 @@ namespace Bot.ChromeNs
                 return string.Empty;
 
             var shop = ResolveShop(seller, shopKey);
-            if (shop == null || !string.Equals(shop.ShopKey, shopKey, StringComparison.Ordinal))
+            if (shop == null || !string.Equals(shop.ShopId, shopKey, StringComparison.Ordinal))
                 return string.Empty;
 
             // ConversationContextStore scopes turn identities as
@@ -836,7 +836,7 @@ namespace Bot.ChromeNs
                 return string.Empty;
 
             var shop = ResolveShop(seller, shopKey);
-            if (shop == null || !string.Equals(shop.ShopKey, shopKey, StringComparison.Ordinal))
+            if (shop == null || !string.Equals(shop.ShopId, shopKey, StringComparison.Ordinal))
                 return string.Empty;
 
             var record = Records.Values.FirstOrDefault(x => x != null
@@ -861,7 +861,7 @@ namespace Bot.ChromeNs
             var shop = ResolveShop(seller, shopKey);
             if (shop == null) return false;
             var record = FindRecord(
-                messageKey, VisionImageResolver.ExtractUrl(message), shop.ShopKey, seller, GetBuyerNick(message, seller));
+                messageKey, VisionImageResolver.ExtractUrl(message), shop.ShopId, seller, GetBuyerNick(message, seller));
             return record != null && IsTaskSuccessful(record.DownloadTask);
         }
 
@@ -878,7 +878,7 @@ namespace Bot.ChromeNs
             var cutoff = DateTime.Now - window;
             var record = Records.Values
                 .Where(x => x != null && x.Message != null && x.ObservedAt >= cutoff
-                    && string.Equals(x.ShopKey, shop.ShopKey, StringComparison.Ordinal))
+                    && string.Equals(x.ShopKey, shop.ShopId, StringComparison.Ordinal))
                 .Where(x => SameConversation(seller, buyer, x.SellerNick, x.BuyerNick))
                 .OrderByDescending(x => x.ObservedAt)
                 .FirstOrDefault();
@@ -1156,14 +1156,14 @@ namespace Bot.ChromeNs
                 || string.IsNullOrWhiteSpace(record.MessageKey))
                 throw new InvalidOperationException("原始图片附件缺少有效店铺、消息身份或大小超限。");
 
-            var shop = ShopContextLocator.ResolveRuntimeByShopKey(record.ShopKey);
+            var shop = ShopContextLocator.ResolveRuntimeByShopId(record.ShopKey);
             if (shop == null
                 || !string.Equals((shop.SellerNick ?? string.Empty).Trim(),
                     (record.SellerNick ?? string.Empty).Trim(), StringComparison.Ordinal))
                 throw new InvalidOperationException("原始图片附件归档的ShopKey/Seller身份不匹配。");
 
             var sourceSha = Sha256Bytes(sourceBytes);
-            var attachmentId = Sha256("vision-source-attachment|" + shop.ShopKey + "|" + record.MessageKey);
+            var attachmentId = Sha256("vision-source-attachment|" + shop.ShopId + "|" + record.MessageKey);
             var provider = new ShopScopedPathProvider();
             var directory = Path.Combine(provider.GetKnowledgeRoot(shop), "vision-evidence");
             Directory.CreateDirectory(directory);
@@ -1211,7 +1211,7 @@ namespace Bot.ChromeNs
 
             // Never acquire the directory cleanup lease while holding a per-file lease:
             // another uploader may own a different file lease while waiting for cleanup.
-            TrimSourceAttachments(directory, path, shop.ShopKey);
+            TrimSourceAttachments(directory, path, shop.ShopId);
 
             return new VisionSourceAttachmentReference
             {
@@ -1231,14 +1231,14 @@ namespace Bot.ChromeNs
                 return;
             try
             {
-                var shop = ShopContextLocator.ResolveRuntimeByShopKey(record.ShopKey);
+                var shop = ShopContextLocator.ResolveRuntimeByShopId(record.ShopKey);
                 if (shop == null
-                    || !string.Equals(shop.ShopKey, record.ShopKey, StringComparison.Ordinal)
+                    || !string.Equals(shop.ShopId, record.ShopKey, StringComparison.Ordinal)
                     || !string.Equals((shop.SellerNick ?? string.Empty).Trim(),
                         (record.SellerNick ?? string.Empty).Trim(), StringComparison.Ordinal))
                     return;
                 var provider = new ShopScopedPathProvider();
-                var path = Path.Combine(provider.GetShopRoot(shop.ShopKey), "knowledge",
+                var path = Path.Combine(provider.GetShopRoot(shop.ShopId), "knowledge",
                     "vision-evidence", result.SourceAttachmentId + ".source");
                 using (var lease = CrossProcessAtomicStateFile.Acquire(path, "VisionSourceAttachment", 5000))
                 {
@@ -1473,7 +1473,7 @@ namespace Bot.ChromeNs
                 || !System.Text.RegularExpressions.Regex.IsMatch(expectedSha256, "^[a-f0-9]{64}$"))
                 return false;
             var shop = ResolveShop(seller, shopKey);
-            if (shop == null || !string.Equals(shop.ShopKey, shopKey, StringComparison.Ordinal)) return false;
+            if (shop == null || !string.Equals(shop.ShopId, shopKey, StringComparison.Ordinal)) return false;
             var expectedId = Sha256("vision-source-attachment|" + shopKey + "|" + messageKey);
             if (!string.Equals(expectedId, attachmentId, StringComparison.Ordinal)) return false;
             try
@@ -1850,14 +1850,14 @@ namespace Bot.ChromeNs
             {
                 var current = ShopSettingsScope.Current;
                 ShopContext shop = shopKey.Length > 0
-                    ? ShopContextLocator.ResolveRuntimeByShopKey(shopKey)
+                    ? ShopContextLocator.ResolveRuntimeByShopId(shopKey)
                     : (current != null
                         ? ShopContextLocator.ResolveCurrentOrBySellerNick(seller)
                         : ShopContextLocator.ResolveRuntimeBySellerNick(seller));
-                if (shop == null || string.IsNullOrWhiteSpace(shop.ShopKey)
+                if (shop == null || string.IsNullOrWhiteSpace(shop.ShopId)
                     || !string.Equals((shop.SellerNick ?? string.Empty).Trim(), seller, StringComparison.Ordinal)
-                    || (shopKey.Length > 0 && !string.Equals(shop.ShopKey, shopKey, StringComparison.Ordinal))
-                    || (current != null && !string.Equals(current.ShopKey, shop.ShopKey, StringComparison.Ordinal)))
+                    || (shopKey.Length > 0 && !string.Equals(shop.ShopId, shopKey, StringComparison.Ordinal))
+                    || (current != null && !string.Equals(current.ShopKey, shop.ShopId, StringComparison.Ordinal)))
                     return null;
                 return shop;
             }
@@ -1926,7 +1926,7 @@ namespace Bot.ChromeNs
             {
                 try
                 {
-                    var shop = ShopContextLocator.ResolveRuntimeByShopKey(shopKey);
+                    var shop = ShopContextLocator.ResolveRuntimeByShopId(shopKey);
                     if (shop == null || !DirectOrderIdentityResolver.IsMessageFromShop(message, shop))
                         return string.Empty;
                     return shop.SellerNick.Trim();

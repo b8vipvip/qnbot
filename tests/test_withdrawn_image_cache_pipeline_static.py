@@ -139,9 +139,9 @@ def test_vision_cache_records_and_withdrawal_markers_are_shopkey_isolated():
     assert "public string ShopKey;" in cache
     assert "BuildKey(string shopKey, string messageKey, string url)" in cache
     assert 'return shopKey + "|message:" + messageKey.Trim();' in cache
-    assert "ResolveRuntimeByShopKey(shopKey)" in cache
+    assert "ResolveRuntimeByShopId(shopKey)" in cache
     assert "Records.Values" in cache
-    assert "string.Equals(x.ShopKey, shop.ShopKey, StringComparison.Ordinal)" in cache
+    assert "string.Equals(x.ShopKey, shop.ShopId, StringComparison.Ordinal)" in cache
     assert "var current = QN.CurQN;" not in cache
     assert "VisionImageCacheService.Prime(visionItem.Message, visionItem.DisplayText, burst.ShopKey, qn.CDP)" in pipeline
     assert "visionItem.Message,\n                burst.ShopKey)" in pipeline
@@ -156,7 +156,7 @@ def test_vision_cache_never_uses_global_current_qn_for_shop_identity():
     assert "QN.CurQN" not in cache
     assert "GetSellerNick(message, shopKey)" in cache
     assert "GetSellerNick(notice, shopKey)" in cache
-    assert "ResolveRuntimeByShopKey(shopKey)" in cache
+    assert "ResolveRuntimeByShopId(shopKey)" in cache
 
 
 

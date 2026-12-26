@@ -401,11 +401,11 @@ def test_source_attachment_persistence_releases_file_lock_before_directory_clean
         "private static void RecordSourceAttachmentObservation", 1
     )[0]
     file_lock = persist.split('using (var lease = CrossProcessAtomicStateFile.Acquire(path, "VisionSourceAttachment", 5000))', 1)[1].split(
-        "TrimSourceAttachments(directory, path, shop.ShopKey)", 1
+        "TrimSourceAttachments(directory, path, shop.ShopId)", 1
     )[0]
     assert "File.SetLastWriteTimeUtc(path, DateTime.UtcNow);" in file_lock
-    assert "TrimSourceAttachments(directory, path, shop.ShopKey);" in persist
-    assert persist.index("TrimSourceAttachments(directory, path, shop.ShopKey);") > persist.index(
+    assert "TrimSourceAttachments(directory, path, shop.ShopId);" in persist
+    assert persist.index("TrimSourceAttachments(directory, path, shop.ShopId);") > persist.index(
         "File.SetLastWriteTimeUtc(path, DateTime.UtcNow);"
     )
     assert "Never acquire the directory cleanup lease while holding a per-file lease" in persist

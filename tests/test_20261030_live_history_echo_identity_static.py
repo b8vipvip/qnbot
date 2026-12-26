@@ -122,7 +122,7 @@ def test_timeline_and_image_cache_resolve_canonical_seller_endpoint_before_buyer
             source.index("private static string GetBuyerNick"):
             source.index("private static", source.index("private static string GetBuyerNick") + 1)
         ]
-        assert "ResolveRuntimeByShopKey(shopKey)" in seller
+        assert ("ResolveRuntimeByShopKey(shopKey)" in seller) if source is context else ("ResolveRuntimeByShopId(shopKey)" in seller)
         assert "DirectOrderIdentityResolver.IsMessageFromShop(message, shop)" in seller
         assert "DirectOrderIdentityResolver.IsMessageFromShop(message, current)" in seller
         assert "DirectOrderIdentityResolver.IdentityEquals(from, seller)" in buyer
