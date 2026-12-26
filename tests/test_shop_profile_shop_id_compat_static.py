@@ -90,4 +90,4 @@ def test_user_facing_shop_scope_labels_use_canonical_shop_id():
         assert "当前ShopKey" not in source, path
         assert "精确 ShopKey" not in source, path
     assert "当前 ShopId" in (ROOT / paths[0]).read_text(encoding="utf-8")
-    assert "ShopId 隔离" in (ROOT / paths[-1]).read_text(encoding="utf-8")
+    assert "`ShopId` 隔离" in (ROOT / paths[-1]).read_text(encoding="utf-8")
