@@ -838,7 +838,7 @@ namespace Bot.Options
             sp.Children.Add(storeRules);
             sp.Children.Add(new TextBlock
             {
-                Text = "店铺规则中心独立管理当前 ShopKey 的业务规则与 AI 提示词，不属于知识管理数据。",
+                Text = "店铺规则中心独立管理当前 ShopId 的业务规则与 AI 提示词，不属于知识管理数据。",
                 TextWrapping = TextWrapping.Wrap,
                 Foreground = Brushes.DimGray,
                 Margin = new Thickness(0, 0, 0, 10)

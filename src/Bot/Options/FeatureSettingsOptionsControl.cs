@@ -207,7 +207,7 @@ namespace Bot.Options
             }
             MessageBox.Show(
                 Window.GetWindow(this),
-                page + "的修改会按当前 ShopKey 独立保存。完成修改后点击设置窗口右下角的“保存设置”。",
+                page + "的修改会按当前 ShopId 独立保存。完成修改后点击设置窗口右下角的“保存设置”。",
                 "设置帮助",
                 MessageBoxButton.OK,
                 MessageBoxImage.Information);
