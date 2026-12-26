@@ -109,7 +109,7 @@ namespace Bot.ChromeNs
             lock (Sync)
             {
                 var local = Select("where EntityId=? and ShopKey=? and Seller=? limit 1",
-                    entityId, shop.ShopKey, seller).FirstOrDefault();
+                    entityId, shop.ShopId, seller).FirstOrDefault();
                 if (local == null || !string.Equals(local.ImageSha256, imageSha256, StringComparison.OrdinalIgnoreCase)
                     || !IsManagedImagePath(local.ImagePath, GetImageDirectory(shop)) || !File.Exists(local.ImagePath))
                     return false;
@@ -158,7 +158,7 @@ namespace Bot.ChromeNs
             lock (Sync)
             {
                 return Select("where ShopKey = ? and Seller = ? order by UpdatedAtTicks desc",
-                    shop.ShopKey, seller)
+                    shop.ShopId, seller)
                     .Select(item =>
                     {
                         if (!IsManagedImagePath(item.ImagePath, imageRoot))
@@ -207,7 +207,7 @@ namespace Bot.ChromeNs
             entry.EntityId = entry.EntityId.Length == 0 ? Guid.NewGuid().ToString("N") : entry.EntityId;
             if (!IsSafeEntityId(entry.EntityId))
                 throw new InvalidOperationException("图片知识ID格式无效，拒绝使用路径分隔符或特殊字符。");
-            entry.ShopKey = shop.ShopKey;
+            entry.ShopKey = shop.ShopId;
             entry.Seller = seller;
             entry.ImageSha256 = sha256;
             entry.ImageName = Clean(entry.ImageName, 180);
@@ -234,18 +234,18 @@ namespace Bot.ChromeNs
             {
                 var globalId = Select("where EntityId = ? limit 1", entry.EntityId).FirstOrDefault();
                 if (globalId != null
-                    && !string.Equals(globalId.ShopKey, shop.ShopKey, StringComparison.Ordinal))
+                    && !string.Equals(globalId.ShopKey, shop.ShopId, StringComparison.Ordinal))
                     throw new InvalidOperationException("图片知识ID已属于其他ShopKey，拒绝跨店覆盖。");
 
                 old = Select("where EntityId = ? and ShopKey = ? and Seller = ? limit 1",
-                    entry.EntityId, shop.ShopKey, seller).FirstOrDefault();
+                    entry.EntityId, shop.ShopId, seller).FirstOrDefault();
                 oldTombstone = SelectTombstones(
                     "where EntityId = ? and ShopKey = ? and Seller = ? limit 1",
-                    entry.EntityId, shop.ShopKey, seller).FirstOrDefault();
+                    entry.EntityId, shop.ShopId, seller).FirstOrDefault();
                 // The cloud uniqueness boundary is ShopKey + image hash. Enforce the same
                 // rule locally so two seller aliases of one shop cannot create divergent copies.
                 var duplicate = Select("where ShopKey = ? and ImageSha256 = ? and EntityId <> ? limit 1",
-                    shop.ShopKey, sha256, entry.EntityId).FirstOrDefault();
+                    shop.ShopId, sha256, entry.EntityId).FirstOrDefault();
                 if (duplicate != null)
                     throw new InvalidOperationException("当前ShopKey已存在这张图片，请编辑已有图片知识。");
             }
@@ -279,20 +279,20 @@ namespace Bot.ChromeNs
                     // plus the SQLite commit under one lock. A concurrent delete/restore must
                     // never remove a file between this write and the row that references it.
                     var currentOld = Select("where EntityId = ? and ShopKey = ? and Seller = ? limit 1",
-                        entry.EntityId, shop.ShopKey, seller).FirstOrDefault();
+                        entry.EntityId, shop.ShopId, seller).FirstOrDefault();
                     var currentTombstone = SelectTombstones(
                         "where EntityId = ? and ShopKey = ? and Seller = ? limit 1",
-                        entry.EntityId, shop.ShopKey, seller).FirstOrDefault();
+                        entry.EntityId, shop.ShopId, seller).FirstOrDefault();
                     if (!SameImageEntryState(old, currentOld)
                         || !SameImageTombstoneState(oldTombstone, currentTombstone))
                         throw new InvalidOperationException("图片知识在保存期间发生并发修改或删除，请刷新后重试。");
 
                     var currentGlobalId = Select("where EntityId = ? limit 1", entry.EntityId).FirstOrDefault();
                     if (currentGlobalId != null
-                        && !string.Equals(currentGlobalId.ShopKey, shop.ShopKey, StringComparison.Ordinal))
+                        && !string.Equals(currentGlobalId.ShopKey, shop.ShopId, StringComparison.Ordinal))
                         throw new InvalidOperationException("图片知识ID已属于其他ShopKey，拒绝跨店覆盖。");
                     var currentDuplicate = Select("where ShopKey = ? and ImageSha256 = ? and EntityId <> ? limit 1",
-                        shop.ShopKey, sha256, entry.EntityId).FirstOrDefault();
+                        shop.ShopId, sha256, entry.EntityId).FirstOrDefault();
                     if (currentDuplicate != null)
                         throw new InvalidOperationException("当前ShopKey已存在这张图片，请编辑已有图片知识。");
 
@@ -361,7 +361,7 @@ namespace Bot.ChromeNs
                         }
                         conn.InsertOrReplace(entry);
                         conn.Execute("delete from VisualImageKnowledgeSyncTombstone where EntityId = ? and ShopKey = ? and Seller = ?",
-                            entry.EntityId, shop.ShopKey, seller);
+                            entry.EntityId, shop.ShopId, seller);
                     });
                 }
             }
@@ -376,7 +376,7 @@ namespace Bot.ChromeNs
                 // row referenced this same digest, replacement only repaired its bytes.
                 if ((createdImage || replacedImage)
                     && (old == null || !SamePath(old.ImagePath, targetPath)))
-                    TryDeleteManagedImageIfUnreferenced(targetPath, imageRoot, shop.ShopKey);
+                    TryDeleteManagedImageIfUnreferenced(targetPath, imageRoot, shop.ShopId);
                 throw;
             }
             finally
@@ -385,10 +385,10 @@ namespace Bot.ChromeNs
             }
 
             if (old != null && !SamePath(old.ImagePath, targetPath))
-                TryDeleteManagedImageIfUnreferenced(old.ImagePath, imageRoot, shop.ShopKey);
+                TryDeleteManagedImageIfUnreferenced(old.ImagePath, imageRoot, shop.ShopId);
 
             Log.Info("图片知识已保存: shopRef="
-                + MyWebSocketServer.DiagnosticRef("shop", shop.ShopKey)
+                + MyWebSocketServer.DiagnosticRef("shop", shop.ShopId)
                 + ", knowledgeId=" + entry.EntityId
                 + ", ocrChars=" + entry.OcrText.Length);
             return entry;
@@ -405,7 +405,7 @@ namespace Bot.ChromeNs
             lock (Sync)
             {
                 return Select("where ShopKey = ? and Seller = ? and ImageSha256 = ? limit 1",
-                    shop.ShopKey, seller, imageSha256).FirstOrDefault();
+                    shop.ShopId, seller, imageSha256).FirstOrDefault();
             }
         }
 
@@ -419,7 +419,7 @@ namespace Bot.ChromeNs
             EnsureSchema();
             lock (Sync)
             {
-                return FindByOcrTextUnsafe(shop.ShopKey, seller, fingerprint);
+                return FindByOcrTextUnsafe(shop.ShopId, seller, fingerprint);
             }
         }
 
@@ -463,7 +463,7 @@ namespace Bot.ChromeNs
             {
                 var existing = Select(
                     "where ShopKey = ? and Seller = ? and ImageSha256 = ? limit 1",
-                    shop.ShopKey, seller, imageSha256).FirstOrDefault();
+                    shop.ShopId, seller, imageSha256).FirstOrDefault();
                 if (existing != null)
                 {
                     // Existing records may have been manually edited or disabled. An
@@ -474,14 +474,14 @@ namespace Bot.ChromeNs
                 var ocrFingerprint = NormalizeOcrForDedup(entry.OcrText);
                 if (ocrFingerprint.Length >= 2)
                 {
-                    var duplicateByOcr = FindByOcrTextUnsafe(shop.ShopKey, seller, ocrFingerprint);
+                    var duplicateByOcr = FindByOcrTextUnsafe(shop.ShopId, seller, ocrFingerprint);
                     if (duplicateByOcr != null)
                         return duplicateByOcr;
                 }
 
                 var deleted = SelectTombstones(
                     "where ShopKey = ? and Seller = ? and ImageSha256 = ? and IdentityRetiredOnly = 0 limit 1",
-                    shop.ShopKey, seller, imageSha256).FirstOrDefault();
+                    shop.ShopId, seller, imageSha256).FirstOrDefault();
                 if (deleted != null)
                 {
                     // Respect an explicit operator deletion. Repeated buyer messages
@@ -490,10 +490,10 @@ namespace Bot.ChromeNs
                 }
 
                 entry.Enabled = true;
-                entry.ShopKey = shop.ShopKey;
+                entry.ShopKey = shop.ShopId;
                 entry.Seller = seller;
                 entry.ImageSha256 = imageSha256;
-                return Save(shop.ShopKey, seller, entry, sourceImagePath, leaseJobId, leaseToken);
+                return Save(shop.ShopId, seller, entry, sourceImagePath, leaseJobId, leaseToken);
             }
         }
 
@@ -516,23 +516,23 @@ namespace Bot.ChromeNs
             lock (Sync)
             {
                 item = Select("where EntityId = ? and ShopKey = ? and Seller = ? limit 1",
-                    id, shop.ShopKey, seller).FirstOrDefault();
+                    id, shop.ShopId, seller).FirstOrDefault();
                 if (item != null)
                 {
                     DbHelper.Db.RunInTransaction(conn =>
                     {
                         conn.Execute(
                             "insert or replace into VisualImageKnowledgeSyncTombstone(EntityId,ShopKey,Seller,ImageSha256,DeletedAtTicks,SyncDirty,CloudRevision,DependentKnowledgeRevoked,IdentityRetiredOnly) values(?,?,?,?,?,1,?,0,0)",
-                            item.EntityId, shop.ShopKey, seller, item.ImageSha256, DateTime.Now.Ticks, item.CloudRevision);
+                            item.EntityId, shop.ShopId, seller, item.ImageSha256, DateTime.Now.Ticks, item.CloudRevision);
                         var deleted = conn.Execute(
                             "delete from VisualImageKnowledgeEntry where EntityId = ? and ShopKey = ? and Seller = ?",
-                            id, shop.ShopKey, seller);
+                            id, shop.ShopId, seller);
                         if (deleted != 1)
                             throw new InvalidOperationException("图片知识删除事务未删除唯一记录，已回滚墓碑写入。");
                     });
                 }
                 else if (!SelectTombstones("where EntityId = ? and ShopKey = ? and Seller = ? limit 1",
-                    id, shop.ShopKey, seller).Any())
+                    id, shop.ShopId, seller).Any())
                 {
                     return false;
                 }
@@ -541,11 +541,11 @@ namespace Bot.ChromeNs
             // records could not be disabled on the first attempt, repeat the revoke.
             ReconcileDeletedImageKnowledge(shop, id);
             if (item != null)
-                TryDeleteManagedImageIfUnreferenced(item.ImagePath, imageRoot, shop.ShopKey);
+                TryDeleteManagedImageIfUnreferenced(item.ImagePath, imageRoot, shop.ShopId);
             else
-                TryDeleteManagedImagesForEntity(id, imageRoot, shop.ShopKey);
+                TryDeleteManagedImagesForEntity(id, imageRoot, shop.ShopId);
             Log.Info("图片知识已删除: shopRef="
-                + MyWebSocketServer.DiagnosticRef("shop", shop.ShopKey) + ", knowledgeId=" + id);
+                + MyWebSocketServer.DiagnosticRef("shop", shop.ShopId) + ", knowledgeId=" + id);
             return true;
         }
 
@@ -562,16 +562,16 @@ namespace Bot.ChromeNs
             ReconcilePendingDisabledImageKnowledge(shop);
             lock (Sync)
             {
-                var state = SelectSyncState(shop.ShopKey, seller);
+                var state = SelectSyncState(shop.ShopId, seller);
                 // Do not limit the metadata scan to the oldest 50 rows: permanently
                 // missing/corrupt files at the head would starve every healthy later row.
                 // The outgoing payload is still bounded by count and byte limits below.
                 var pendingItems = Select("where ShopKey = ? and Seller = ? and SyncDirty = 1 order by UpdatedAtTicks asc, EntityId asc",
-                    shop.ShopKey, seller);
+                    shop.ShopId, seller);
                 // Scan all dirty tombstones so one malformed oldest timestamp cannot
                 // starve valid deletes behind it. The outgoing batch remains capped at 50.
                 var tombstones = SelectTombstones("where ShopKey = ? and Seller = ? and SyncDirty = 1 and IdentityRetiredOnly = 0 order by DeletedAtTicks asc, EntityId asc",
-                    shop.ShopKey, seller);
+                    shop.ShopId, seller);
                 var upserts = new JArray();
                 long pendingImageBytes = 0;
                 foreach (var pending in pendingItems)
@@ -660,7 +660,7 @@ namespace Bot.ChromeNs
                 }
                 var knownImages = new JArray();
                 foreach (var known in Select("where ShopKey = ? and Seller = ? order by EntityId asc",
-                    shop.ShopKey, seller))
+                    shop.ShopId, seller))
                 {
                     if (known == null || string.IsNullOrWhiteSpace(known.EntityId)
                         || string.IsNullOrWhiteSpace(known.ImageSha256)
@@ -674,7 +674,7 @@ namespace Bot.ChromeNs
                 }
                 return new JObject
                 {
-                    ["shop_key"] = shop.ShopKey,
+                    ["shop_key"] = shop.ShopId,
                     ["seller"] = seller,
                     ["since_revision"] = state == null ? 0 : state.LastCloudRevision,
                     ["upserts"] = upserts,
@@ -695,7 +695,7 @@ namespace Bot.ChromeNs
             var shop = ResolveScope(shopKey, seller);
             seller = (shop.SellerNick ?? string.Empty).Trim();
             if (response == null) throw new ArgumentNullException(nameof(response));
-            if (!string.Equals((string)response["shop_key"], shop.ShopKey, StringComparison.Ordinal))
+            if (!string.Equals((string)response["shop_key"], shop.ShopId, StringComparison.Ordinal))
                 throw new InvalidOperationException("云端图片知识响应的ShopKey不匹配。");
             EnsureSchema();
 
@@ -708,13 +708,13 @@ namespace Bot.ChromeNs
                 {
                     DbHelper.Db.Execute(
                         "update VisualImageKnowledgeEntry set SyncDirty=1,CloudRevision=0,CloudImageSha256='' where ShopKey=? and Seller=?",
-                        shop.ShopKey, seller);
+                        shop.ShopId, seller);
                     DbHelper.Db.Execute(
                         "update VisualImageKnowledgeSyncTombstone set SyncDirty=1,CloudRevision=0 where ShopKey=? and Seller=? and IdentityRetiredOnly=0",
-                        shop.ShopKey, seller);
+                        shop.ShopId, seller);
                     DbHelper.Db.Execute(
                         "insert or replace into VisualImageKnowledgeSyncState(ShopKey,Seller,LastCloudRevision,UpdatedAtTicks) values(?,?,0,?)",
-                        shop.ShopKey, seller, DateTime.Now.Ticks);
+                        shop.ShopId, seller, DateTime.Now.Ticks);
                 }
                 Log.ErrorWithMaxCount("图片知识云端修订号低于本地游标，已启动本店全量重新对账。", 5);
                 return;
@@ -779,7 +779,7 @@ namespace Bot.ChromeNs
                         var id = Clean((string)ack["id"], 80);
                         var sha = Clean((string)ack["image_sha256"], 64);
                         var local = Select("where EntityId=? and ShopKey=? and Seller=? limit 1",
-                            id, shop.ShopKey, seller).FirstOrDefault();
+                            id, shop.ShopId, seller).FirstOrDefault();
                         if (local == null || !local.SyncDirty) continue;
                         var sameVersion =
                             string.Equals(local.ImageSha256, (string)ack["image_sha256"], StringComparison.OrdinalIgnoreCase)
@@ -791,7 +791,7 @@ namespace Bot.ChromeNs
                         if (!sameVersion) continue;
                         DbHelper.Db.Execute(
                             "update VisualImageKnowledgeEntry set SyncDirty=0,CloudRevision=?,CloudImageSha256=? where EntityId=? and ShopKey=? and Seller=? and SyncDirty=1",
-                            ack.Value<long?>("revision") ?? 0L, sha, id, shop.ShopKey, seller);
+                            ack.Value<long?>("revision") ?? 0L, sha, id, shop.ShopId, seller);
                     }
                 }
             }
@@ -806,13 +806,13 @@ namespace Bot.ChromeNs
                         var id = Clean((string)item["id"], 80);
                         var sha = Clean((string)item["image_sha256"], 64);
                         var local = Select("where EntityId=? and ShopKey=? and Seller=? limit 1",
-                            id, shop.ShopKey, seller).FirstOrDefault();
+                            id, shop.ShopId, seller).FirstOrDefault();
                         if (local == null || !local.SyncDirty
                             || !string.Equals(local.ImageSha256, sha, StringComparison.OrdinalIgnoreCase))
                             continue;
                         DbHelper.Db.Execute(
                             "update VisualImageKnowledgeEntry set CloudImageSha256='',SyncDirty=1 where EntityId=? and ShopKey=? and Seller=? and SyncDirty=1",
-                            id, shop.ShopKey, seller);
+                            id, shop.ShopId, seller);
                     }
                 }
             }
@@ -820,11 +820,11 @@ namespace Bot.ChromeNs
             var revision = response.Value<long?>("revision") ?? 0;
             lock (Sync)
             {
-                var previous = SelectSyncState(shop.ShopKey, seller);
+                var previous = SelectSyncState(shop.ShopId, seller);
                 if (previous != null) revision = Math.Max(revision, previous.LastCloudRevision);
                 DbHelper.Db.Execute(
                     "insert or replace into VisualImageKnowledgeSyncState(ShopKey,Seller,LastCloudRevision,UpdatedAtTicks) values(?,?,?,?)",
-                    shop.ShopKey, seller, revision, DateTime.Now.Ticks);
+                    shop.ShopId, seller, revision, DateTime.Now.Ticks);
             }
             // Remote deletes are evidence revocations too. Apply them immediately
             // after the image DB transaction, then retry durably on later sync cycles.
@@ -840,7 +840,7 @@ namespace Bot.ChromeNs
             {
                 var tombstones = SelectTombstones(
                     "where ShopKey=? and Seller=? and ImageSha256=? and IdentityRetiredOnly=0 order by DeletedAtTicks desc",
-                    shop.ShopKey, seller, imageSha256).Where(x => x != null).ToList();
+                    shop.ShopId, seller, imageSha256).Where(x => x != null).ToList();
                 if (tombstones.Count == 0) return false;
                 // Wall clocks on two Windows devices are not a safe conflict-ordering
                 // primitive. An unacknowledged local tombstone is a delete-wins barrier;
@@ -858,7 +858,7 @@ namespace Bot.ChromeNs
                     {
                         foreach (var stale in tombstones)
                             conn.Execute("delete from VisualImageKnowledgeSyncTombstone where EntityId=? and ShopKey=? and Seller=?",
-                                stale.EntityId, shop.ShopKey, seller);
+                                stale.EntityId, shop.ShopId, seller);
                     });
                     return false;
                 }
@@ -866,12 +866,12 @@ namespace Bot.ChromeNs
 
                 var globalCloudId = Select("where EntityId=? limit 1", cloudId).FirstOrDefault();
                 if (globalCloudId != null
-                    && (!string.Equals(globalCloudId.ShopKey, shop.ShopKey, StringComparison.Ordinal)
+                    && (!string.Equals(globalCloudId.ShopKey, shop.ShopId, StringComparison.Ordinal)
                         || !string.Equals(globalCloudId.Seller, seller, StringComparison.Ordinal)))
                     throw new InvalidOperationException("云端规范图片知识ID已被其他店铺或卖家占用，拒绝应用删除墓碑。");
 
                 var canonicalEntry = Select("where EntityId=? and ShopKey=? and Seller=? limit 1",
-                    cloudId, shop.ShopKey, seller).FirstOrDefault();
+                    cloudId, shop.ShopId, seller).FirstOrDefault();
                 if (canonicalEntry != null && canonicalEntry.SyncDirty
                     && canonicalEntry.UpdatedAtTicks > latest.DeletedAtTicks)
                 {
@@ -882,7 +882,7 @@ namespace Bot.ChromeNs
                     {
                         foreach (var stale in tombstones)
                             conn.Execute("delete from VisualImageKnowledgeSyncTombstone where EntityId=? and ShopKey=? and Seller=?",
-                                stale.EntityId, shop.ShopKey, seller);
+                                stale.EntityId, shop.ShopId, seller);
                     });
                     return false;
                 }
@@ -894,33 +894,33 @@ namespace Bot.ChromeNs
                 {
                     if (canonicalEntry != null)
                         conn.Execute("delete from VisualImageKnowledgeEntry where EntityId=? and ShopKey=? and Seller=?",
-                            cloudId, shop.ShopKey, seller);
+                            cloudId, shop.ShopId, seller);
                     if (canonicalTombstone != null)
                         conn.Execute(
                             "update VisualImageKnowledgeSyncTombstone set DeletedAtTicks=?,SyncDirty=1,CloudRevision=?,ImageSha256=?,DependentKnowledgeRevoked=0 where EntityId=? and ShopKey=? and Seller=?",
                             mergedDeletedAt, MaxCloudImageRevision(canonicalTombstone.CloudRevision, revision),
-                            imageSha256, cloudId, shop.ShopKey, seller);
+                            imageSha256, cloudId, shop.ShopId, seller);
                     else
                     {
                         var changed = conn.Execute(
                             "update VisualImageKnowledgeSyncTombstone set EntityId=?,SyncDirty=1,CloudRevision=?,ImageSha256=?,DependentKnowledgeRevoked=0 where EntityId=? and ShopKey=? and Seller=?",
                             cloudId, MaxCloudImageRevision(latest.CloudRevision, revision),
-                            imageSha256, latest.EntityId, shop.ShopKey, seller);
+                            imageSha256, latest.EntityId, shop.ShopId, seller);
                         if (changed != 1) throw new InvalidOperationException("图片知识删除墓碑规范ID迁移失败，已回滚。");
                     }
                     foreach (var stale in tombstones.Where(x =>
                         !string.Equals(x.EntityId, cloudId, StringComparison.Ordinal)
                         && !string.Equals(x.EntityId, latest.EntityId, StringComparison.Ordinal)))
                         conn.Execute("delete from VisualImageKnowledgeSyncTombstone where EntityId=? and ShopKey=? and Seller=?",
-                            stale.EntityId, shop.ShopKey, seller);
+                            stale.EntityId, shop.ShopId, seller);
                     if (canonicalTombstone != null && !string.Equals(latest.EntityId, cloudId, StringComparison.Ordinal))
                         conn.Execute("delete from VisualImageKnowledgeSyncTombstone where EntityId=? and ShopKey=? and Seller=?",
-                            latest.EntityId, shop.ShopKey, seller);
+                            latest.EntityId, shop.ShopId, seller);
                 });
                 if (canonicalEntry != null)
-                    TryDeleteManagedImageIfUnreferenced(canonicalEntry.ImagePath, imageRoot, shop.ShopKey);
+                    TryDeleteManagedImageIfUnreferenced(canonicalEntry.ImagePath, imageRoot, shop.ShopId);
                 Log.Info("图片知识删除优先冲突已按图片哈希迁移墓碑，阻止云端副本复活: shopRef="
-                    + MyWebSocketServer.DiagnosticRef("shop", shop.ShopKey) + ", knowledgeId=" + cloudId);
+                    + MyWebSocketServer.DiagnosticRef("shop", shop.ShopId) + ", knowledgeId=" + cloudId);
                 return true;
             }
         }
@@ -934,7 +934,7 @@ namespace Bot.ChromeNs
             {
                 var local = string.IsNullOrWhiteSpace(localId) ? null
                     : Select("where EntityId=? and ShopKey=? and Seller=? limit 1",
-                        localId, shop.ShopKey, seller).FirstOrDefault();
+                        localId, shop.ShopId, seller).FirstOrDefault();
                 if (local == null)
                 {
                     // A stale client base_revision can make the server return the canonical
@@ -942,7 +942,7 @@ namespace Bot.ChromeNs
                     // already-validated content hash, but only inside this exact ShopKey/seller.
                     var duplicates = Select(
                         "where ShopKey=? and Seller=? and ImageSha256=? and EntityId<>? order by UpdatedAtTicks desc limit 2",
-                        shop.ShopKey, seller, imageSha256, cloudId);
+                        shop.ShopId, seller, imageSha256, cloudId);
                     if (duplicates.Count > 1)
                         throw new InvalidOperationException("同一店铺发现多个相同图片哈希的本地知识记录；拒绝自动选择并覆盖。");
                     local = duplicates.FirstOrDefault();
@@ -955,7 +955,7 @@ namespace Bot.ChromeNs
                 var globalCloudId = Select("where EntityId=? limit 1", cloudId).FirstOrDefault();
                 if (globalCloudId != null)
                 {
-                    if (!string.Equals(globalCloudId.ShopKey, shop.ShopKey, StringComparison.Ordinal)
+                    if (!string.Equals(globalCloudId.ShopKey, shop.ShopId, StringComparison.Ordinal)
                         || !string.Equals(globalCloudId.Seller, seller, StringComparison.Ordinal))
                         throw new InvalidOperationException("云端规范图片知识ID已被其他店铺或卖家占用，拒绝覆盖。");
                     throw new InvalidOperationException("本地同时存在冲突ID和云端规范ID；为避免覆盖任一图片知识，已停止自动合并。");
@@ -970,21 +970,21 @@ namespace Bot.ChromeNs
                     var changed = conn.Execute(
                         "update VisualImageKnowledgeEntry set EntityId=?,CloudRevision=? where EntityId=? and ShopKey=? and Seller=?",
                         cloudId, MaxCloudImageRevision(local.CloudRevision, revision),
-                        localId, shop.ShopKey, seller);
+                        localId, shop.ShopId, seller);
                     if (changed != 1)
                         throw new InvalidOperationException("图片知识冲突ID原子迁移未更新唯一记录；已回滚本次迁移。");
                     conn.Execute(
                         "delete from VisualImageKnowledgeSyncTombstone where EntityId=? and ShopKey=? and Seller=?",
-                        localId, shop.ShopKey, seller);
+                        localId, shop.ShopId, seller);
                     conn.Execute(
                         "delete from VisualImageKnowledgeSyncTombstone where EntityId=? and ShopKey=? and Seller=?",
-                        cloudId, shop.ShopKey, seller);
+                        cloudId, shop.ShopId, seller);
                     // The local identity is retired, not a cloud delete. Keep a
                     // local-only revocation outbox so any V2 facts still pointing at
                     // the old ID are disabled even if this process restarts mid-sync.
                     conn.Execute(
                         "insert or replace into VisualImageKnowledgeSyncTombstone(EntityId,ShopKey,Seller,ImageSha256,DeletedAtTicks,SyncDirty,CloudRevision,DependentKnowledgeRevoked,IdentityRetiredOnly) values(?,?,?,?,?,0,?,0,1)",
-                        localId, shop.ShopKey, seller, imageSha256, DateTime.Now.Ticks,
+                        localId, shop.ShopId, seller, imageSha256, DateTime.Now.Ticks,
                         MaxCloudImageRevision(local.CloudRevision, revision));
                 });
             }
@@ -1011,11 +1011,11 @@ namespace Bot.ChromeNs
                 if (reuseId.Length == 0) reuseId = id;
                 var localImage = reuseId.Length > 0
                     ? Select("where EntityId=? and ShopKey=? and Seller=? limit 1",
-                        reuseId, shop.ShopKey, seller).FirstOrDefault()
+                        reuseId, shop.ShopId, seller).FirstOrDefault()
                     : null;
                 if (localImage == null)
                     localImage = Select("where ImageSha256=? and ShopKey=? and Seller=? limit 1",
-                        expectedSha, shop.ShopKey, seller).FirstOrDefault();
+                        expectedSha, shop.ShopId, seller).FirstOrDefault();
                 if (localImage == null
                     || !string.Equals(localImage.ImageSha256, expectedSha, StringComparison.OrdinalIgnoreCase)
                     || !IsManagedImagePath(localImage.ImagePath, GetImageDirectory(shop))
@@ -1055,7 +1055,7 @@ namespace Bot.ChromeNs
             lock (Sync)
             {
                 var local = Select("where EntityId=? and ShopKey=? and Seller=? limit 1",
-                    id, shop.ShopKey, seller).FirstOrDefault();
+                    id, shop.ShopId, seller).FirstOrDefault();
                 var localContentChanged = local != null
                     && (!string.Equals(local.ImageSha256, sha, StringComparison.OrdinalIgnoreCase)
                         || !string.Equals(local.ImageName ?? string.Empty, imageName, StringComparison.Ordinal)
@@ -1073,17 +1073,17 @@ namespace Bot.ChromeNs
                     // comparison also protects against a Windows clock that lags the server.
                     DbHelper.Db.Execute(
                         "update VisualImageKnowledgeEntry set CloudRevision=? where EntityId=? and ShopKey=? and Seller=?",
-                        MaxCloudImageRevision(local.CloudRevision, revision), id, shop.ShopKey, seller);
+                        MaxCloudImageRevision(local.CloudRevision, revision), id, shop.ShopId, seller);
                     return;
                 }
                 var localDelete = SelectTombstones("where EntityId=? and ShopKey=? and Seller=? limit 1",
-                    id, shop.ShopKey, seller).FirstOrDefault();
+                    id, shop.ShopId, seller).FirstOrDefault();
                 if (localDelete != null && localDelete.SyncDirty)
                 {
                     // An unacknowledged delete wins regardless of device clock skew.
                     DbHelper.Db.Execute(
                         "update VisualImageKnowledgeSyncTombstone set CloudRevision=? where EntityId=? and ShopKey=? and Seller=?",
-                        MaxCloudImageRevision(localDelete.CloudRevision, revision), id, shop.ShopKey, seller);
+                        MaxCloudImageRevision(localDelete.CloudRevision, revision), id, shop.ShopId, seller);
                     return;
                 }
                 if (localDelete != null && IsStaleCloudImageRevision(localDelete.CloudRevision, revision))
@@ -1095,7 +1095,7 @@ namespace Bot.ChromeNs
                     var entry = new VisualImageKnowledgeEntry
                     {
                         EntityId = id,
-                        ShopKey = shop.ShopKey,
+                        ShopKey = shop.ShopId,
                         Seller = seller,
                         ImageName = imageName,
                         ImageSha256 = sha,
@@ -1107,13 +1107,13 @@ namespace Bot.ChromeNs
                     // Save() uses the same re-entrant Sync monitor. Holding it across the
                     // guard, file replacement and acknowledgement makes the whole apply
                     // atomic relative to local Save/Delete operations.
-                    Save(shop.ShopKey, seller, entry, temp);
+                    Save(shop.ShopId, seller, entry, temp);
                     DbHelper.Db.Execute(
                         "update VisualImageKnowledgeEntry set Enabled=?,SyncDirty=0,CloudRevision=?,CloudImageSha256=? where EntityId=? and ShopKey=? and Seller=?",
-                        cloudEnabled ? 1 : 0, revision, sha, id, shop.ShopKey, seller);
+                        cloudEnabled ? 1 : 0, revision, sha, id, shop.ShopId, seller);
                     DbHelper.Db.Execute(
                         "delete from VisualImageKnowledgeSyncTombstone where EntityId=? and ShopKey=? and Seller=?",
-                        id, shop.ShopKey, seller);
+                        id, shop.ShopId, seller);
                 }
                 finally
                 {
@@ -1134,9 +1134,9 @@ namespace Bot.ChromeNs
             lock (Sync)
             {
                 old = Select("where EntityId=? and ShopKey=? and Seller=? limit 1",
-                    id, shop.ShopKey, seller).FirstOrDefault();
+                    id, shop.ShopId, seller).FirstOrDefault();
                 var localDelete = SelectTombstones("where EntityId=? and ShopKey=? and Seller=? limit 1",
-                    id, shop.ShopKey, seller).FirstOrDefault();
+                    id, shop.ShopId, seller).FirstOrDefault();
 
                 if (old != null && IsStaleCloudImageRevision(old.CloudRevision, revision))
                 {
@@ -1145,7 +1145,7 @@ namespace Bot.ChromeNs
                     if (old.SyncDirty)
                         DbHelper.Db.Execute(
                             "update VisualImageKnowledgeEntry set CloudRevision=? where EntityId=? and ShopKey=? and Seller=?",
-                            MaxCloudImageRevision(old.CloudRevision, revision), id, shop.ShopKey, seller);
+                            MaxCloudImageRevision(old.CloudRevision, revision), id, shop.ShopId, seller);
                     return;
                 }
                 if (localDelete != null && localDelete.SyncDirty)
@@ -1153,7 +1153,7 @@ namespace Bot.ChromeNs
                     // Preserve an unacknowledged local delete regardless of device clock skew.
                     DbHelper.Db.Execute(
                         "update VisualImageKnowledgeSyncTombstone set CloudRevision=? where EntityId=? and ShopKey=? and Seller=?",
-                        MaxCloudImageRevision(localDelete.CloudRevision, revision), id, shop.ShopKey, seller);
+                        MaxCloudImageRevision(localDelete.CloudRevision, revision), id, shop.ShopId, seller);
                     return;
                 }
                 if (localDelete != null && IsStaleCloudImageRevision(localDelete.CloudRevision, revision))
@@ -1166,13 +1166,13 @@ namespace Bot.ChromeNs
                 {
                     if (old != null)
                         conn.Execute("delete from VisualImageKnowledgeEntry where EntityId=? and ShopKey=? and Seller=?",
-                            id, shop.ShopKey, seller);
+                            id, shop.ShopId, seller);
                     conn.Execute(
                         "insert or replace into VisualImageKnowledgeSyncTombstone(EntityId,ShopKey,Seller,ImageSha256,DeletedAtTicks,SyncDirty,CloudRevision) values(?,?,?,?,?,0,?)",
-                        id, shop.ShopKey, seller, preservedSha, deletedAtTicks, revision);
+                        id, shop.ShopId, seller, preservedSha, deletedAtTicks, revision);
                 });
                 if (old != null)
-                    TryDeleteManagedImageIfUnreferenced(old.ImagePath, GetImageDirectory(shop), shop.ShopKey);
+                    TryDeleteManagedImageIfUnreferenced(old.ImagePath, GetImageDirectory(shop), shop.ShopId);
             }
         }
 
@@ -1199,7 +1199,7 @@ namespace Bot.ChromeNs
             EnsureSchema();
             lock (Sync)
             {
-                var state = SelectSyncState(shop.ShopKey, shop.SellerNick);
+                var state = SelectSyncState(shop.ShopId, shop.SellerNick);
                 return state == null ? 0L : Math.Max(0L, state.LastCloudRevision);
             }
         }
@@ -1212,7 +1212,7 @@ namespace Bot.ChromeNs
             {
                 return (DbHelper.Db.Select(typeof(VisualImageKnowledgeUploadSession),
                     "where EntityId = ? and ShopKey = ? and Seller = ? limit 1",
-                    entityId, shop.ShopKey, shop.SellerNick) ?? new List<object>())
+                    entityId, shop.ShopId, shop.SellerNick) ?? new List<object>())
                     .OfType<VisualImageKnowledgeUploadSession>().FirstOrDefault();
             }
         }
@@ -1228,7 +1228,7 @@ namespace Bot.ChromeNs
             {
                 DbHelper.Db.Execute(
                     "insert or replace into VisualImageKnowledgeUploadSession(EntityId,ShopKey,Seller,UploadId,ImageSha256,TotalBytes,BaseRevision,SinceRevision,CreatedAtTicks) values(?,?,?,?,?,?,?,?,?)",
-                    session.EntityId, shop.ShopKey, shop.SellerNick, session.UploadId,
+                    session.EntityId, shop.ShopId, shop.SellerNick, session.UploadId,
                     session.ImageSha256 ?? string.Empty, session.TotalBytes,
                     session.BaseRevision, session.SinceRevision, session.CreatedAtTicks);
             }
@@ -1242,20 +1242,20 @@ namespace Bot.ChromeNs
             {
                 DbHelper.Db.Execute(
                     "delete from VisualImageKnowledgeUploadSession where EntityId=? and ShopKey=? and Seller=?",
-                    entityId, shop.ShopKey, shop.SellerNick);
+                    entityId, shop.ShopId, shop.SellerNick);
             }
         }
 
         private static void ReconcilePendingDeletedImageKnowledge(ShopContext shop)
         {
-            if (shop == null || string.IsNullOrWhiteSpace(shop.ShopKey)) return;
+            if (shop == null || string.IsNullOrWhiteSpace(shop.ShopId)) return;
             var seller = (shop.SellerNick ?? string.Empty).Trim();
             List<VisualImageKnowledgeSyncTombstone> pending;
             lock (Sync)
             {
                 pending = SelectTombstones(
                     "where ShopKey = ? and Seller = ? and DependentKnowledgeRevoked = 0 order by DeletedAtTicks asc, EntityId asc",
-                    shop.ShopKey, seller)
+                    shop.ShopId, seller)
                     .Where(x => x != null && !string.IsNullOrWhiteSpace(x.EntityId))
                     .ToList();
             }
@@ -1265,7 +1265,7 @@ namespace Bot.ChromeNs
                 using (ShopSettingsScope.Enter(shop))
                 {
                     KnowledgeEngineV2Repository.DisableKnowledgeByDeletedImageKnowledge(
-                        seller, shop.ShopKey, pending.Select(x => x.EntityId));
+                        seller, shop.ShopId, pending.Select(x => x.EntityId));
                 }
                 lock (Sync)
                 {
@@ -1275,7 +1275,7 @@ namespace Bot.ChromeNs
                         // by a second delete/rekey must leave its newer request pending.
                         DbHelper.Db.Execute(
                             "update VisualImageKnowledgeSyncTombstone set DependentKnowledgeRevoked=1 where EntityId=? and ShopKey=? and Seller=? and DeletedAtTicks=? and ImageSha256=? and CloudRevision=? and SyncDirty=? and IdentityRetiredOnly=? and DependentKnowledgeRevoked=0",
-                            item.EntityId, shop.ShopKey, seller, item.DeletedAtTicks, item.ImageSha256,
+                            item.EntityId, shop.ShopId, seller, item.DeletedAtTicks, item.ImageSha256,
                             item.CloudRevision, item.SyncDirty, item.IdentityRetiredOnly);
                     }
                 }
@@ -1289,13 +1289,13 @@ namespace Bot.ChromeNs
 
         private static void ReconcilePendingDisabledImageKnowledge(ShopContext shop)
         {
-            if (shop == null || string.IsNullOrWhiteSpace(shop.ShopKey)) return;
+            if (shop == null || string.IsNullOrWhiteSpace(shop.ShopId)) return;
             var seller = (shop.SellerNick ?? string.Empty).Trim();
             List<VisualImageKnowledgeEntry> pending;
             lock (Sync)
             {
                 pending = Select("where ShopKey=? and Seller=? and EvidenceRevocationPending=1 order by UpdatedAtTicks asc, EntityId asc",
-                    shop.ShopKey, seller)
+                    shop.ShopId, seller)
                     .Where(x => x != null && !string.IsNullOrWhiteSpace(x.EntityId)).ToList();
             }
             if (pending.Count == 0) return;
@@ -1304,7 +1304,7 @@ namespace Bot.ChromeNs
                 using (ShopSettingsScope.Enter(shop))
                 {
                     KnowledgeEngineV2Repository.DisableKnowledgeByDisabledImageKnowledge(
-                        seller, shop.ShopKey, pending.Select(x => x.EntityId));
+                        seller, shop.ShopId, pending.Select(x => x.EntityId));
                 }
                 lock (Sync)
                 {
@@ -1314,7 +1314,7 @@ namespace Bot.ChromeNs
                         // the dependent Knowledge V2 rows were being revoked.
                         DbHelper.Db.Execute(
                             "update VisualImageKnowledgeEntry set EvidenceRevocationPending=0 where EntityId=? and ShopKey=? and Seller=? and UpdatedAtTicks=? and EvidenceRevocationPending=1",
-                            item.EntityId, shop.ShopKey, seller, item.UpdatedAtTicks);
+                            item.EntityId, shop.ShopId, seller, item.UpdatedAtTicks);
                     }
                 }
             }
@@ -1335,7 +1335,7 @@ public static void ReconcilePendingEvidenceRevocations(string shopKey, string se
 
         private static void ReconcileDeletedImageKnowledge(ShopContext shop, string entityId)
         {
-            if (shop == null || string.IsNullOrWhiteSpace(shop.ShopKey)
+            if (shop == null || string.IsNullOrWhiteSpace(shop.ShopId)
                 || string.IsNullOrWhiteSpace(entityId)) return;
             var seller = (shop.SellerNick ?? string.Empty).Trim();
             VisualImageKnowledgeSyncTombstone pending;
@@ -1344,13 +1344,13 @@ public static void ReconcilePendingEvidenceRevocations(string shopKey, string se
                 // A same-ID image restore may have removed the tombstone after a
                 // pending ID was queued. Do not revoke facts for a restored image.
                 pending = SelectTombstones("where EntityId=? and ShopKey=? and Seller=? limit 1",
-                    entityId, shop.ShopKey, seller).FirstOrDefault();
+                    entityId, shop.ShopId, seller).FirstOrDefault();
                 if (pending == null || pending.DependentKnowledgeRevoked) return;
             }
             using (ShopSettingsScope.Enter(shop))
             {
                 KnowledgeEngineV2Repository.DisableKnowledgeByDeletedImageKnowledge(
-                    seller, shop.ShopKey, entityId);
+                    seller, shop.ShopId, entityId);
             }
             lock (Sync)
             {
@@ -1358,7 +1358,7 @@ public static void ReconcilePendingEvidenceRevocations(string shopKey, string se
                 // second delete/rekey must leave its newer revocation request pending.
                 DbHelper.Db.Execute(
                     "update VisualImageKnowledgeSyncTombstone set DependentKnowledgeRevoked=1 where EntityId=? and ShopKey=? and Seller=? and DeletedAtTicks=? and ImageSha256=? and CloudRevision=? and SyncDirty=? and IdentityRetiredOnly=? and DependentKnowledgeRevoked=0",
-                    entityId, shop.ShopKey, seller, pending.DeletedAtTicks, pending.ImageSha256,
+                    entityId, shop.ShopId, seller, pending.DeletedAtTicks, pending.ImageSha256,
                     pending.CloudRevision, pending.SyncDirty, pending.IdentityRetiredOnly);
             }
         }
@@ -1418,7 +1418,7 @@ public static void ReconcilePendingEvidenceRevocations(string shopKey, string se
         public static bool HasEntries(string shopKey)
         {
             var shop = ShopContextLocator.ResolveRuntimeByShopKey(shopKey);
-            return Load(shop.ShopKey, shop.SellerNick).Count > 0;
+            return Load(shop.ShopId, shop.SellerNick).Count > 0;
         }
 
         public static bool TryMatch(
@@ -1446,7 +1446,7 @@ public static void ReconcilePendingEvidenceRevocations(string shopKey, string se
             imageSha256 = Clean(imageSha256, 64);
             if (ocrText.Length < 4 && imageSha256.Length == 0) return false;
 
-            var entries = Load(shop.ShopKey, seller).Where(x => x != null && x.Enabled).ToList();
+            var entries = Load(shop.ShopId, seller).Where(x => x != null && x.Enabled).ToList();
             VisualImageKnowledgeEntry best = null;
             var bestScore = 0d;
             var bestMatchedHitInfo = string.Empty;
@@ -1505,7 +1505,7 @@ public static void ReconcilePendingEvidenceRevocations(string shopKey, string se
                     Clean(best.Description, MaxDescriptionChars), StringComparison.Ordinal)))
             {
                 ambiguous = true;
-                Log.Info("图片知识存在同级冲突，已拒绝自动选择: shopRef=" + MyWebSocketServer.DiagnosticRef("shop", shop.ShopKey));
+                Log.Info("图片知识存在同级冲突，已拒绝自动选择: shopRef=" + MyWebSocketServer.DiagnosticRef("shop", shop.ShopId));
                 return false;
             }
 
@@ -1525,7 +1525,7 @@ public static void ReconcilePendingEvidenceRevocations(string shopKey, string se
                 ContextText = BuildContext(description, hitInfo, bestMatchedHitInfo, bestScore)
             };
             Log.Info("买家图片命中本店图片知识: shopRef="
-                + MyWebSocketServer.DiagnosticRef("shop", shop.ShopKey)
+                + MyWebSocketServer.DiagnosticRef("shop", shop.ShopId)
                 + ", knowledgeId=" + best.EntityId
                 + ", matchMode=" + bestMatchMode
                 + ", matchedHitInfoCount=" + (string.IsNullOrWhiteSpace(bestMatchedHitInfo) ? 0 : bestMatchedHitInfo.Split(new[] { '；' }, StringSplitOptions.RemoveEmptyEntries).Length)
@@ -1554,7 +1554,7 @@ public static void ReconcilePendingEvidenceRevocations(string shopKey, string se
             EnsureSchema();
             lock (Sync)
             {
-                var current = Select("where ShopKey = ? and Seller = ? and EntityId = ?", shop.ShopKey, shop.SellerNick, id)
+                var current = Select("where ShopKey = ? and Seller = ? and EntityId = ?", shop.ShopId, shop.SellerNick, id)
                     .SingleOrDefault();
                 return current != null && current.Enabled
                     && string.Equals(EvidenceFingerprint(current), fingerprint, StringComparison.Ordinal);
@@ -1695,7 +1695,7 @@ public static void ReconcilePendingEvidenceRevocations(string shopKey, string se
             // every database row is written with the canonical seller from this profile.
             var shop = ShopContextLocator.ResolveRuntimeByShopKey(shopKey);
             if (shop == null
-                || !string.Equals(shop.ShopKey, shopKey, StringComparison.Ordinal)
+                || !string.Equals(shop.ShopId, shopKey, StringComparison.Ordinal)
                 || string.IsNullOrWhiteSpace(shop.SellerNick))
                 throw new InvalidOperationException("图片知识无法解析权威ShopKey店铺身份，已阻止跨店访问。");
             if (seller.Length > 0
