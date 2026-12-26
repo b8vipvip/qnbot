@@ -301,19 +301,19 @@ def _runtime_shop_header(request, legacy_header):
 def _feedback_now_ticks():
     return _UNIX_TICKS + int(time.time() * _TICKS_PER_SECOND)
 
-def _feedback_binding(conn, client_id, requested=None):
-    # New ShopKey principals are authorized directly by the one-to-one registry.
-    # Keep the legacy binding lookup only for installations still using old tokens.
+def _feedback_shop_id_binding(conn, runtime_principal_id, requested_shop_id=None):
+    # RuntimePrincipalId resolves to exactly one canonical ShopId. The SQL
+    # shop_key column is a historical storage name and remains unchanged.
     auth = None
     if _table_exists(conn, "bot_shop_authorizations"):
         auth = conn.execute(
             "SELECT shop_identity_key,enabled FROM bot_shop_authorizations WHERE runtime_client_id=?",
-            (int(client_id),),
+            (int(runtime_principal_id),),
         ).fetchone()
     if auth is not None:
-        bound = str(auth["shop_identity_key"] or "").strip()
+        bound_shop_id = str(auth["shop_identity_key"] or "").strip()
         if not bool(auth["enabled"]):
-            raise HTTPException(status_code=403, detail="当前店铺 ShopKey 已停用")
+            raise HTTPException(status_code=403, detail="当前店铺 ShopId 已停用")
     else:
         if not _table_exists(conn, "bot_client_shop_binding"):
             raise HTTPException(status_code=503, detail="店铺授权表尚未初始化，Knowledge V2 暂不可用")
@@ -325,17 +325,22 @@ def _feedback_binding(conn, client_id, requested=None):
                 """SELECT shop_key FROM bot_client_shop_binding
                    WHERE is_runtime_alias=0 AND (runtime_client_id=? OR client_id=?)
                    ORDER BY CASE WHEN runtime_client_id=? THEN 0 ELSE 1 END LIMIT 1""",
-                (int(client_id), int(client_id), int(client_id)),
+                (int(runtime_principal_id), int(runtime_principal_id), int(runtime_principal_id)),
             ).fetchone()
         else:
             row = conn.execute(
                 "SELECT shop_key FROM bot_client_shop_binding WHERE client_id=? LIMIT 1",
-                (int(client_id),),
+                (int(runtime_principal_id),),
             ).fetchone()
-        bound = str(row["shop_key"] or "").strip() if row else ""
-    if not bound or (requested is not None and requested != bound):
-        raise HTTPException(status_code=403, detail="当前授权主体未绑定该店铺")
-    return bound
+        bound_shop_id = str(row["shop_key"] or "").strip() if row else ""
+    if not bound_shop_id or (requested_shop_id is not None and requested_shop_id != bound_shop_id):
+        raise HTTPException(status_code=403, detail="当前授权主体未绑定该 ShopId")
+    return bound_shop_id
+
+
+def _feedback_binding(conn, client_id, requested=None):
+    """Legacy internal alias; requested and returned values are canonical ShopIds."""
+    return _feedback_shop_id_binding(conn, client_id, requested)
 
 def _feedback_digest(conn,tenant_id,shop_key,cutoff):
     rows=conn.execute("""SELECT event_id,seq,knowledge_id,event_type,utc_ticks
@@ -782,7 +787,7 @@ def _validate_records(records):
 
 def _state(client_id, requested_shop_key=None):
     with _cp.db() as conn:
-        tenant_id, _shop_key = _knowledge_tenant(conn, int(client_id), requested_shop_key)
+        tenant_id, _shop_id = _knowledge_tenant(conn, int(client_id), requested_shop_key)
         row=conn.execute(
             "SELECT revision,records_json,updated_at,updated_by FROM bot_knowledge_v2_tenant_state WHERE tenant_id=?",
             (tenant_id,),
@@ -802,7 +807,7 @@ def _save(client_id, records, updated_by, expected_revision=None, raise_on_confl
         # Serialize tenant-scoped read/compare/write. Different client tokens for
         # one ShopKey must compete on the same revision CAS.
         conn.execute("BEGIN IMMEDIATE")
-        tenant_id, _shop_key = _knowledge_tenant(conn, int(client_id), requested_shop_key)
+        tenant_id, _shop_id = _knowledge_tenant(conn, int(client_id), requested_shop_key)
         row=conn.execute(
             "SELECT revision,records_json,updated_at,updated_by FROM bot_knowledge_v2_tenant_state WHERE tenant_id=?",
             (tenant_id,),
@@ -1004,20 +1009,20 @@ def _table_exists(conn, table_name):
     ).fetchone() is not None
 
 
-def _tenant_id_for_shop(conn, shop_key):
-    shop_key = str(shop_key or "").strip()
-    if not shop_key:
-        raise HTTPException(status_code=409, detail="客户端尚未绑定有效 ShopKey")
+def _tenant_id_for_shop_id(conn, shop_id):
+    shop_id = str(shop_id or "").strip()
+    if not shop_id:
+        raise HTTPException(status_code=409, detail="客户端尚未绑定有效 ShopId")
     row = conn.execute(
-        "SELECT tenant_id FROM bot_knowledge_v2_tenants WHERE shop_key=?", (shop_key,)
+        "SELECT tenant_id FROM bot_knowledge_v2_tenants WHERE shop_key=?", (shop_id,)
     ).fetchone()
     if row:
         tenant_id = int(row["tenant_id"])
-        if _has_legacy_shop_data(conn, shop_key):
-            _migrate_legacy_shop_data(conn, tenant_id, shop_key)
+        if _has_legacy_shop_data(conn, shop_id):
+            _migrate_legacy_shop_data(conn, tenant_id, shop_id)
         if _table_exists(conn, "bot_client_shop_binding"):
             for binding in conn.execute(
-                "SELECT client_id FROM bot_client_shop_binding WHERE shop_key=?", (shop_key,)
+                "SELECT client_id FROM bot_client_shop_binding WHERE shop_key=?", (shop_id,)
             ).fetchall():
                 conn.execute(
                     """INSERT OR IGNORE INTO bot_knowledge_v2_tenant_clients
@@ -1028,13 +1033,13 @@ def _tenant_id_for_shop(conn, shop_key):
     now = _cp.iso_now()
     conn.execute(
         "INSERT INTO bot_knowledge_v2_tenants(shop_key,created_at,updated_at) VALUES(?,?,?)",
-        (shop_key, now, now),
+        (shop_id, now, now),
     )
     tenant_id = int(conn.execute("SELECT last_insert_rowid()").fetchone()[0])
-    _migrate_legacy_shop_data(conn, tenant_id, shop_key)
+    _migrate_legacy_shop_data(conn, tenant_id, shop_id)
     if _table_exists(conn, "bot_client_shop_binding"):
         for binding in conn.execute(
-            "SELECT client_id FROM bot_client_shop_binding WHERE shop_key=?", (shop_key,)
+            "SELECT client_id FROM bot_client_shop_binding WHERE shop_key=?", (shop_id,)
         ).fetchall():
             conn.execute(
                 """INSERT OR IGNORE INTO bot_knowledge_v2_tenant_clients
@@ -1044,15 +1049,20 @@ def _tenant_id_for_shop(conn, shop_key):
     return tenant_id
 
 
+def _tenant_id_for_shop(conn, shop_key):
+    """Legacy storage-oriented helper alias; its argument is a canonical ShopId."""
+    return _tenant_id_for_shop_id(conn, shop_key)
+
+
 def _knowledge_tenant(conn, client_id, requested_shop_key=None):
-    shop_key = _feedback_binding(conn, client_id, requested_shop_key)
-    tenant_id = _tenant_id_for_shop(conn, shop_key)
+    shop_id = _feedback_shop_id_binding(conn, client_id, requested_shop_key)
+    tenant_id = _tenant_id_for_shop_id(conn, shop_id)
     conn.execute(
         """INSERT OR IGNORE INTO bot_knowledge_v2_tenant_clients(tenant_id,client_id,bound_at)
            VALUES(?,?,?)""",
         (tenant_id, int(client_id), _cp.iso_now()),
     )
-    return tenant_id, shop_key
+    return tenant_id, shop_id
 
 
 def _tenant_client_ids(conn, tenant_id):
