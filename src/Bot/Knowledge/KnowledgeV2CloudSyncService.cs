@@ -515,8 +515,8 @@ namespace Bot.Knowledge
                                     using(var request=new HttpRequestMessage(HttpMethod.Post,url.TrimEnd('/')+"/api/runtime/v1/bot-web/knowledge-v2-sync"))
                                     {
                                         request.Headers.Authorization=new AuthenticationHeaderValue("Bearer",requestToken);
-                                        request.Headers.TryAddWithoutValidation("X-Shop-Id",shop.ShopKey);
-                                        request.Headers.TryAddWithoutValidation("X-Shop-Key",shop.ShopKey);
+                                        request.Headers.TryAddWithoutValidation("X-Shop-Id",shop.ShopId);
+                                        request.Headers.TryAddWithoutValidation("X-Shop-Key",shop.ShopId);
                                         request.Headers.TryAddWithoutValidation("User-Agent","qianniu-knowledge-v2-cloud/1.0");
                                         request.Content=new StringContent(payload.ToString(Formatting.None),Encoding.UTF8,"application/json");
                                         // Also runs for a retry that follows a credential refresh.
@@ -752,8 +752,8 @@ namespace Bot.Knowledge
                         url.TrimEnd('/') + "/api/runtime/v1/bot-web/knowledge-v2-paged-sync"))
                     {
                         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", requestToken);
-                        request.Headers.TryAddWithoutValidation("X-Shop-Id",shop.ShopKey);
-                        request.Headers.TryAddWithoutValidation("X-Shop-Key",shop.ShopKey);
+                        request.Headers.TryAddWithoutValidation("X-Shop-Id",shop.ShopId);
+                        request.Headers.TryAddWithoutValidation("X-Shop-Key",shop.ShopId);
                         request.Content = new StringContent(payload.ToString(Formatting.None), Encoding.UTF8, "application/json");
                         // Run at actual request issue, including retries after a token refresh.
                         if (mayPublish != null && !mayPublish())
@@ -988,8 +988,8 @@ namespace Bot.Knowledge
                             using (var request = new HttpRequestMessage(HttpMethod.Post, url.TrimEnd('/') + "/api/runtime/v1/bot-web/knowledge-v2-revision-sync"))
                             {
                                 request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", requestToken);
-                                request.Headers.TryAddWithoutValidation("X-Shop-Id", shop.ShopKey);
-                                request.Headers.TryAddWithoutValidation("X-Shop-Key", shop.ShopKey);
+                                request.Headers.TryAddWithoutValidation("X-Shop-Id", shop.ShopId);
+                                request.Headers.TryAddWithoutValidation("X-Shop-Key", shop.ShopId);
                                 request.Content = new StringContent(payload.ToString(Formatting.None), Encoding.UTF8, "application/json");
                                 return await http.SendAsync(request).ConfigureAwait(false);
                             }
@@ -1029,8 +1029,8 @@ namespace Bot.Knowledge
                             using (var request = new HttpRequestMessage(HttpMethod.Post, url.TrimEnd('/') + "/api/runtime/v1/bot-web/knowledge-v2-feedback-sync"))
                             {
                                 request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", requestToken);
-                                request.Headers.TryAddWithoutValidation("X-Shop-Id", shop.ShopKey);
-                                request.Headers.TryAddWithoutValidation("X-Shop-Key", shop.ShopKey);
+                                request.Headers.TryAddWithoutValidation("X-Shop-Id", shop.ShopId);
+                                request.Headers.TryAddWithoutValidation("X-Shop-Key", shop.ShopId);
                                 request.Content = new StringContent(payload.ToString(Formatting.None), Encoding.UTF8, "application/json");
                                 return await http.SendAsync(request).ConfigureAwait(false);
                             }

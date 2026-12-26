@@ -37,3 +37,20 @@ def test_server_parser_rejects_conflicting_canonical_and_legacy_shop_headers():
     assert 'request.headers.get("x-shop-id")' in source
     assert 'request.headers.get("x-shop-key")' in source
     assert "canonical != legacy" in source
+
+
+def test_web_console_and_knowledge_v2_cloud_requests_use_canonical_shop_id_headers():
+    web = (ROOT / "src/Bot/ChromeNs/BotWebConsoleSyncService.cs").read_text(encoding="utf-8")
+    knowledge = (ROOT / "src/Bot/Knowledge/KnowledgeV2CloudSyncService.cs").read_text(encoding="utf-8")
+    for header in ("X-Shop-Id", "X-Shop-Key"):
+        assert f'request.Headers.TryAddWithoutValidation("{header}", state.Shop.ShopId)' in web
+        assert f'request.Headers.TryAddWithoutValidation("{header}", shop.ShopId)' in knowledge
+        assert f'request.Headers.TryAddWithoutValidation("{header}", state.Shop.ShopKey)' not in web
+        assert f'request.Headers.TryAddWithoutValidation("{header}", shop.ShopKey)' not in knowledge
+    transfer = web[
+        web.index("private static async Task<HttpResponseMessage> SendImageTransferRequestAsync"):
+        web.index("private static async Task UploadImageKnowledgeChunkedAsync")
+    ]
+    assert "state.Shop.ShopId" in transfer
+    assert "ShopId 与当前店铺上下文不一致" in transfer
+    assert 'request.Headers.TryAddWithoutValidation("X-Shop-Key", state.Shop.ShopId)' in transfer

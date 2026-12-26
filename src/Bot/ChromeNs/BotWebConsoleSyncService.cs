@@ -962,8 +962,8 @@ namespace Bot.ChromeNs
                                     request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", requestToken);
                                     request.Headers.TryAddWithoutValidation("Accept", "application/json");
                                     request.Headers.TryAddWithoutValidation("User-Agent", "qianniu-bot-web-sync/2.0");
-                                    request.Headers.TryAddWithoutValidation("X-Shop-Id", state.Shop.ShopKey);
-                                    request.Headers.TryAddWithoutValidation("X-Shop-Key", state.Shop.ShopKey);
+                                    request.Headers.TryAddWithoutValidation("X-Shop-Id", state.Shop.ShopId);
+                                    request.Headers.TryAddWithoutValidation("X-Shop-Key", state.Shop.ShopId);
                                     request.Content = new StringContent(payload.ToString(Formatting.None), Encoding.UTF8, "application/json");
                                     return await http.SendAsync(request).ConfigureAwait(false);
                                 }
@@ -1011,6 +1011,9 @@ namespace Bot.ChromeNs
             ShopWebState state, string token, HttpClient http, HttpMethod method, string url,
             string shopKey, byte[] body, string contentType, string chunkSha256)
         {
+            if (state == null || state.Shop == null
+                || !string.Equals((shopKey ?? string.Empty).Trim(), state.Shop.ShopId, StringComparison.Ordinal))
+                throw new InvalidOperationException("图片知识分块传输的 ShopId 与当前店铺上下文不一致，已拒绝请求。");
             var response = await ShopRuntimeCredentialAuthority.SendWithUnauthorizedRecoveryAsync(
                 state.Shop, token, async requestToken =>
                 {
@@ -1019,8 +1022,8 @@ namespace Bot.ChromeNs
                         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", requestToken);
                         request.Headers.TryAddWithoutValidation("Accept", "application/json");
                         request.Headers.TryAddWithoutValidation("User-Agent", "qianniu-bot-image-knowledge-sync/2.0");
-                        request.Headers.TryAddWithoutValidation("X-Shop-Id", shopKey);
-                        request.Headers.TryAddWithoutValidation("X-Shop-Key", shopKey);
+                        request.Headers.TryAddWithoutValidation("X-Shop-Id", state.Shop.ShopId);
+                        request.Headers.TryAddWithoutValidation("X-Shop-Key", state.Shop.ShopId);
                         if (!string.IsNullOrWhiteSpace(chunkSha256))
                             request.Headers.TryAddWithoutValidation("X-Chunk-SHA256", chunkSha256);
                         if (body != null)
@@ -1241,8 +1244,8 @@ namespace Bot.ChromeNs
                             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", requestToken);
                             request.Headers.TryAddWithoutValidation("Accept", "application/octet-stream");
                             request.Headers.TryAddWithoutValidation("User-Agent", "qianniu-bot-image-knowledge-sync/2.0");
-                            request.Headers.TryAddWithoutValidation("X-Shop-Id", state.Shop.ShopKey);
-                            request.Headers.TryAddWithoutValidation("X-Shop-Key", state.Shop.ShopKey);
+                            request.Headers.TryAddWithoutValidation("X-Shop-Id", state.Shop.ShopId);
+                            request.Headers.TryAddWithoutValidation("X-Shop-Key", state.Shop.ShopId);
                             request.Headers.Range = new RangeHeaderValue(offset, end);
                             return await http.SendAsync(request).ConfigureAwait(false);
                         }
@@ -1389,8 +1392,8 @@ namespace Bot.ChromeNs
                             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", requestToken);
                             request.Headers.TryAddWithoutValidation("Accept", "application/json");
                             request.Headers.TryAddWithoutValidation("User-Agent", "qianniu-bot-image-knowledge-sync/2.0");
-                            request.Headers.TryAddWithoutValidation("X-Shop-Id", state.Shop.ShopKey);
-                            request.Headers.TryAddWithoutValidation("X-Shop-Key", state.Shop.ShopKey);
+                            request.Headers.TryAddWithoutValidation("X-Shop-Id", state.Shop.ShopId);
+                            request.Headers.TryAddWithoutValidation("X-Shop-Key", state.Shop.ShopId);
                             request.Headers.TryAddWithoutValidation("X-Shop-Seller", state.Shop.SellerNick);
                             request.Content = new StringContent(payload.ToString(Formatting.None), Encoding.UTF8, "application/json");
                             return await http.SendAsync(request).ConfigureAwait(false);

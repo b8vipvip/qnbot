@@ -60,7 +60,7 @@ def test_windows_bridge_reuses_shop_repository_and_existing_cloud_credentials():
     assert "IsEnabledForShop(shop)" in s
     assert "KnowledgeCloudSyncService.IsEnabledForShop" not in s
     assert '"/api/runtime/v1/bot-web/knowledge-v2-sync"' in s
-    assert 'request.Headers.TryAddWithoutValidation("X-Shop-Key",shop.ShopKey)' in s
+    assert 'request.Headers.TryAddWithoutValidation("X-Shop-Key",shop.ShopId)' in s
     assert "KnowledgeEngineV2Repository.LoadAll" in s
     assert "KnowledgeEngineV2Repository.TryReplaceAllIfUnchanged" in s
     assert "ApiKey" not in s and "Cookie" not in s and "Password" not in s
