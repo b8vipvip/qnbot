@@ -58,7 +58,7 @@ namespace Bot.ChromeNs
             shopKey = (shopKey ?? string.Empty).Trim();
             if (seller.Length == 0 || shopKey.Length == 0)
                 throw new InvalidOperationException("缺少 Seller/ShopId，拒绝证据写入");
-            var shop = ShopContextLocator.ResolveRuntimeByShopKey(shopKey);
+            var shop = ShopContextLocator.ResolveRuntimeByShopId(shopKey);
             if (shop == null || !shop.HasStableSellerId
                 || !string.Equals(shop.ShopId, shopKey, StringComparison.Ordinal)
                 || !string.Equals(shop.SellerNick, seller, StringComparison.OrdinalIgnoreCase))
