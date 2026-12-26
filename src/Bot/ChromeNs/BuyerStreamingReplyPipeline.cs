@@ -1503,9 +1503,9 @@ namespace Bot.ChromeNs
             if (string.IsNullOrWhiteSpace(shopKey) || string.IsNullOrWhiteSpace(buyer)) return string.Empty;
             try
             {
-                var shop = ShopContextLocator.ResolveRuntimeByShopKey(shopKey);
+                var shop = ShopContextLocator.ResolveRuntimeByShopId(shopKey);
                 if (shop == null || !shop.HasStableSellerId
-                    || !string.Equals(shop.ShopKey, shopKey.Trim(), StringComparison.Ordinal)
+                    || !string.Equals(shop.ShopId, shopKey.Trim(), StringComparison.Ordinal)
                     || !string.Equals(shop.SellerNick, (seller ?? string.Empty).Trim(), StringComparison.Ordinal))
                     return string.Empty;
 
@@ -1613,9 +1613,9 @@ namespace Bot.ChromeNs
 
             try
             {
-                var shop = ShopContextLocator.ResolveRuntimeByShopKey(shopKey);
+                var shop = ShopContextLocator.ResolveRuntimeByShopId(shopKey);
                 if (shop == null || !shop.HasStableSellerId
-                    || !string.Equals(shop.ShopKey, shopKey.Trim(), StringComparison.Ordinal)
+                    || !string.Equals(shop.ShopId, shopKey.Trim(), StringComparison.Ordinal)
                     || !string.Equals(shop.SellerNick, (seller ?? string.Empty).Trim(), StringComparison.Ordinal))
                     return string.Empty;
 
