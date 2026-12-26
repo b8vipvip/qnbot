@@ -18,13 +18,13 @@ def test_confirmed_watchdog_ledger_is_the_durable_outbox():
 def test_offline_and_restart_replay_uses_stable_ids_not_text_dedup():
     s = read("src/Bot/ChromeNs/MessageProcessingTraceService.cs")
     assert "ReadUnuploadedReplyShops()" in s
-    assert "ReadUnuploadedReplies(uploadShop.ShopKey, uploadShop.SellerNick, 100)" in s
+    assert "ReadUnuploadedReplies(uploadShop.ShopId, uploadShop.SellerNick, 100)" in s
     assert 'EventId = "bot-send-" + row.Id + "-" + i' in s
     assert 'TraceId = "bot-send-" + row.Id' in s
     assert 'Stage = i == 0 ? "bot_reply_sent" : "bot_reply_content_part"' in s
     assert 'Status = i == 0 ? "success" : "detail"' in s
     assert "batch.Concat(durableEvents).Select(ToJson)" in s
-    assert s.index("if (!response.IsSuccessStatusCode)") < s.index("AcknowledgeReplyTraces(uploadShop.ShopKey, durableIds)")
+    assert s.index("if (!response.IsSuccessStatusCode)") < s.index("AcknowledgeReplyTraces(uploadShop.ShopId, durableIds)")
     assert 'acknowledgement.Value<string>("shop_key")' in s
     assert "char.IsHighSurrogate" in s
 
