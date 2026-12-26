@@ -120,7 +120,7 @@ def test_auto_delivery_irreversible_dom_actions_are_pinned_to_the_authoritative_
     assert execute.index("TryPersistConfirmationIntent") < execute.index('ReadModalStateAsync(sourceClient, "confirm", () =>')
     assert "server.IsAuthoritativeShopSession(shopKey, sessionId)" in guard
     assert "ReferenceEquals(cdp, sourceClient)" in guard
-    assert "FindConnectedQnByShopKey(shopKey, sessionId)" in guard
+    assert "FindConnectedQnByShopId(shopKey, sessionId)" in guard
     assert "ReadOrderStateAsync(CDPClient sourceClient" in order_reader
     assert "ReadModalStateAsync(CDPClient sourceClient" in order_reader
     assert "sourceClient.EvaluateExpressionAsync" in order_reader
