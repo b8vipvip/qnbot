@@ -49,7 +49,7 @@ def test_sensitive_phone_and_code_are_memory_only_and_shop_scoped():
     assert "ShopSettingsScope.Current" in service
     assert "ShopControlPlaneConnectionStore" in service
     assert "connection.TryGetToken(out token, out error)" in service
-    assert 'request.Headers.TryAddWithoutValidation("X-Shop-Key", activeShop.ShopKey)' in service
+    assert 'request.Headers.TryAddWithoutValidation("X-Shop-Key", activeShop.ShopId)' in service
     assert "ControlPlaneClientToken" not in service
     assert "PersistentParams.Set" not in service
 
@@ -142,8 +142,8 @@ def test_recharge_status_reply_is_bound_to_original_shop_session_and_rechecks_li
 
     assert "ShopContextLocator.ResolveRuntimeBySeller(qn)" in claim
     assert "sourceClient = qn.CDP" in claim
-    assert "IsAuthoritativeShopSession(shop.ShopKey, sourceClient.SessionId)" in claim
-    assert "shop.ShopKey, out code, out codeTime" in claim
+    assert "IsAuthoritativeShopSession(shop.ShopId, sourceClient.SessionId)" in claim
+    assert "shop.ShopId, out code, out codeTime" in claim
     assert "Task.Run(async () => await QueryAndReplyAsync(" in claim
     assert "GetRecentTurns(seller, buyer, currentQuestion, 24, shopKey)" in service
     assert "IsSourceSessionCurrent(qn, shopKey, sourceClient, sourceSessionId, seller)" in query
@@ -155,7 +155,7 @@ def test_recharge_status_reply_is_bound_to_original_shop_session_and_rechecks_li
 def test_recharge_claim_and_human_notification_dedup_are_shop_scoped():
     service = read(ROOT / "src" / "Bot" / "ChromeNs" / "RechargeStatusAutoQueryService.cs")
     incoming = read(ROOT / "src" / "Bot" / "ChromeNs" / "IncomingMessageSafety.cs")
-    assert "var scopedMessageKey = shop.ShopKey + \"|\" + messageKey;" in service
+    assert "var scopedMessageKey = shop.ShopId + \"|\" + messageKey;" in service
     assert "HandledMessages.TryAdd(scopedMessageKey, entry)" in service
     assert "string shopKey = null" in service[service.index("public static bool TryConsumeHandled"):service.index("private static bool TryFindRecentRedeemCode")]
     assert "var key = shopKey + \"|\" + messageKey;" in service
@@ -178,8 +178,8 @@ def test_manual_recharge_uses_exact_shop_scope_and_guards_sms_charge_and_reply_s
     ]
 
     assert "ShopContextLocator.ResolveRuntimeByShopKey(item.ShopKey)" in start
-    assert "sourceServer.IsAuthoritativeShopSession(shop.ShopKey, sourceClient.SessionId)" in start
-    assert "TryFindRecentRedeemCode(seller, buyer, shop.ShopKey, out orderId)" in start
+    assert "sourceServer.IsAuthoritativeShopSession(shop.ShopId, sourceClient.SessionId)" in start
+    assert "TryFindRecentRedeemCode(seller, buyer, shop.ShopId, out orderId)" in start
     assert "GetRecentTurns(seller, buyer, string.Empty, 24, shopKey)" in service
     assert 'EnsureSendContextCurrent(qn, sendContext, cancellationToken, "发送验证码前")' in start
     assert 'EnsureSendContextCurrent(qn, sendContext, cancellationToken, "最终充值提交前")' in submit
