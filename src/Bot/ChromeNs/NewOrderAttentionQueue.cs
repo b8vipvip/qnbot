@@ -31,7 +31,7 @@ namespace Bot.ChromeNs
             if (snapshot == null || string.IsNullOrWhiteSpace(snapshot.ShopKey)) return;
 
             ShopContext shop;
-            try { shop = ShopContextLocator.ResolveRuntimeByShopKey(snapshot.ShopKey); }
+            try { shop = ShopContextLocator.ResolveRuntimeByShopId(snapshot.ShopKey); }
             catch { return; }
             if (shop == null
                 || !string.Equals(shop.SellerNick, (snapshot.Seller ?? string.Empty).Trim(), StringComparison.Ordinal))
@@ -280,7 +280,7 @@ namespace Bot.ChromeNs
             var snapshot = item == null ? null : item.Snapshot;
             if (snapshot == null || string.IsNullOrWhiteSpace(snapshot.Buyer)) return Denied("订单缺少买家信息");
             ShopContext shop;
-            try { shop = ShopContextLocator.ResolveRuntimeByShopKey(snapshot.ShopKey); }
+            try { shop = ShopContextLocator.ResolveRuntimeByShopId(snapshot.ShopKey); }
             catch { return Denied("订单来源ShopKey无法确认"); }
             if (shop == null
                 || !string.Equals(shop.SellerNick, (snapshot.Seller ?? string.Empty).Trim(), StringComparison.Ordinal))
@@ -432,8 +432,8 @@ namespace Bot.ChromeNs
             {
                 var runtimeShop = ShopContextLocator.ResolveRuntimeBySeller(this);
                 if (runtimeShop == null
-                    || !string.Equals(runtimeShop.ShopKey, shopKey, StringComparison.Ordinal)
-                    || !ReferenceEquals(ShopContextLocator.FindConnectedQnByShopKey(shopKey, sourceClient.SessionId), this))
+                    || !string.Equals(runtimeShop.ShopId, shopKey, StringComparison.Ordinal)
+                    || !ReferenceEquals(ShopContextLocator.FindConnectedQnByShopId(shopKey, sourceClient.SessionId), this))
                     return false;
 
                 // A reconnect is accepted only after the new physical session proves the
@@ -464,8 +464,8 @@ namespace Bot.ChromeNs
             {
                 var runtimeShop = ShopContextLocator.ResolveRuntimeBySeller(this);
                 return runtimeShop != null
-                    && string.Equals(runtimeShop.ShopKey, shopKey, StringComparison.Ordinal)
-                    && ReferenceEquals(ShopContextLocator.FindConnectedQnByShopKey(shopKey, sourceClient.SessionId), this);
+                    && string.Equals(runtimeShop.ShopId, shopKey, StringComparison.Ordinal)
+                    && ReferenceEquals(ShopContextLocator.FindConnectedQnByShopId(shopKey, sourceClient.SessionId), this);
             }
             catch
             {

@@ -32,7 +32,7 @@ def test_auto_delivery_queue_and_confirmation_barrier_are_shop_scoped():
     queue = read("src/Bot/ChromeNs/VirtualGoodsAutoDelivery.cs")
     ledger = read("src/Bot/ChromeNs/AutoDeliveryConfirmationLedger.cs")
     assert "BuildKey(snapshot.ShopKey, snapshot.Seller, snapshot.OrderId)" in queue
-    assert "FindConnectedQnByShopKey(snapshot.ShopKey)" in queue
+    assert "FindConnectedQnByShopId(snapshot.ShopKey)" in queue
     assert "runtimeShop.ShopKey, snapshot.ShopKey" in queue
     assert "HasIntent(string shopKey, string seller, string orderId)" in ledger
     assert "TryRecordIntent(string shopKey, string seller, string orderId" in ledger
@@ -102,7 +102,7 @@ def test_order_attention_queue_pins_focus_actions_to_authoritative_shop_session(
     assert "TryRefreshOrderAttentionSource(item)" in attention
     assert "IsOrderAttentionSourceCurrent(item)" in attention
     assert "server.IsAuthoritativeShopSession(shopKey, sourceClient.SessionId)" in attention
-    assert "FindConnectedQnByShopKey(shopKey, sourceClient.SessionId)" in attention
+    assert "FindConnectedQnByShopId(shopKey, sourceClient.SessionId)" in attention
     assert "FocusOrderBuyerAsync(item)" in attention
 
     focus = attention[
@@ -120,7 +120,7 @@ def test_order_attention_cards_render_only_in_the_exact_shop_desk():
         attention.index("public static void ShowPending"):
         attention.index("public static void SetDeferred")
     ]
-    assert "ResolveRuntimeByShopKey(snapshot.ShopKey)" in show
+    assert "ResolveRuntimeByShopId(snapshot.ShopKey)" in show
     assert "string.Equals(shop.SellerNick" in show
     assert "using (ShopSettingsScope.Enter(shop, false))" in show
     assert show.index("ShopSettingsScope.Enter(shop, false)") < show.index("var desk = Desk.Inst")
@@ -282,3 +282,9 @@ def test_delayed_manual_activity_writer_cannot_move_shop_version_backward():
     assert "HumanInteractions[key] =" not in mark
     assert "HumanInteractions.AddOrUpdate(key, next," in publish
     assert "current.Version >= next.Version ? current : next" in publish
+
+
+def test_conditional_business_advice_resolves_all_runtime_shop_scopes_by_shop_id():
+    service = read("src/Bot/ChromeNs/ConditionalBusinessAdviceService.cs")
+    assert service.count("ResolveRuntimeByShopId(shopKey)") == 5
+    assert "ResolveRuntimeByShopKey(" not in service

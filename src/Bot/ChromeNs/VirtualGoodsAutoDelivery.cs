@@ -256,7 +256,7 @@ namespace Bot.ChromeNs
                 }
             }
             ShopContext snapshotShop;
-            try { snapshotShop = ShopContextLocator.ResolveRuntimeByShopKey(snapshot.ShopKey); }
+            try { snapshotShop = ShopContextLocator.ResolveRuntimeByShopId(snapshot.ShopKey); }
             catch (Exception ex)
             {
                 Log.ErrorWithMaxCount("自动发货任务ShopKey无法恢复，拒绝入队: shopKey="
@@ -698,7 +698,7 @@ namespace Bot.ChromeNs
             }
             else
             {
-                try { shop = ShopContextLocator.ResolveRuntimeByShopKey(snapshot.ShopKey); }
+                try { shop = ShopContextLocator.ResolveRuntimeByShopId(snapshot.ShopKey); }
                 catch (Exception ex)
                 {
                     DeferRecord(record, RetryDelay, "无法恢复任务ShopKey：" + ex.Message);
@@ -725,7 +725,7 @@ namespace Bot.ChromeNs
                 return;
             }
 
-            var qn = ShopContextLocator.FindConnectedQnByShopKey(snapshot.ShopKey);
+            var qn = ShopContextLocator.FindConnectedQnByShopId(snapshot.ShopKey);
             if (qn == null)
             {
                 DeferRecord(record, RetryDelay, "当前ShopKey对应的权威千牛会话尚未连接");
@@ -1537,7 +1537,7 @@ namespace Bot.ChromeNs
                 var shop = ShopContextLocator.ResolveRuntimeBySeller(this);
                 return shop != null
                     && string.Equals(shop.ShopKey, shopKey, StringComparison.Ordinal)
-                    && ReferenceEquals(ShopContextLocator.FindConnectedQnByShopKey(shopKey, sessionId), this);
+                    && ReferenceEquals(ShopContextLocator.FindConnectedQnByShopId(shopKey, sessionId), this);
             }
             catch
             {

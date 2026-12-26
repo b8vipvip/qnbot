@@ -274,7 +274,7 @@ def test_auto_delivery_queue_cursor_and_confirmation_ledger_are_shopkey_isolated
 
     assert "snapshot.ShopKey = ShopContextLocator.ResolveRuntimeBySellerNick(snapshot.Seller).ShopKey" in runtime
     assert "BuildKey(snapshot.ShopKey, snapshot.Seller, snapshot.OrderId)" in runtime
-    assert "ShopContextLocator.FindConnectedQnByShopKey(snapshot.ShopKey)" in runtime
+    assert "ShopContextLocator.FindConnectedQnByShopId(snapshot.ShopKey)" in runtime
     assert "runtimeShop.ShopKey, snapshot.ShopKey" in runtime
     assert "loaded.Schema = 2;" in runtime
     assert "ResolveRuntimeBySellerNick(snapshot.Seller)" in runtime and "旧版任务等待唯一ShopKey恢复" in runtime
