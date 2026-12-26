@@ -105,8 +105,11 @@ def _safe(value: Any, limit: int) -> str:
 
 def _resolve_shop_filter(shop_id: str, legacy_shop_key: str, *, required: bool = False) -> str:
     """Resolve canonical ShopId and its historical shop_key query alias."""
-    canonical = (shop_id or "").strip()
-    legacy = (legacy_shop_key or "").strip()
+    # Direct unit-test/service callers may omit FastAPI Query parameters,
+    # leaving the Query metadata object as the Python default. Treat that as
+    # an absent alias; HTTP requests are validated and injected as strings.
+    canonical = shop_id.strip() if isinstance(shop_id, str) else ""
+    legacy = legacy_shop_key.strip() if isinstance(legacy_shop_key, str) else ""
     if canonical and legacy and canonical != legacy:
         raise HTTPException(status_code=422, detail="shop_id 与旧 shop_key 店铺身份不一致")
     resolved = canonical or legacy
