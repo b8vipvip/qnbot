@@ -367,8 +367,8 @@ def test_bot_resend_edit_and_knowledge_navigation_preserve_exact_shopkey():
     card = read("src/Bot/AssistWindow/Widget/Robot/CtlConversation.xaml.cs")
     manager = read("src/Bot/Knowledge/KnowledgeV2BotReplyManagementPage.cs")
     ui = read("src/Bot/Knowledge/KnowledgeCenterV2Ui.cs")
-    assert "FindConnectedQnByShopKey(e.ShopKey)" in robot
-    assert "ResolveRuntimeByShopKey(e.ShopKey)" in robot
+    assert "FindConnectedQnByShopId(e.ShopKey)" in robot
+    assert "ResolveRuntimeByShopId(e.ShopKey)" in robot
     assert "using (ShopSettingsScope.Enter(shop))" in robot
     assert "public string ShopKey { get; private set; }" in card
     assert "_answer, _shopKey" in card
