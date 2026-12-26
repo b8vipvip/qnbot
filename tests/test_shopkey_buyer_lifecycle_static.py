@@ -226,7 +226,7 @@ def test_seller_echo_runtime_monitor_and_learning_are_shopkey_scoped():
     assert "SendDeliveryWatchdog.IsKnownBotAnswer(seller, buyer, answer, shopKey)" in classifier
     assert "RecordObservedSellerMessage(" in mirror
     assert "ResolveShop(seller, shopKey)" in mirror
-    assert "ResolveRuntimeByShopKey(shopKey)" in mirror
+    assert "ResolveRuntimeByShopId(shopKey)" in mirror
 
 
 def test_delivery_echo_and_progress_ui_keys_use_explicit_shopkey():
