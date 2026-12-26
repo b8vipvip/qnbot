@@ -37,11 +37,11 @@ namespace Bot.Knowledge
             seller = (seller ?? string.Empty).Trim();
             shopKey = (shopKey ?? string.Empty).Trim();
             if (seller.Length == 0 || shopKey.Length == 0)
-                throw new InvalidOperationException("历史聊天导入必须提供Seller和精确ShopKey。");
+                throw new InvalidOperationException("历史聊天导入必须提供Seller和精确 ShopId。");
 
             var shop = ShopContextLocator.ResolveRuntimeByShopKey(shopKey);
             if (shop == null || !shop.HasStableSellerId
-                || !string.Equals(shop.ShopKey, shopKey, StringComparison.Ordinal)
+                || !string.Equals(shop.ShopId, shopKey, StringComparison.Ordinal)
                 || !string.Equals((shop.SellerNick ?? string.Empty).Trim(), seller, StringComparison.Ordinal))
                 throw new InvalidOperationException("Seller与ShopKey不匹配，已阻止跨店写入 Knowledge V2。");
 
@@ -201,7 +201,7 @@ namespace Bot.Knowledge
                 AppendAudit(seller, importId, result);
                 Log.Info(string.Format(
                     "Knowledge V2 history import complete shopRef={0} source={1} added={2} duplicate_skipped={3}",
-                    MyWebSocketServer.DiagnosticRef("shop", shop.ShopKey),
+                    MyWebSocketServer.DiagnosticRef("shop", shop.ShopId),
                     result.SourceItems, result.Added, result.DuplicateSkipped));
                 return result;
             }
