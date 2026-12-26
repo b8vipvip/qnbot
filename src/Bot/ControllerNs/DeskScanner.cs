@@ -66,7 +66,7 @@ namespace Bot.ControllerNs
                     {
                         try
                         {
-                            var shop = ShopContextLocator.ResolveRuntimeByShopKey(chatWnd.ShopKey);
+                            var shop = ShopContextLocator.ResolveRuntimeByShopId(chatWnd.ShopKey);
                             var canonicalSeller = shop == null ? string.Empty : (shop.SellerNick ?? string.Empty).Trim();
                             if (canonicalSeller.Length > 0
                                 && !QnAccountFinder.IsGenericReceptionTitle(canonicalSeller))
