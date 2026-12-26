@@ -64,3 +64,12 @@ def test_ai_request_history_ui_sends_canonical_shop_id_filter():
     assert 'id="aiRequestShopId"' in page
     assert '["shop_id","aiRequestShopId"]' in script
     assert '["shop_key","aiRequestShopKey"]' not in script
+
+
+def test_admin_console_uses_canonical_shop_id_for_authorization_provisioning():
+    app = (ROOT / "services/api-control-plane/static/app.js").read_text(encoding="utf-8")
+    assert 'const shopId=c.shop_id||c.shop_identity_key||"";' in app
+    assert 'x=>(x.shop_id||x.shop_identity_key)===identity' in app
+    assert 'JSON.stringify({shop_id:identity,name,seller})' in app
+    assert 'JSON.stringify({shop_id:identity.trim(),name:name.trim(),seller})' in app
+    assert 'JSON.stringify({shop_identity_key:' not in app
