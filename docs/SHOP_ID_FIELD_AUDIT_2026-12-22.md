@@ -240,3 +240,12 @@ The Knowledge Center window now exposes `RequestedShopId`, `ShowForSellerByShopI
 ## 2026-12-24 — Vision reply task scope
 
 The internal `VisionReplyTask` now exposes canonical `ShopId` as its stored scope property. Vision request, OCR-first knowledge lookup, timeline context, and reception evidence consumers read `task.ShopId`. The legacy in-process `ShopKey` property remains an explicit forwarding alias; the incoming burst's historical `ShopKey` value is copied only at the boundary and continues to represent ShopId. No persisted task schema, image cache key, authorization credential, buyer/session ownership rule, or cross-shop gate is changed.
+
+
+## 2026-12-26 — Image knowledge, visual learning, V2 runtime and vision scope
+
+- `VisualImageKnowledgeService` now reads `ShopContext.ShopId` for tenant-scoped repository access, sync state, image cleanup, diagnostics, and cross-shop conflict checks. Its historical entity/SQLite `ShopKey` and cloud `shop_key` fields continue to store the same ShopId value; no schema or wire-format migration is included. See PR #810.
+- `VisualKnowledgeLearningService` now resolves persisted shop profiles through `ResolveRuntimeByShopId` and verifies the resolved `ShopContext.ShopId` before entering scoped operations. Existing observation/attachment SQL fields and public compatibility parameters remain unchanged. See PR #811.
+- Knowledge V2 runtime warm-up/current-decision checks and Vision request sandbox/final-send checks now use `ResolveRuntimeByShopId` / `ShopContext.ShopId`. Buyer burst and method compatibility inputs remain unchanged and carry ShopId. See PR #812.
+- `VisionMessageDecision` and `VisionWithdrawalAwarePipeline` now use the canonical ShopId resolver/property at their runtime boundaries. Cache/message compatibility keys and send gates are unchanged. See PR #813.
+- These changes are source-semantic migrations only. They do not rename historical SQL columns, serialized entity properties, event DTO fields, attachment paths, cache keys, or public `shopKey` parameters. No stored records or production data are rewritten.

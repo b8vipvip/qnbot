@@ -352,3 +352,11 @@ def test_image_source_attachments_have_one_cross_shop_budget_and_preserve_live_e
     assert "Timers.ContainsKey(row.EntityId)" in expired
     assert "row.SourceAttachmentId = string.Empty;" in expired
     assert "Evidence still referenced by a live/retained observation" in trim
+
+
+def test_withdrawal_aware_vision_pipeline_resolves_and_checks_canonical_shop_id():
+    pipeline = read("src/Bot/ChromeNs/VisionWithdrawalAwarePipeline.cs")
+    assert "ResolveRuntimeByShopKey" not in pipeline
+    assert "ResolveRuntimeByShopId" in pipeline
+    assert "shop.ShopKey" not in pipeline
+    assert "shop.ShopId" in pipeline

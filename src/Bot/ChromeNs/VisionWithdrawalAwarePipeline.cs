@@ -416,7 +416,7 @@ namespace Bot.ChromeNs
             ShopReceptionConfig visionConfig = null;
             try
             {
-                visionShop = ShopContextLocator.ResolveRuntimeByShopKey(burst.ShopKey);
+                visionShop = ShopContextLocator.ResolveRuntimeByShopId(burst.ShopKey);
                 if (visionShop != null
                     && string.Equals(visionShop.SellerNick, burst.SellerNick, StringComparison.OrdinalIgnoreCase))
                     visionConfig = ShopReceptionConfigService.GetConfig(visionShop);
@@ -772,9 +772,9 @@ namespace Bot.ChromeNs
         {
             try
             {
-                var shop = ShopContextLocator.ResolveRuntimeByShopKey(burst.ShopKey);
+                var shop = ShopContextLocator.ResolveRuntimeByShopId(burst.ShopKey);
                 if (shop == null || !shop.HasStableSellerId
-                    || !string.Equals(shop.ShopKey, burst.ShopKey, StringComparison.Ordinal)
+                    || !string.Equals(shop.ShopId, burst.ShopKey, StringComparison.Ordinal)
                     || !string.Equals(shop.SellerNick, burst.SellerNick, StringComparison.Ordinal))
                     return false;
                 using (ShopSettingsScope.Enter(shop, false))

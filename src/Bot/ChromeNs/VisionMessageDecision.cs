@@ -147,7 +147,7 @@ namespace Bot.ChromeNs
             if (shopKey.Length == 0) return false;
             try
             {
-                var shop = ShopContextLocator.ResolveRuntimeByShopKey(shopKey);
+                var shop = ShopContextLocator.ResolveRuntimeByShopId(shopKey);
                 return shop != null && !string.IsNullOrWhiteSpace(shop.SellerNick);
             }
             catch
@@ -162,7 +162,7 @@ namespace Bot.ChromeNs
             if (shopKey.Length == 0) return false;
             try
             {
-                var shop = ShopContextLocator.ResolveRuntimeByShopKey(shopKey);
+                var shop = ShopContextLocator.ResolveRuntimeByShopId(shopKey);
                 if (shop == null || string.IsNullOrWhiteSpace(shop.SellerNick)) return false;
                 using (ShopSettingsScope.Enter(shop, false))
                 {
@@ -187,7 +187,7 @@ namespace Bot.ChromeNs
                 shopKey = (shopKey ?? string.Empty).Trim();
                 if (shopKey.Length == 0) return new AiEndpointConfig[0];
 
-                var shop = ShopContextLocator.ResolveRuntimeByShopKey(shopKey);
+                var shop = ShopContextLocator.ResolveRuntimeByShopId(shopKey);
                 if (shop == null || string.IsNullOrWhiteSpace(shop.SellerNick))
                     return new AiEndpointConfig[0];
                 using (ShopSettingsScope.Enter(shop))
