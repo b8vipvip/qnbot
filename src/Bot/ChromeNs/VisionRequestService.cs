@@ -467,9 +467,9 @@ namespace Bot.ChromeNs
         {
             shopKey = (shopKey ?? string.Empty).Trim();
             seller = (seller ?? string.Empty).Trim();
-            var shop = ShopContextLocator.ResolveRuntimeByShopKey(shopKey);
+            var shop = ShopContextLocator.ResolveRuntimeByShopId(shopKey);
             if (shop == null || !shop.HasStableSellerId
-                || !string.Equals(shop.ShopKey, shopKey, StringComparison.Ordinal)
+                || !string.Equals(shop.ShopId, shopKey, StringComparison.Ordinal)
                 || (!DirectOrderIdentityResolver.IdentityEquals(shop.SellerNick, seller)
                     && !DirectOrderIdentityResolver.IdentityEquals(shop.DisplayName, seller)))
                 return Fail("无法确认模拟图片所属店铺身份。");
@@ -622,9 +622,9 @@ namespace Bot.ChromeNs
         {
             try
             {
-                var shop = ShopContextLocator.ResolveRuntimeByShopKey(burst.ShopKey);
+                var shop = ShopContextLocator.ResolveRuntimeByShopId(burst.ShopKey);
                 if (shop == null || !shop.HasStableSellerId
-                    || !string.Equals(shop.ShopKey, burst.ShopKey, StringComparison.Ordinal)
+                    || !string.Equals(shop.ShopId, burst.ShopKey, StringComparison.Ordinal)
                     || !string.Equals(shop.SellerNick, burst.SellerNick, StringComparison.Ordinal)
                     || result == null)
                     return false;
