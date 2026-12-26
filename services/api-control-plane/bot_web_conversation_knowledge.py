@@ -360,11 +360,11 @@ def _require_image_shop_id_scope(runtime_principal_id: int, shop_id: str, seller
         raise HTTPException(status_code=400, detail="图片知识必须指定 ShopId 和客服账号")
     if conn is None:
         with core._cp.db() as owned:
-            return _require_image_shop_scope(runtime_principal_id, shop_id, seller, owned)
+            return _require_image_shop_id_scope(runtime_principal_id, shop_id, seller, owned)
     # The ShopKey authorization registry maps the presented stable shop identity
     # to exactly one runtime data principal. Validate inside the same transaction.
     binding = conn.execute(
-        "SELECT shop_identity_key,seller,runtime_runtime_principal_id,enabled FROM bot_shop_authorizations WHERE shop_identity_key=?",
+        "SELECT shop_identity_key,seller,runtime_client_id,enabled FROM bot_shop_authorizations WHERE shop_identity_key=?",
         (shop_id,),
     ).fetchone()
     if not binding or not bool(binding["enabled"]):
@@ -374,7 +374,7 @@ def _require_image_shop_id_scope(runtime_principal_id: int, shop_id: str, seller
     canonical = str(binding["seller"] or "").strip()
     known = []
     state = conn.execute(
-        "SELECT seller_nicks_json FROM bot_client_state WHERE runtime_principal_id=?",
+        "SELECT seller_nicks_json FROM bot_client_state WHERE client_id=?",
         (runtime_principal_id,),
     ).fetchone()
     if state:
