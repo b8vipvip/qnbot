@@ -52,7 +52,8 @@ def test_admin_console_distinguishes_shop_id_from_shop_access_key():
     assert 'navigator.clipboard.writeText(r.shop_access_key||r.shop_key)' in app
     assert '(r.shop_access_key||r.shop_key)' in app
     assert '内部身份 ID（数据隔离）' not in app
-    assert 'ShopKey<input id="traceShopKey"' not in page
+    assert 'ShopKey<input id="traceShopId"' not in page
+    assert 'id="traceShopId"' in page
     assert 'ShopKey<input id="aiRequestShopKey"' not in page
     assert 'ShopAccessKey 是服务端签发的秘密凭证' in page
 
