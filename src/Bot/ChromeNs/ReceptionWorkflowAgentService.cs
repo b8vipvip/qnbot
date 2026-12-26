@@ -131,7 +131,7 @@ namespace Bot.ChromeNs
             try { shop = ShopContextLocator.ResolveRuntimeByShopKey(shopKey); }
             catch { return context; }
             if (shop == null || !shop.HasStableSellerId
-                || !string.Equals(shop.ShopKey, shopKey, StringComparison.Ordinal)
+                || !string.Equals(shop.ShopId, shopKey, StringComparison.Ordinal)
                 || !string.Equals(shop.SellerNick, seller, StringComparison.OrdinalIgnoreCase)) return context;
 
             string configuredSuffix;
@@ -703,7 +703,7 @@ namespace Bot.ChromeNs
                 return result;
             }
             if (shop == null || !shop.HasStableSellerId
-                || !string.Equals(shop.ShopKey, shopKey, StringComparison.Ordinal)
+                || !string.Equals(shop.ShopId, shopKey, StringComparison.Ordinal)
                 || !string.Equals(shop.SellerNick, seller, StringComparison.OrdinalIgnoreCase))
             {
                 result.SkippedCount = proposals.Count;
