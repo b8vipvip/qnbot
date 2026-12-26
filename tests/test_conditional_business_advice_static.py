@@ -550,3 +550,15 @@ def test_conditional_advice_ledger_fails_closed_on_null_cross_process_lock_lease
     assert source.count('CrossProcessAtomicStateFile.Acquire(path, "conditional-business-advice", 5000)') == 5
     assert source.count("if (lease == null || !lease.Acquired)") == 4
     assert "if (lease != null && lease.Acquired)" in source
+
+
+def test_conditional_advice_auth_boundary_uses_shop_context_shop_id():
+    source = read("src/Bot/ChromeNs/ConditionalBusinessAdviceService.cs")
+    start = source.index("private static bool TryClaimDistributedDelivery")
+    end = source.index("public static bool TryReserveDelivery", start)
+    boundary = source[start:end]
+    assert "string.IsNullOrWhiteSpace(shop.ShopId)" in boundary
+    assert "无法解析条件性建议对应的精确 ShopId" in boundary
+    assert 'request.Headers.TryAddWithoutValidation("X-Shop-Id", shop.ShopId)' in boundary
+    assert 'request.Headers.TryAddWithoutValidation("X-Shop-Key", shop.ShopId)' in boundary
+    assert "shop.ShopKey" not in boundary
