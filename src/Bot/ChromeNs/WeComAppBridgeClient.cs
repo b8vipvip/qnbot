@@ -30,7 +30,7 @@ namespace Bot.ChromeNs
         {
             if (Interlocked.Exchange(ref _started, 1) != 0) return;
             Task.Run(PollLoopAsync);
-            Log.Info("企业微信应用人工回复桥接轮询已启动：按 ShopKey 分别领取和回报人工回复。" );
+            Log.Info("企业微信应用人工回复桥接轮询已启动：按 ShopId 分别领取和回报人工回复。" );
         }
 
         public static bool IsConfigured()
