@@ -27,10 +27,23 @@ _REGISTRATION_PENDING_LIMIT = 5000
 
 class ShopAuthorizationInput(BaseModel):
     # Must be the exact deterministic identity reported by the Windows client.
+    # shop_id is canonical; shop_identity_key is a compatibility input alias.
     # The server must never invent a different data-scope identity for a real shop.
-    shop_identity_key: str = Field(min_length=4, max_length=128)
+    shop_id: str = Field(default="", max_length=128)
+    shop_identity_key: str = Field(default="", max_length=128)
     name: str = Field(min_length=1, max_length=160)
     seller: str = Field(default="", max_length=160)
+
+
+def _admin_input_shop_id(data: ShopAuthorizationInput) -> str:
+    canonical = (data.shop_id or "").strip()
+    legacy = (data.shop_identity_key or "").strip()
+    if canonical and legacy and canonical != legacy:
+        raise HTTPException(status_code=422, detail="shop_id 与旧 shop_identity_key 店铺身份不一致")
+    identity = canonical or legacy
+    if len(identity) < 4 or len(identity) > 128:
+        raise HTTPException(status_code=422, detail="必须提供有效的 ShopId")
+    return identity
 
 
 class ShopAuthorizationRenameInput(BaseModel):
@@ -431,7 +444,7 @@ def runtime_verify_shop_key(request: Request) -> Dict[str, Any]:
 
 @router.post("/api/admin/shops")
 def admin_create_shop(data: ShopAuthorizationInput, _: str = Depends(_admin)) -> Dict[str, Any]:
-    identity = data.shop_identity_key.strip()
+    identity = _admin_input_shop_id(data)
     now = core._now()
     with _cp.db() as conn:
         conn.execute("BEGIN IMMEDIATE")
