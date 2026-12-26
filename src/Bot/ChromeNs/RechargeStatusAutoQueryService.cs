@@ -280,7 +280,7 @@ namespace Bot.ChromeNs
             string failure = string.Empty;
             try
             {
-                var shop = ShopContextLocator.ResolveRuntimeByShopKey(shopKey);
+                var shop = ShopContextLocator.ResolveRuntimeByShopId(shopKey);
                 if (shop == null) throw new Exception("无法确认充值查询所属店铺");
                 result = await QueryServerAsync(shop, seller, buyer, code);
             }
@@ -389,7 +389,7 @@ namespace Bot.ChromeNs
                 || !string.Equals(sourceClient.ShopKey, shopKey, StringComparison.Ordinal)
                 || !string.Equals(sourceClient.SessionId, sourceSessionId, StringComparison.Ordinal))
                 return false;
-            var shop = ShopContextLocator.ResolveRuntimeByShopKey(shopKey);
+            var shop = ShopContextLocator.ResolveRuntimeByShopId(shopKey);
             var server = MyWebSocketServer.WSocketSvrInst;
             return shop != null
                 && string.Equals(shop.SellerNick, seller, StringComparison.Ordinal)

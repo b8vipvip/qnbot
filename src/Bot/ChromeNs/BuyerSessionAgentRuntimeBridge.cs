@@ -342,7 +342,7 @@ namespace Bot.ChromeNs
                 return;
             }
             ShopContext shop;
-            try { shop = ShopContextLocator.ResolveRuntimeByShopKey(shopKey); }
+            try { shop = ShopContextLocator.ResolveRuntimeByShopId(shopKey); }
             catch (Exception ex)
             {
                 Log.ErrorWithMaxCount("BuyerSessionAgent无法恢复消息来源ShopKey，已跳过原始消息: " + ex.Message, 20);

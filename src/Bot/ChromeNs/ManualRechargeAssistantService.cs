@@ -106,7 +106,7 @@ namespace Bot.ChromeNs
             if (seller.Length == 0 || buyer.Length == 0 || text.Length == 0) return false;
 
             ShopContext shop;
-            try { shop = ShopContextLocator.ResolveRuntimeByShopKey(item.ShopKey); }
+            try { shop = ShopContextLocator.ResolveRuntimeByShopId(item.ShopKey); }
             catch { shop = null; }
             var sourceClient = qn.CDP;
             var sourceServer = MyWebSocketServer.WSocketSvrInst;
@@ -645,7 +645,7 @@ namespace Bot.ChromeNs
                 return false;
             }
             ShopContext shop;
-            try { shop = ShopContextLocator.ResolveRuntimeByShopKey(context.ShopKey); }
+            try { shop = ShopContextLocator.ResolveRuntimeByShopId(context.ShopKey); }
             catch { shop = null; }
             var server = MyWebSocketServer.WSocketSvrInst;
             if (shop == null
