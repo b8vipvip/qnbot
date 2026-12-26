@@ -66,7 +66,10 @@ def test_shop_identity_audit_is_scoped_read_only_and_survives_missing_candidate(
     route = source.split('@router.get("/api/admin/shops/identity-audit")', 1)[1].split(
         '@router.post("/api/admin/shops', 1
     )[0]
-    assert 'requested = (shop_identity_key or "").strip()' in route
+    assert 'canonical = (shop_id or "").strip()' in route
+    assert 'legacy = (shop_identity_key or "").strip()' in route
+    assert 'requested = canonical or legacy' in route
+    assert 'shop_id 与旧 shop_identity_key 店铺身份不一致' in route
     assert "status_code=422" in route
     assert "status_code=404" in route
     assert "FROM bot_shop_authorizations a" in route
