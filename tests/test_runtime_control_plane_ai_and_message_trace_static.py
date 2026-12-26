@@ -37,9 +37,9 @@ def test_message_processing_trace_is_shop_scoped_and_async():
     assert '/api/runtime/v1/message-processing-traces/batch' in text
     assert 'AuthenticationHeaderValue("Bearer", token)' in text
     assert 'var uploadShop = state.Shop;' in text
-    assert '"X-Shop-Key", uploadShop.ShopKey' in text
+    assert '"X-Shop-Key", uploadShop.ShopId' in text
     assert 'new ShopControlPlaneConnectionStore(uploadShop, Paths)' in text
-    assert 'AcknowledgeReplyTraces(uploadShop.ShopKey, durableIds)' in text
+    assert 'AcknowledgeReplyTraces(uploadShop.ShopId, durableIds)' in text
     assert 'ApiKey' not in text
 
 
@@ -151,3 +151,15 @@ def test_message_trace_admin_uses_canonical_shop_id_with_legacy_query_compatibil
     assert 'where.append("t.shop_key=?")' in source
     assert 'values.append(shop_id.strip())' in source
     assert '"shop_id": shop_id' in source
+
+
+def test_message_trace_uses_canonical_shop_id_for_shop_context_scope_and_headers():
+    source = read("src/Bot/ChromeNs/MessageProcessingTraceService.cs")
+    assert "currentShop.ShopId" in source
+    assert "shop.ShopId" in source
+    assert "uploadShop.ShopId" in source
+    assert "state.Shop.ShopId" in source
+    assert 'request.Headers.TryAddWithoutValidation("X-Shop-Id", uploadShop.ShopId)' in source
+    assert 'request.Headers.TryAddWithoutValidation("X-Shop-Key", uploadShop.ShopId)' in source
+    assert "uploadShop.ShopKey" not in source
+    assert "shop.ShopKey" not in source
