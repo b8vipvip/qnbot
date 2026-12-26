@@ -341,6 +341,7 @@ def require_client(request: Request) -> Dict[str, Any]:
         result["shop_id"] = shop_identity
         result["shop_key"] = shop_identity
         result["auth_mode"] = "legacy_client_token"
+        result["auth_scheme"] = "legacy_client_token"
         return result
     except HTTPException:
         raise

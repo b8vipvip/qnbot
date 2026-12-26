@@ -304,7 +304,8 @@ def resolve_shop_access_key(shop_access_key: str) -> Dict[str, Any]:
         "shop_id": str(row["shop_identity_key"]),
         "shop_key": str(row["shop_identity_key"]),
         "seller": str(row["seller"] or ""),
-        "auth_mode": "shop_key",
+        "auth_mode": "shop_key",  # legacy compatibility value
+        "auth_scheme": "shop_access_key",
         "auth_version": int(row["auth_version"] or 1),
     }
 
@@ -339,7 +340,8 @@ def resolve_shop_identity(shop_identity_key: str) -> Dict[str, Any]:
         "shop_id": identity,
         "shop_key": identity,  # compatibility alias; same canonical Shop ID
         "seller": str(row["seller"] or ""),
-        "auth_mode": "shop_key_session",
+        "auth_mode": "shop_key_session",  # legacy compatibility value
+        "auth_scheme": "shop_web_session",
         "auth_version": int(row["auth_version"] or 1),
     }
 
@@ -376,6 +378,7 @@ def sync_legacy_binding(client_id: int, shop_identity_key: str) -> Dict[str, Any
         "shop_key": identity,
         "seller": str(row["seller"] or ""),
         "auth_mode": "legacy_client_token",
+        "auth_scheme": "legacy_client_token",
     }
 
 
