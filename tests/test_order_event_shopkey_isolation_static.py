@@ -32,7 +32,7 @@ def test_auto_delivery_queue_and_confirmation_barrier_are_shop_scoped():
     queue = read("src/Bot/ChromeNs/VirtualGoodsAutoDelivery.cs")
     ledger = read("src/Bot/ChromeNs/AutoDeliveryConfirmationLedger.cs")
     assert "BuildKey(snapshot.ShopKey, snapshot.Seller, snapshot.OrderId)" in queue
-    assert "FindConnectedQnByShopKey(snapshot.ShopKey)" in queue
+    assert "FindConnectedQnByShopId(snapshot.ShopKey)" in queue
     assert "runtimeShop.ShopKey, snapshot.ShopKey" in queue
     assert "HasIntent(string shopKey, string seller, string orderId)" in ledger
     assert "TryRecordIntent(string shopKey, string seller, string orderId" in ledger
