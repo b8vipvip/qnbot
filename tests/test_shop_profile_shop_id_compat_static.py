@@ -91,3 +91,42 @@ def test_user_facing_shop_scope_labels_use_canonical_shop_id():
         assert "精确 ShopKey" not in source, path
     assert "当前 ShopId" in (ROOT / paths[0]).read_text(encoding="utf-8")
     assert "`ShopId` 隔离" in (ROOT / paths[-1]).read_text(encoding="utf-8")
+
+
+def test_knowledge_and_runtime_diagnostics_name_shop_id_not_legacy_shop_key():
+    cases = {
+        "src/Bot/Knowledge/KnowledgeAiService.cs": [
+            "历史/智能导入必须在精确 ShopId 作用域内执行。",
+        ],
+        "src/Bot/Knowledge/KnowledgeV2CloudSyncService.cs": [
+            "Knowledge V2 云同步服务已启动：按 ShopId/客户端令牌隔离",
+        ],
+        "src/Bot/ChromeNs/MessageProcessingTraceService.cs": [
+            "消息处理链路追踪已启动：按 ShopId 异步上传到控制台。",
+            "消息处理追踪因异步 ShopId 作用域不匹配而拒绝写入",
+            "消息处理追踪无法解析精确 ShopId，拒绝写入",
+            "消息处理日志服务端确认与当前 ShopId 不匹配。",
+        ],
+        "src/Bot/ChromeNs/WeComAppBridgeClient.cs": [
+            "企业微信应用人工回复桥接轮询已启动：按 ShopId 分别领取和回报人工回复。",
+        ],
+        "src/Bot/ChromeNs/HandoffRuleRemoteConfigService.cs": [
+            "本机AI自动答复风险策略已启动：策略按 ShopId 独立保存",
+        ],
+    }
+    legacy_labels = [
+        "按 ShopKey/客户端令牌隔离",
+        "按 ShopKey 异步上传",
+        "异步ShopKey作用域不匹配",
+        "精确ShopKey，拒绝写入",
+        "当前ShopKey不匹配",
+        "按 ShopKey 分别领取",
+        "策略按 ShopKey 独立保存",
+        "精确 ShopKey 作用域内执行",
+    ]
+    for path, expected in cases.items():
+        source = (ROOT / path).read_text(encoding="utf-8")
+        for label in expected:
+            assert label in source, (path, label)
+        for legacy in legacy_labels:
+            assert legacy not in source, (path, legacy)
