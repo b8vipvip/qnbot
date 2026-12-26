@@ -1491,7 +1491,7 @@ namespace Bot.ChromeNs
         private static QN FindQn(ShopContext shop, string seller)
         {
             if (shop == null) return null;
-            var qn = ShopContextLocator.FindConnectedQnByShopKey(shop.ShopKey);
+            var qn = ShopContextLocator.FindConnectedQnByShopId(shop.ShopId);
             if (qn == null || qn.Seller == null || qn.CDP == null || qn.CDP.IsShopIdentityRetired) return null;
             return string.Equals((qn.Seller.Nick ?? string.Empty).Trim(),
                 (seller ?? string.Empty).Trim(), StringComparison.Ordinal)
@@ -1507,7 +1507,7 @@ namespace Bot.ChromeNs
             {
                 try
                 {
-                    var exact = ShopContextLocator.ResolveRuntimeByShopKey(shopKey);
+                    var exact = ShopContextLocator.ResolveRuntimeByShopId(shopKey);
                     return string.Equals((exact.SellerNick ?? string.Empty).Trim(),
                         seller, StringComparison.Ordinal) ? exact : null;
                 }
@@ -1533,7 +1533,7 @@ namespace Bot.ChromeNs
             var shop = ResolveShop(seller);
             return shop == null
                 ? "unresolved:" + Guid.NewGuid().ToString("N")
-                : shop.ShopKey;
+                : shop.ShopId;
         }
 
         private static void CleanupKnownAnswers()
