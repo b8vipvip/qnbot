@@ -369,7 +369,7 @@ def _require_image_shop_id_scope(runtime_principal_id: int, shop_id: str, seller
     ).fetchone()
     if not binding or not bool(binding["enabled"]):
         raise HTTPException(status_code=403, detail="当前店铺尚未完成有效 ShopAccessKey 授权")
-    if int(binding["runtime_runtime_principal_id"]) != int(runtime_principal_id):
+    if int(binding["runtime_client_id"]) != int(runtime_principal_id):
         raise HTTPException(status_code=403, detail={"code":"shop_scope_mismatch","message":"图片知识请求的店铺身份与授权主体不一致"})
     canonical = str(binding["seller"] or "").strip()
     known = []
@@ -564,7 +564,7 @@ def web_image_knowledge_list(
     client_id = int(client["id"])
     with core._cp.db() as conn:
         conn.execute("BEGIN")
-        canonical = _require_image_shop_id_scope(runtime_principal_id, shop_id, seller, conn)
+        canonical = _require_image_shop_id_scope(client_id, shop_key, seller, conn)
         rows = conn.execute(
             """SELECT id,shop_key,seller,image_name,mime_type,image_sha256,ocr_text,hit_info,description,
                       enabled,revision,created_at,updated_at
@@ -696,7 +696,7 @@ def web_image_knowledge_delete(
     now = _now()
     with _IMAGE_KNOWLEDGE_LOCK, core._cp.db() as conn:
         conn.execute("BEGIN IMMEDIATE")
-        canonical = _require_image_shop_scope(client_id, shop_key, seller, conn)
+        canonical = _require_image_shop_id_scope(client_id, shop_key, seller, conn)
         row = conn.execute(
             "SELECT revision FROM bot_web_image_knowledge WHERE client_id=? AND shop_key=? AND seller=? AND id=?",
             (client_id, shop_key, canonical, image_id),
