@@ -71,7 +71,7 @@
         <div class="panel-head"><div><h2>AI请求记录</h2><p>记录客户端每次 AI 请求的提示词、回复、路由与失败原因；保留14天，原始密钥和媒体数据会脱敏或省略。仅管理员可查看和导出。</p></div><button class="secondary" type="button" onclick="loadAiRequestRecords()">刷新</button></div>
         <div class="form-grid">
           <label>客户端 ID<input id="aiRequestClientId" type="number" min="1" placeholder="全部客户端"></label>
-          <label>店铺身份 ID（ShopId）<input id="aiRequestShopKey" placeholder="全部店铺"></label>
+          <label>店铺身份 ID（ShopId）<input id="aiRequestShopId" placeholder="全部店铺"></label>
           <label>状态<select id="aiRequestStatus"><option value="">全部</option><option value="success">成功</option><option value="failed">失败</option></select></label>
           <label>请求模型<input id="aiRequestModel" placeholder="全部模型"></label>
         </div>
