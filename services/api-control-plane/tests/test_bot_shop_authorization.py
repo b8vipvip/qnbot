@@ -833,7 +833,9 @@ def test_runtime_client_enforces_shop_access_key_and_shop_id_pair_without_cross_
     client_a = core._runtime_client(request(secret_a, identity_a))
     client_b = core._runtime_client(request(secret_b, identity_b))
     assert client_a["shop_id"] == identity_a
+    assert client_a["auth_scheme"] == "shop_access_key"
     assert client_b["shop_id"] == identity_b
+    assert client_b["auth_scheme"] == "shop_access_key"
     assert client_a["id"] != client_b["id"]
 
     # A valid credential for one shop cannot be paired with another shop's
@@ -875,6 +877,7 @@ def test_runtime_client_uses_legacy_token_only_for_preexisting_unmigrated_bindin
     })()
     client = core._runtime_client(request)
     assert client["auth_mode"] == "legacy_client_token"
+    assert client["auth_scheme"] == "legacy_client_token"
     assert client["id"] == 1
     assert client["shop_id"] == "qn_deterministic12"
 
