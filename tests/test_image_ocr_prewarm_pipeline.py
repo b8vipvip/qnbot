@@ -325,8 +325,8 @@ def test_withdrawal_and_idle_cleanup_use_exact_persisted_shop_scope():
         (withdraw, "return MarkObservationWithdrawnInScope(shopKey, seller, buyer, messageKey)"),
         (cleanup, "MarkSourceAttachmentDeleted(shopKey, row.Seller, row.MessageKey)"),
     ):
-        resolve = method.index("ShopContextLocator.ResolveRuntimeByShopKey(shopKey)")
-        mismatch = method.index("if (shop == null || !string.Equals(shop.ShopKey, shopKey, StringComparison.Ordinal))")
+        resolve = method.index("ShopContextLocator.ResolveRuntimeByShopId(shopKey)")
+        mismatch = method.index("if (shop == null || !string.Equals(shop.ShopId, shopKey, StringComparison.Ordinal))")
         scope = method.index("using (ShopSettingsScope.Enter(shop, false))")
         assert resolve < mismatch < scope < method.index(operation)
         expected_return = "return false;" if operation.startswith("return MarkObservationWithdrawnInScope") else "return;"
@@ -421,3 +421,13 @@ def test_retention_expires_stale_unlearned_evidence_but_preserves_active_manual_
     assert 'Status, "仅原图附件证据"' in expire
     assert 'Status, "仅OCR证据"' in expire
     assert 'storedAtTicks > cutoffTicks' in expire
+
+
+def test_visual_learning_resolves_exact_persisted_scope_by_canonical_shop_id():
+    learning = read("src/Bot/ChromeNs/VisualKnowledgeLearningService.cs")
+    assert "ResolveRuntimeByShopKey" not in learning
+    assert "ResolveRuntimeByShopId" in learning
+    assert "string.Equals(shop.ShopId, exactShopKey, StringComparison.Ordinal)" in learning
+    assert "string.Equals(shop.ShopId, shopKey, StringComparison.Ordinal)" in learning
+    # Historical SQL/entity field remains the persisted ShopId compatibility key.
+    assert '"where ShopKey=? and Seller=? and Buyer=? and MessageKey=?' in learning
