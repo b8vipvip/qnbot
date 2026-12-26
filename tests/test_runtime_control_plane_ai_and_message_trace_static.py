@@ -90,7 +90,7 @@ def test_trace_console_is_visible_and_beijing_time_aware():
     assert 'data-page="message-traces"' in html
     assert 'id="page-message-traces"' in html
     assert 'id="messageTraceTable"' in html
-    assert '/static/message-traces.js?v=5' in html
+    assert '/static/message-traces.js?v=6' in html
     assert '/api/admin/message-processing-conversations?' in js
     assert '/api/admin/message-processing-conversations/detail?' in js
     assert '/api/admin/message-processing-conversations/export?' in js
@@ -109,7 +109,9 @@ def test_trace_console_is_visible_and_beijing_time_aware():
     assert '导出所有买家' in js
     assert '查询消息处理日志失败' in js
     assert 'cnTime(' in js
-    assert 'traceShopKey' in js
+    assert 'traceShopId' in js
+    assert '["shop_id","traceShopId"]' in js
+    assert '["shop_key","traceShopKey"]' not in js
     assert 'traceSeller' in js
     assert 'traceBuyer' in js
     assert 'traceId' in js
@@ -137,3 +139,15 @@ def test_new_runtime_modules_are_bootstrapped_and_packaged():
 def test_force_rebind_clears_old_shop_traces():
     text = read("services/api-control-plane/bot_client_shop_binding.py")
     assert '"bot_message_processing_traces"' in text
+
+
+def test_message_trace_admin_uses_canonical_shop_id_with_legacy_query_compatibility():
+    source = read("services/api-control-plane/message_processing_traces.py")
+    assert "def _resolve_shop_filter(shop_id: str, legacy_shop_key: str" in source
+    assert "shop_id 与旧 shop_key 店铺身份不一致" in source
+    assert 'shop_id: str = Query("", max_length=160)' in source
+    assert 'shop_key: str = Query("", max_length=160)' in source
+    assert 'shop_id = _resolve_shop_filter(shop_id, shop_key, required=True)' in source
+    assert 'where.append("t.shop_key=?")' in source
+    assert 'values.append(shop_id.strip())' in source
+    assert '"shop_id": shop_id' in source

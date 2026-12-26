@@ -149,3 +149,12 @@ Knowledge Center window creation and optimization-history tenant selection now u
 - If both parameters are supplied, they must identify the same ShopId; conflicting values return HTTP 422 before any query executes.
 - The underlying `ai_request_records.shop_key` and other historical SQLite columns are unchanged. They continue to store ShopId, not ShopAccessKey.
 - Conditional-business-advice runtime helpers now use `shop_id` for in-memory/function-level scope variables while preserving the historical `shop_key` SQL column and all persisted key material byte-for-byte.
+
+
+## 2026-12-26 — Message trace admin filters use canonical ShopId
+
+- Raw message-trace, grouped conversation, detail, CSV export and ZIP package export endpoints accept shop_id as the canonical query filter.
+- The historical shop_key query parameter remains a compatibility alias with the same ShopId value.
+- Supplying both fields is supported only when they match; mismatched values return HTTP 422 before the database query.
+- Message-trace persistence continues to use the historical SQLite shop_key column, which stores ShopId rather than ShopAccessKey.
+- The Web admin filter now sends shop_id; detail and export requests use the canonical name. The database schema, stored rows, runtime headers and credential material are unchanged.
