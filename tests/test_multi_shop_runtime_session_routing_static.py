@@ -144,3 +144,11 @@ def test_native_window_shop_identity_resolution_uses_canonical_shop_id_api():
     scanner = read("src/Bot/ControllerNs/DeskScanner.cs")
     assert "ResolveRuntimeByShopId(chatWnd.ShopKey)" in scanner
     assert "ResolveRuntimeByShopKey(" not in scanner
+
+
+def test_shopkey_named_locator_methods_remain_compatibility_wrappers():
+    locator = read("src/Bot/ShopScope/ShopContextLocator.cs")
+    resolve = locator.split("public static ShopContext ResolveRuntimeByShopKey(", 1)[1].split("\n        }", 1)[0]
+    connected = locator.split("public static QN FindConnectedQnByShopKey(", 1)[1].split("\n        }", 1)[0]
+    assert "return ResolveRuntimeByShopId(shopKey);" in resolve
+    assert "return FindConnectedQnByShopId(shopId, sessionId);" in connected
