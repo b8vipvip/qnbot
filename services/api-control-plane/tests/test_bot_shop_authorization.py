@@ -189,6 +189,8 @@ def test_admin_issues_one_time_shopkey_for_existing_candidate_and_never_stores_p
         seller="Seller A",
     )
     result = auth.admin_create_shop(data, "admin")
+    assert result["shop"]["shop_id"] == "qn_deterministic12"
+    assert result["shop"]["shop_identity_key"] == result["shop"]["shop_id"]
     assert result["shop_key"].startswith("qns_")
     assert len(result["shop_key"]) >= 40
     resolved = auth.resolve_shop_access_key(result["shop_key"])
@@ -303,6 +305,8 @@ def test_rotating_shopkey_invalidates_old_key_and_increments_session_version(tmp
     old_version = auth.resolve_shop_access_key(old_key)["auth_version"]
     rotated = auth.admin_rotate_shop_key(runtime_id, "admin")
     assert rotated["shop_access_key"].startswith("qns_")
+    assert rotated["shop_id"] == "qn_deterministic12"
+    assert rotated["shop_identity_key"] == rotated["shop_id"]
     assert rotated["shop_key"] == rotated["shop_access_key"]  # legacy response alias
     assert rotated["shop_access_key"] != old_key
     assert rotated["warning"].startswith("旧服务端授权密钥已立即失效")
@@ -559,6 +563,8 @@ def test_admin_delete_revokes_shop_access_key_with_tombstone_and_preserves_shop_
     runtime_id = auth.resolve_shop_access_key(secret)["id"]
     result = auth.admin_delete_shop_authorization(runtime_id, "admin")
     assert result["deleted"] is True
+    assert result["shop_id"] == "qn_deterministic12"
+    assert result["shop_identity_key"] == result["shop_id"]
     assert result["data_preserved"] is True
     with pytest.raises(HTTPException):
         auth.resolve_shop_access_key(secret)
@@ -688,6 +694,7 @@ def test_admin_identity_audit_is_read_only_and_reports_shop_and_runtime_principa
     result = auth.admin_shop_identity_audit("qn_deterministic12", "admin")
     after = open(cp.path, "rb").read()
     assert result["ok"] is True
+    assert result["scope"] == "qn_deterministic12"
     assert result["read_only"] is True
     assert result["mutated"] is False
     assert result["tables_scanned"] >= 2
@@ -909,3 +916,38 @@ def test_admin_shop_identity_audit_compares_client_token_fingerprint_without_exp
             "qn_deterministic12", "admin", client_token_fingerprint="not-a-fingerprint"
         )
     assert invalid.value.status_code == 422
+
+
+def test_admin_shop_list_exposes_canonical_shop_id_for_authorizations_and_conflicts(tmp_path):
+    cp = setup(tmp_path)
+    provision(cp)
+    with cp.db() as conn:
+        conn.execute(
+            """INSERT INTO bot_shop_authorization_migration_conflicts
+               (shop_identity_key,candidate_runtime_ids_json,detected_at)
+               VALUES('qn_conflicted123','[1,2]','2026-12-20')"""
+        )
+    rows = auth.admin_list_shops("admin")
+    authorized = next(row for row in rows if row.get("shop_identity_key") == "qn_deterministic12")
+    conflict = next(row for row in rows if row.get("shop_identity_key") == "qn_conflicted123")
+    assert authorized["shop_id"] == authorized["shop_identity_key"] == "qn_deterministic12"
+    assert conflict["shop_id"] == conflict["shop_identity_key"] == "qn_conflicted123"
+    assert conflict["migration_conflict"] is True
+
+
+def test_admin_identity_audit_prefers_canonical_shop_id_and_rejects_conflicting_legacy_alias(tmp_path):
+    setup(tmp_path)
+    provision(auth._cp)
+    canonical = auth.admin_shop_identity_audit("",
+        "admin", shop_id="qn_deterministic12")
+    legacy = auth.admin_shop_identity_audit(
+        "qn_deterministic12", "admin")
+    matching = auth.admin_shop_identity_audit(
+        "qn_deterministic12", "admin", shop_id="qn_deterministic12")
+    assert canonical["scope"] == "qn_deterministic12"
+    assert legacy["scope"] == canonical["scope"]
+    assert matching["scope"] == canonical["scope"]
+    with pytest.raises(HTTPException) as conflict:
+        auth.admin_shop_identity_audit(
+            "qn_otheridentity12", "admin", shop_id="qn_deterministic12")
+    assert conflict.value.status_code == 422
