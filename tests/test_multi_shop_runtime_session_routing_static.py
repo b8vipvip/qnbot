@@ -66,7 +66,7 @@ def test_response_progress_cards_use_the_exact_shopkey_inside_the_dispatcher():
     )[0]
     assert "ScopeKey(seller, shopKey)" in observe
     assert "DeskSellerBindingRegistry.FindSellerDesk(seller, expectedShopKey)" in observe
-    assert "ResolveRuntimeByShopKey(expectedShopKey)" in observe
+    assert "ResolveRuntimeByShopId(expectedShopKey)" in observe
     assert "sellerDesk.AddConversationForShop(" in observe
     assert "FindExistingBySellerNick" not in observe
     assert "Desk.Inst" not in observe
