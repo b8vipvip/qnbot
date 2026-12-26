@@ -175,3 +175,8 @@ Knowledge Center window creation and optimization-history tenant selection now u
 - The server continues accepting `shop_identity_key` as a compatibility input alias and rejects mismatched dual values with HTTP 422.
 - One-time ShopAccessKey display/copy continues to prefer `shop_access_key` and falls back to the historical `shop_key` credential alias. That fallback is a secret credential only and is never used as the ShopId.
 - No SQLite schema, stored data, RuntimePrincipalId mapping, or credential lifecycle behavior is changed.
+
+
+## 2026-12-26 — Windows client authentication scheme consumption
+
+The Windows ShopTokenBindingService now reads the canonical response field `auth_scheme` first. When connected to an older server that omits this additive field, it maps the unchanged legacy `auth_mode` values (`shop_key`, `shop_key_session`, `legacy_client_token`) to canonical scheme names. The UI's legacy-credential warning is driven by the normalized scheme. The legacy `AuthMode` response/property remains available for compatibility; no credential, ShopId, or RuntimePrincipalId semantics change.

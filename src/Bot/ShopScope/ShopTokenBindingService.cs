@@ -27,6 +27,8 @@ namespace Bot.ShopScope
             get { return BoundShopId; }
             set { if (string.IsNullOrWhiteSpace(BoundShopId)) BoundShopId = value; }
         }
+        // Canonical authentication scheme; AuthMode remains a legacy response alias.
+        public string AuthScheme { get; set; }
         public string AuthMode { get; set; }
         public string Error { get; set; }
     }
@@ -483,15 +485,31 @@ namespace Bot.ShopScope
                     }
 
                     var root = string.IsNullOrWhiteSpace(body) ? new JObject() : JObject.Parse(body);
-                    var authMode = root["shop"] == null
+                    var shopPayload = root["shop"] as JObject;
+                    var authMode = shopPayload == null
                         ? string.Empty
-                        : (root["shop"].Value<string>("auth_mode") ?? string.Empty);
+                        : (shopPayload.Value<string>("auth_mode") ?? string.Empty);
+                    var authScheme = shopPayload == null
+                        ? string.Empty
+                        : (shopPayload.Value<string>("auth_scheme") ?? string.Empty);
+                    // Older servers do not send auth_scheme. Preserve compatibility by
+                    // deriving the canonical scheme from the stable legacy auth_mode value.
+                    if (string.IsNullOrWhiteSpace(authScheme))
+                    {
+                        if (string.Equals(authMode, "shop_key", StringComparison.OrdinalIgnoreCase))
+                            authScheme = "shop_access_key";
+                        else if (string.Equals(authMode, "shop_key_session", StringComparison.OrdinalIgnoreCase))
+                            authScheme = "shop_web_session";
+                        else if (string.Equals(authMode, "legacy_client_token", StringComparison.OrdinalIgnoreCase))
+                            authScheme = "legacy_client_token";
+                    }
                     ReportSuccess(shop);
                     return new ShopTokenBindingClaimResult
                     {
                         Success = true,
                         Rebound = false,
                         BoundShopId = shopId,
+                        AuthScheme = authScheme,
                         AuthMode = authMode
                     };
                 }

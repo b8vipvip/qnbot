@@ -17,7 +17,7 @@ namespace Bot.Options
         private readonly ShopScopedPathProvider _paths = new ShopScopedPathProvider();
         private ShopContext _shop;
         private ShopControlPlaneConnectionStore _connection;
-        private string _lastCredentialAuthMode = string.Empty;
+        private string _lastCredentialAuthScheme = string.Empty;
         private TextBlock _serverUrl;
         private TextBlock _identity;
         private TextBlock _fingerprint;
@@ -129,8 +129,10 @@ namespace Bot.Options
                 .GetAwaiter().GetResult();
             if (result != null && result.Success)
             {
-                _lastCredentialAuthMode = result.AuthMode ?? string.Empty;
-                if (string.Equals(result.AuthMode, "legacy_client_token", StringComparison.OrdinalIgnoreCase))
+                _lastCredentialAuthScheme = !string.IsNullOrWhiteSpace(result.AuthScheme)
+                    ? result.AuthScheme
+                    : (result.AuthMode ?? string.Empty);
+                if (string.Equals(_lastCredentialAuthScheme, "legacy_client_token", StringComparison.OrdinalIgnoreCase))
                 {
                     MessageBox.Show(
                         "当前输入的是旧版客户端令牌，服务端仅在迁移兼容期接受它；它不是新的一店一 ShopAccessKey 授权凭证。请在服务端【店铺授权】中为本店生成 qns_ 开头的新 ShopAccessKey，并替换此凭证。\n\n本次不会删除现有配置或数据。",
@@ -558,7 +560,7 @@ namespace Bot.Options
                 _connection.SaveToken(candidate);
                 ResetDiagnostics();
                 RefreshTokenStatus(false);
-                var legacyCredential = string.Equals(_lastCredentialAuthMode, "legacy_client_token", StringComparison.OrdinalIgnoreCase);
+                var legacyCredential = string.Equals(_lastCredentialAuthScheme, "legacy_client_token", StringComparison.OrdinalIgnoreCase);
                 _status.Text = legacyCredential
                     ? "旧版客户端令牌仍在兼容使用，请尽快替换为服务端独立签发的本店 ShopAccessKey。现有配置和数据全部保留。"
                     : "本店授权密钥已验证并安全保存。原有配置、知识库、规则、订单和历史数据全部保留。";
