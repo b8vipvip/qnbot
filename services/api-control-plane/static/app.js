@@ -100,18 +100,19 @@ async function loadClients(){
   const rows=state.clients.map(c=>{
     const status=c.migration_conflict?badge('身份冲突，需人工核对','bad'):(c.authorized?(c.enabled?badge('已授权','good'):badge('已停用','bad')):badge('待授权','gray'));
     const key=c.authorized?'<code>'+esc(c.key_prefix)+'...</code>':'<span class="hint">尚未签发</span>';
-    const createButton="<button onclick=\"createShopAuthorization(\'"+esc(c.shop_identity_key)+"\')\">签发 ShopAccessKey</button>";
+    const shopId=c.shop_id||c.shop_identity_key||"";
+    const createButton="<button onclick=\\\"createShopAuthorization(\\'"+esc(shopId)+"\\')\\\">签发 ShopAccessKey</button>";
     const action=c.migration_conflict?"":(c.authorized?'<button onclick="toggleClient('+Number(c.runtime_client_id)+')">'+(c.enabled?"停用":"启用")+'</button><button onclick="renameShop('+Number(c.runtime_client_id)+')">改名</button><button onclick="rotateShopAccessKey('+Number(c.runtime_client_id)+')">重新签发并复制</button><button class="danger" onclick="deleteShopAuthorization('+Number(c.runtime_client_id)+')">撤销授权</button>':createButton);
-    return '<tr><td><strong>'+esc(c.shop_name||c.seller||'待命名店铺')+'</strong><div class="hint">'+esc(c.seller||'')+'</div></td><td><code>'+esc(c.shop_identity_key)+'</code></td><td>'+cnTime(c.discovered_at)+'</td><td>'+cnTime(c.last_used_at)+'</td><td>'+key+'</td><td>'+status+'</td><td><div class="actions">'+action+'</div></td></tr>';
+    return '<tr><td><strong>'+esc(c.shop_name||c.seller||'待命名店铺')+'</strong><div class="hint">'+esc(c.seller||'')+'</div></td><td><code>'+esc(shopId)+'</code></td><td>'+cnTime(c.discovered_at)+'</td><td>'+cnTime(c.last_used_at)+'</td><td>'+key+'</td><td>'+status+'</td><td><div class="actions">'+action+'</div></td></tr>';
   }).join('');
   $('clientsTable').innerHTML=rows?'<table><thead><tr><th>店铺名称</th><th>店铺身份 ID（ShopId）</th><th>登记时间（北京时间）</th><th>最近使用（北京时间）</th><th>服务端授权密钥（ShopAccessKey）</th><th>状态</th><th>操作</th></tr></thead><tbody>'+rows+'</tbody></table>':'<div class="empty">尚未发现可授权的店铺。请先让旧客户端完成一次店铺身份同步。</div>';
 }
 async function createShopAuthorization(identity){
-  const shop=state.clients.find(x=>x.shop_identity_key===identity);if(!shop)return;
+  const shop=state.clients.find(x=>(x.shop_id||x.shop_identity_key)===identity);if(!shop)return;
   const name=prompt('店铺显示名称',shop.shop_name||shop.seller||'');if(!name)return;
   const seller=prompt('千牛店铺/客服名称',shop.seller||'')||'';
   try{
-    const r=await api('/api/admin/shops',{method:'POST',body:JSON.stringify({shop_identity_key:identity,name,seller})});
+    const r=await api('/api/admin/shops',{method:'POST',body:JSON.stringify({shop_id:identity,name,seller})});
     let copied=false;try{await navigator.clipboard.writeText(r.shop_access_key||r.shop_key);copied=true}catch{}
     alert('服务端 ShopAccessKey（只显示这一次）：\n\n'+(r.shop_access_key||r.shop_key)+'\n\n'+(copied?'已复制到剪贴板。':'请立即手动复制。')+'\n\n请进入对应 Windows 店铺设置，点击“配置本店 ShopAccessKey”粘贴并验证。');
     await loadClients();
@@ -134,7 +135,7 @@ async function createNewShop(){
   const identity=prompt('店铺身份 ID（ShopId，请从 Windows 客户端配置 → 店铺管理中复制）');
   if(!identity||identity.trim().length<4){toast('必须填写客户端当前店铺的准确 ShopId，不能由服务端随机生成。');return}
   try{
-    const r=await api('/api/admin/shops',{method:'POST',body:JSON.stringify({shop_identity_key:identity.trim(),name:name.trim(),seller})});
+    const r=await api('/api/admin/shops',{method:'POST',body:JSON.stringify({shop_id:identity.trim(),name:name.trim(),seller})});
     let copied=false;try{await navigator.clipboard.writeText(r.shop_access_key||r.shop_key);copied=true}catch{}
     alert('新店铺 ShopAccessKey（只显示这一次）：\n\n'+(r.shop_access_key||r.shop_key)+'\n\n'+(copied?'已复制到剪贴板。':'请立即手动复制。'));
     await loadClients();
