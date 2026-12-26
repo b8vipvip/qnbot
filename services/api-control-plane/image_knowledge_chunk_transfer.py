@@ -102,7 +102,7 @@ def init_db() -> None:
 
 
 def _shop(client_id: int, shop_key: str, seller: str, conn=None) -> str:
-    return image_api._require_image_shop_scope(client_id, shop_key, seller, conn)
+    return image_api._require_image_shop_id_scope(client_id, shop_key, seller, conn)
 
 
 def _session(conn, client_id: int, shop_key: str, upload_id: str):
