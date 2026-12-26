@@ -103,6 +103,18 @@ def _safe(value: Any, limit: int) -> str:
     return text if len(text) <= limit else text[:limit] + "..."
 
 
+def _resolve_shop_filter(shop_id: str, legacy_shop_key: str, *, required: bool = False) -> str:
+    """Resolve canonical ShopId and its historical shop_key query alias."""
+    canonical = (shop_id or "").strip()
+    legacy = (legacy_shop_key or "").strip()
+    if canonical and legacy and canonical != legacy:
+        raise HTTPException(status_code=422, detail="shop_id 与旧 shop_key 店铺身份不一致")
+    resolved = canonical or legacy
+    if required and not resolved:
+        raise HTTPException(status_code=422, detail="必须提供 shop_id")
+    return resolved
+
+
 def _binding_shop_key(client_id: int) -> str:
     with _cp.db() as conn:
         return _safe(core._shop_identity_for_runtime_client(conn, client_id), 160)
@@ -135,7 +147,7 @@ def _cleanup(client_id: int) -> None:
 
 def _trace_filters(
     client_id: int = 0,
-    shop_key: str = "",
+    shop_id: str = "",
     seller: str = "",
     buyer: str = "",
     status: str = "",
@@ -147,9 +159,9 @@ def _trace_filters(
     if client_id > 0:
         where.append("t.client_id=?")
         values.append(client_id)
-    if shop_key.strip():
+    if shop_id.strip():
         where.append("t.shop_key=?")
-        values.append(shop_key.strip())
+        values.append(shop_id.strip())
     if seller.strip():
         where.append("t.seller LIKE ?")
         values.append("%" + seller.strip() + "%")
@@ -255,6 +267,7 @@ def runtime_trace_batch(data: TraceBatchInput, request: Request) -> Dict[str, An
 @router.get("/api/admin/message-processing-traces")
 def admin_message_processing_traces(
     client_id: int = Query(0, ge=0),
+    shop_id: str = Query("", max_length=160),
     shop_key: str = Query("", max_length=160),
     seller: str = Query("", max_length=160),
     buyer: str = Query("", max_length=160),
@@ -265,7 +278,7 @@ def admin_message_processing_traces(
 ) -> List[Dict[str, Any]]:
     # Compatibility/raw audit endpoint. The console now uses the grouped conversation endpoint,
     # but retaining this route preserves diagnostics and integrations that need every stage event.
-    where, values = _trace_filters(client_id, shop_key, seller, buyer, status, trace_id)
+    where, values = _trace_filters(client_id, _resolve_shop_filter(shop_id, shop_key), seller, buyer, status, trace_id)
     sql = """
         SELECT t.*, c.name client_name
         FROM bot_message_processing_traces t
@@ -283,6 +296,7 @@ def admin_message_processing_traces(
 @router.get("/api/admin/message-processing-conversations")
 def admin_message_processing_conversations(
     client_id: int = Query(0, ge=0),
+    shop_id: str = Query("", max_length=160),
     shop_key: str = Query("", max_length=160),
     seller: str = Query("", max_length=160),
     buyer: str = Query("", max_length=160),
@@ -291,7 +305,7 @@ def admin_message_processing_conversations(
     limit: int = Query(300, ge=1, le=1000),
     _: str = Depends(_require_admin),
 ) -> List[Dict[str, Any]]:
-    where, values = _trace_filters(client_id, shop_key, seller, buyer, status, trace_id)
+    where, values = _trace_filters(client_id, _resolve_shop_filter(shop_id, shop_key), seller, buyer, status, trace_id)
     day_expr = _beijing_day_expr("t")
     filtered_where = " WHERE " + " AND ".join(where) if where else ""
     sql = f"""
@@ -341,12 +355,14 @@ def admin_message_processing_conversations(
 @router.get("/api/admin/message-processing-conversations/detail")
 def admin_message_processing_conversation_detail(
     client_id: int = Query(..., ge=1),
-    shop_key: str = Query(..., min_length=1, max_length=160),
+    shop_id: str = Query("", max_length=160),
+    shop_key: str = Query("", max_length=160),
     seller: str = Query("", max_length=160),
     buyer: str = Query(..., min_length=1, max_length=160),
     conversation_date: str = Query(..., min_length=10, max_length=10),
     _: str = Depends(_require_admin),
 ) -> Dict[str, Any]:
+    shop_id = _resolve_shop_filter(shop_id, shop_key, required=True)
     try:
         datetime.strptime(conversation_date, "%Y-%m-%d")
     except ValueError:
@@ -363,11 +379,12 @@ def admin_message_processing_conversation_detail(
               AND {day_expr}=?
             ORDER BY COALESCE(julianday(t.occurred_at),julianday(t.created_at)) ASC, t.id ASC
             """,
-            (client_id, shop_key.strip(), seller.strip(), buyer.strip(), conversation_date),
+            (client_id, shop_id, seller.strip(), buyer.strip(), conversation_date),
         ).fetchall()
     return {
         "client_id": client_id,
-        "shop_key": shop_key.strip(),
+        "shop_id": shop_id,
+        "shop_key": shop_id,  # legacy response alias
         "seller": seller.strip(),
         "buyer": buyer.strip(),
         "conversation_date": conversation_date,
@@ -379,6 +396,7 @@ def admin_message_processing_conversation_detail(
 def admin_message_processing_conversation_export(
     window: str = Query("1d", max_length=8),
     client_id: int = Query(0, ge=0),
+    shop_id: str = Query("", max_length=160),
     shop_key: str = Query("", max_length=160),
     seller: str = Query("", max_length=160),
     buyer: str = Query("", max_length=160),
@@ -392,14 +410,14 @@ def admin_message_processing_conversation_export(
         except ValueError:
             raise HTTPException(status_code=400, detail="conversation_date 必须为 YYYY-MM-DD")
         where, values = _trace_filters(
-            client_id, shop_key, seller, buyer, status, "", recent_since=None
+            client_id, _resolve_shop_filter(shop_id, shop_key), seller, buyer, status, "", recent_since=None
         )
         where.append(_beijing_day_expr("t") + "=?")
         values.append(conversation_date)
     else:
         since = _window_threshold(window)
         where, values = _trace_filters(
-            client_id, shop_key, seller, buyer, status, "", recent_since=since
+            client_id, _resolve_shop_filter(shop_id, shop_key), seller, buyer, status, "", recent_since=since
         )
     sql = """
         SELECT t.*, c.name client_name
@@ -479,6 +497,7 @@ def admin_message_processing_conversation_package_export(
     window: str = Query("1d", max_length=8),
     limit: int = Query(100, ge=1, le=_MAX_BATCH_EXPORT_PACKAGES),
     client_id: int = Query(0, ge=0),
+    shop_id: str = Query("", max_length=160),
     shop_key: str = Query("", max_length=160),
     seller: str = Query("", max_length=160),
     buyer: str = Query("", max_length=160),
@@ -499,7 +518,7 @@ def admin_message_processing_conversation_package_export(
     recent_since = _window_threshold(window) if mode == "time" else None
     where, values = _trace_filters(
         client_id,
-        shop_key,
+        _resolve_shop_filter(shop_id, shop_key),
         seller,
         buyer,
         status,
