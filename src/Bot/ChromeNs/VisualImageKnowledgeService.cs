@@ -1417,7 +1417,7 @@ public static void ReconcilePendingEvidenceRevocations(string shopKey, string se
 
         public static bool HasEntries(string shopKey)
         {
-            var shop = ShopContextLocator.ResolveRuntimeByShopKey(shopKey);
+            var shop = ShopContextLocator.ResolveRuntimeByShopId(shopKey);
             return Load(shop.ShopId, shop.SellerNick).Count > 0;
         }
 
@@ -1693,7 +1693,7 @@ public static void ReconcilePendingEvidenceRevocations(string shopKey, string se
 
             // ShopKey is the authoritative identity. Seller may be a UI/display alias;
             // every database row is written with the canonical seller from this profile.
-            var shop = ShopContextLocator.ResolveRuntimeByShopKey(shopKey);
+            var shop = ShopContextLocator.ResolveRuntimeByShopId(shopKey);
             if (shop == null
                 || !string.Equals(shop.ShopId, shopKey, StringComparison.Ordinal)
                 || string.IsNullOrWhiteSpace(shop.SellerNick))
