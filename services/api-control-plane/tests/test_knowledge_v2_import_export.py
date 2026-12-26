@@ -545,7 +545,7 @@ def test_paged_upload_race_rejects_stale_device_and_preserves_both_changes_after
 
 @needs_server_deps
 def test_knowledge_v2_canonical_shop_id_helpers_keep_legacy_aliases(tmp_path):
-    module = load_module(tmp_path)
+    module, _core = load_module(tmp_path)
     with module._cp.db() as conn:
         assert module._feedback_shop_id_binding(conn, 1, "shop-a") == "shop-a"
         assert module._feedback_binding(conn, 1, "shop-a") == "shop-a"
