@@ -45,7 +45,7 @@ namespace Bot.ChromeNs
 
             // The caller supplies the exact shop identity captured by the Knowledge Center
             // or message event. Never resolve a multi-shop seller nickname as the primary key.
-            var shop = ShopContextLocator.ResolveRuntimeByShopKey(shopKey);
+            var shop = ShopContextLocator.ResolveRuntimeByShopId(shopKey);
             var resolvedSeller = (shop == null ? string.Empty : shop.SellerNick ?? string.Empty).Trim();
             if (shop == null
                 || string.IsNullOrWhiteSpace(shop.ShopId)
