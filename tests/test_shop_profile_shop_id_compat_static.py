@@ -91,3 +91,51 @@ def test_user_facing_shop_scope_labels_use_canonical_shop_id():
         assert "精确 ShopKey" not in source, path
     assert "当前 ShopId" in (ROOT / paths[0]).read_text(encoding="utf-8")
     assert "`ShopId` 隔离" in (ROOT / paths[-1]).read_text(encoding="utf-8")
+
+
+def test_history_scan_and_knowledge_errors_use_canonical_shop_id():
+    cases = {
+        "src/Bot/Knowledge/BuyerHistoryScanCheckpointStore.cs": [
+            "当前店铺 ShopId 不可用，不能恢复历史扫描。",
+        ],
+        "src/Bot/Knowledge/ChatHistoryScanService.cs": [
+            "当前店铺 ShopId 不可用，已阻止历史扫描。",
+            "无法绑定当前 ShopId 的权威千牛会话",
+            "千牛会话登录身份与扫描窗口 ShopId 不一致",
+            "历史聊天扫描缺少 ShopId",
+            "无法解析精确 ShopId",
+            "千牛会话或 ShopId 已变化",
+        ],
+        "src/Bot/Knowledge/BuyerHistoryScanMessageMergeService.cs": [
+            "未找到当前店铺的 ShopId，无法导入扫描数据。",
+        ],
+        "src/Bot/Knowledge/KnowledgeV2BotReplyManagementPage.cs": [
+            "无法确认当前店铺 ShopId",
+            "无法确认本店 ShopId",
+        ],
+        "src/Bot/Knowledge/KnowledgeV2ReceptionRulesPage.cs": [
+            "当前店铺缺少稳定 ShopId",
+            "接待规则操作缺少精确 ShopId",
+            "接待规则操作的 Seller/ShopId 不匹配",
+        ],
+    }
+    legacy_labels = [
+        "当前店铺 ShopKey 不可用",
+        "无法绑定当前 ShopKey",
+        "扫描窗口 ShopKey 不一致",
+        "历史聊天扫描缺少 ShopKey",
+        "精确 ShopKey",
+        "千牛会话或 ShopKey 已变化",
+        "未找到当前店铺的 ShopKey",
+        "无法确认当前店铺ShopKey",
+        "无法确认本店ShopKey",
+        "当前店铺缺少稳定 ShopKey",
+        "接待规则操作缺少精确 ShopKey",
+        "Seller/ShopKey 不匹配",
+    ]
+    for path, expected in cases.items():
+        source = (ROOT / path).read_text(encoding="utf-8")
+        for label in expected:
+            assert label in source, (path, label)
+        for legacy in legacy_labels:
+            assert legacy not in source, (path, legacy)
