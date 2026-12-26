@@ -741,7 +741,7 @@ def web_image_knowledge_migrate_legacy(
     now = _now()
     with _IMAGE_KNOWLEDGE_LOCK, core._cp.db() as conn:
         conn.execute("BEGIN IMMEDIATE")
-        canonical = _require_image_shop_scope(client_id, data.shop_id, data.seller, conn)
+        canonical = _require_image_shop_id_scope(client_id, data.shop_id, data.seller, conn)
         legacy_rows = conn.execute(
             """SELECT id,image_sha256 FROM bot_web_image_knowledge
                WHERE client_id=? AND shop_key='' ORDER BY created_at ASC""",
@@ -810,7 +810,7 @@ def runtime_image_knowledge_sync(
     needs_blob: List[Dict[str, str]] = []
     with _IMAGE_KNOWLEDGE_LOCK, core._cp.db() as conn:
         conn.execute("BEGIN IMMEDIATE")
-        canonical = _require_image_shop_scope(client_id, data.shop_id, data.seller, conn)
+        canonical = _require_image_shop_id_scope(client_id, data.shop_id, data.seller, conn)
         initial_revision = _current_image_revision(conn, client_id, data.shop_id)
         for item in data.upserts:
             image_id = _safe_image_id(item.get("id"))
