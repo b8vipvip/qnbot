@@ -1589,3 +1589,15 @@ def test_revision_and_feedback_sync_cursors_are_clamped_non_negative():
     feedback = read(ROOT / "src/Bot/Knowledge/KnowledgeEngineV2FeedbackService.cs")
     assert 'Math.Max(0L, checkpoint.Value<long?>("cursor") ?? 0L)' in repository
     assert 'Math.Max(0L, cursor == null ? 0L : cursor.Cursor)' in feedback
+
+
+def test_knowledge_v2_uses_canonical_shop_id_helpers_with_legacy_sql_columns():
+    source = read(SERVER)
+    assert "def _feedback_shop_id_binding(conn, runtime_principal_id, requested_shop_id=None):" in source
+    assert "def _tenant_id_for_shop_id(conn, shop_id):" in source
+    assert "_feedback_shop_id_binding(conn, client_id, requested_shop_key)" in source
+    assert "_tenant_id_for_shop_id(conn, shop_id)" in source
+    assert 'WHERE shop_key=?' in source
+    assert 'INSERT INTO bot_knowledge_v2_tenants(shop_key,created_at,updated_at)' in source
+    assert 'def _feedback_binding(conn, client_id, requested=None):' in source
+    assert 'def _tenant_id_for_shop(conn, shop_key):' in source
