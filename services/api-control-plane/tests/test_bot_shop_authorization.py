@@ -1017,3 +1017,56 @@ def test_rotating_disabled_shop_authorization_keeps_it_disabled_until_explicit_e
     assert restored["shop_id"] == original["shop_id"]
     assert restored["auth_version"] == original["auth_version"] + 3
 
+@pytest.mark.parametrize(
+    ("auth_mode", "auth_scheme"),
+    [
+        ("shop_key", "shop_access_key"),
+        ("legacy_client_token", "legacy_client_token"),
+    ],
+)
+def test_runtime_verify_preserves_canonical_auth_scheme_without_exposing_principal_or_secret(
+    monkeypatch, tmp_path, auth_mode, auth_scheme
+):
+    setup(tmp_path)
+    identity = "qn_verify_scheme_123"
+    runtime = {
+        "id": 71,
+        "runtime_client_id": 71,
+        "shop_id": identity,
+        "shop_key": identity,
+        "auth_mode": auth_mode,
+        "auth_scheme": auth_scheme,
+        "auth_version": 4,
+    }
+    monkeypatch.setattr(auth, "request_shop_id", lambda request: identity)
+    monkeypatch.setattr(auth.core, "_runtime_client", lambda request: runtime)
+
+    result = auth.runtime_verify_shop_key(object())
+
+    assert result["ok"] is True
+    assert result["shop"]["shop_id"] == identity
+    assert result["shop"]["shop_key"] == identity
+    assert result["shop"]["auth_mode"] == auth_mode
+    assert result["shop"]["auth_scheme"] == auth_scheme
+    assert result["shop"]["auth_version"] == 4
+    assert "id" not in result["shop"]
+    assert "runtime_client_id" not in result["shop"]
+    assert "shop_access_key" not in result["shop"]
+
+
+def test_runtime_verify_rejects_identity_header_mismatch_before_returning_auth_scheme(monkeypatch, tmp_path):
+    setup(tmp_path)
+    runtime = {
+        "id": 71,
+        "shop_id": "qn_verify_scheme_123",
+        "shop_key": "qn_verify_scheme_123",
+        "auth_mode": "shop_key",
+        "auth_scheme": "shop_access_key",
+    }
+    monkeypatch.setattr(auth, "request_shop_id", lambda request: "qn_other_shop_456")
+    monkeypatch.setattr(auth.core, "_runtime_client", lambda request: runtime)
+
+    with pytest.raises(HTTPException) as caught:
+        auth.runtime_verify_shop_key(object())
+    assert caught.value.status_code == 403
+
