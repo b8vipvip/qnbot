@@ -13,7 +13,7 @@ refreshCurrent=async function(){
 let aiRequestOffset=0;
 function aiRequestFilters(){
   const qs=new URLSearchParams();
-  const pairs=[["client_id","aiRequestClientId"],["shop_key","aiRequestShopKey"],
+  const pairs=[["client_id","aiRequestClientId"],["shop_id","aiRequestShopId"],
                ["status","aiRequestStatus"],["model","aiRequestModel"]];
   for(const pair of pairs){
     const field=document.getElementById(pair[1]);
@@ -29,7 +29,7 @@ function aiRequestSearch(){
 }
 
 function aiRequestReset(){
-  for(const id of ["aiRequestClientId","aiRequestShopKey","aiRequestModel"]){
+  for(const id of ["aiRequestClientId","aiRequestShopId","aiRequestModel"]){
     const el=document.getElementById(id);if(el)el.value="";
   }
   document.getElementById("aiRequestStatus").value="";
