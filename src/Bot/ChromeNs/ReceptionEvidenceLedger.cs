@@ -57,10 +57,10 @@ namespace Bot.ChromeNs
             seller = (seller ?? string.Empty).Trim();
             shopKey = (shopKey ?? string.Empty).Trim();
             if (seller.Length == 0 || shopKey.Length == 0)
-                throw new InvalidOperationException("缺少Seller/ShopKey，拒绝证据写入");
+                throw new InvalidOperationException("缺少 Seller/ShopId，拒绝证据写入");
             var shop = ShopContextLocator.ResolveRuntimeByShopKey(shopKey);
             if (shop == null || !shop.HasStableSellerId
-                || !string.Equals(shop.ShopKey, shopKey, StringComparison.Ordinal)
+                || !string.Equals(shop.ShopId, shopKey, StringComparison.Ordinal)
                 || !string.Equals(shop.SellerNick, seller, StringComparison.OrdinalIgnoreCase))
                 throw new InvalidOperationException("Seller/ShopKey身份不匹配，拒绝证据写入");
             using (ShopSettingsScope.Enter(shop, false))
