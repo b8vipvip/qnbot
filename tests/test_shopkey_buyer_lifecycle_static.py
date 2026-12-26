@@ -51,7 +51,7 @@ def test_websocket_authoritative_session_registry_is_scoped_by_shopkey():
     assert "GetShopKeyForSession(sessionId)" in guard
     assert "IsAuthoritativeShopSession(shopKey, sessionId)" in guard
     assert "BuildDuplicateProbeFingerprint(shopKey, type, response)" in guard
-    assert "FindConnectedQnByShopKey(shopKey)" in guard
+    assert "FindConnectedQnByShopId(shopKey)" in guard
     assert "FindExistingBySellerNick" not in guard
 
 

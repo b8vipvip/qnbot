@@ -630,7 +630,7 @@ namespace Bot.ChromeNs
             try
             {
                 if (requestedShopKey.Length > 0)
-                    shop = ShopContextLocator.ResolveRuntimeByShopKey(requestedShopKey);
+                    shop = ShopContextLocator.ResolveRuntimeByShopId(requestedShopKey);
                 else if (current != null)
                     shop = current;
                 else
@@ -638,11 +638,11 @@ namespace Bot.ChromeNs
             }
             catch { return string.Empty; }
 
-            if (shop == null || string.IsNullOrWhiteSpace(shop.ShopKey)
+            if (shop == null || string.IsNullOrWhiteSpace(shop.ShopId)
                 || !Same(shop.SellerNick, seller)
-                || (current != null && !Same(current.ShopKey, shop.ShopKey)))
+                || (current != null && !Same(current.ShopId, shop.ShopId)))
                 return string.Empty;
-            return shop.ShopKey;
+            return shop.ShopId;
         }
 
         private static bool Same(string left, string right)

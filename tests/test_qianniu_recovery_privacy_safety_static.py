@@ -51,7 +51,7 @@ def test_restart_recovery_keeps_last_buyer_with_its_original_shopkey():
     assert "var buyer = previous.Buyer;" in recovery
     assert "BotConnectionDiagnostics.GetSnapshot()" not in recovery
     assert "WaitForChatDeskAndOpenLastBuyerAsync(shopKey, lastBuyer, 75)" in recovery
-    assert "ShopContextLocator.FindConnectedQnByShopKey(shopKey)" in recovery
+    assert "ShopContextLocator.FindConnectedQnByShopId(shopKey)" in recovery
     assert "await qn.Rpa.VerifyShopIdentityBeforeSendAsync(shopKey)" in recovery
     assert "ReferenceEquals(qn.CDP, client)" in recovery
     assert "server.IsAuthoritativeShopSession(shopKey, client.SessionId)" in recovery

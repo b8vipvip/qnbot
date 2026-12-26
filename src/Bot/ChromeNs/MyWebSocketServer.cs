@@ -2020,7 +2020,7 @@ namespace Bot.ChromeNs
             if (previousClient != null)
             {
                 var candidateShopKey = previousClient.ShopKey;
-                if (ReferenceEquals(ShopContextLocator.FindConnectedQnByShopKey(
+                if (ReferenceEquals(ShopContextLocator.FindConnectedQnByShopId(
                     candidateShopKey, previousClient.SessionId), previous))
                 {
                     shopKey = candidateShopKey;
@@ -2110,7 +2110,7 @@ namespace Bot.ChromeNs
                 {
                     var qn = string.IsNullOrWhiteSpace(shopKey)
                         ? QN.CurQN
-                        : ShopContextLocator.FindConnectedQnByShopKey(shopKey);
+                        : ShopContextLocator.FindConnectedQnByShopId(shopKey);
                     var client = qn == null ? null : qn.CDP;
                     var server = MyWebSocketServer.WSocketSvrInst;
                     if (client != null && qn.Seller != null

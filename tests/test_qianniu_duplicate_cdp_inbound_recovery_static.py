@@ -157,7 +157,7 @@ def test_duplicate_cdp_inbound_routing_is_bound_to_source_shopkey_not_seller_nic
     ]
 
     assert "GetShopKeyForSession(item.SourceSession)" in deliver
-    assert "ShopContextLocator.FindConnectedQnByShopKey(shopKey)" in deliver
+    assert "ShopContextLocator.FindConnectedQnByShopId(shopKey)" in deliver
     assert "server.IsAuthoritativeShopSession(shopKey, target.SessionId)" in deliver
     assert "target.IsShopIdentityRetired" in deliver
     assert "QN.FindExistingBySellerNick" not in bridge
@@ -178,7 +178,7 @@ def test_pending_duplicate_cdp_events_revalidate_shopkey_and_replay_only_to_that
     assert "拒绝跨店补发" in deliver
     assert "TryDeliverLive(item, true)" in drain
     assert "QN.FindExistingBySellerNick" not in drain
-    assert "ShopContextLocator.FindConnectedQnByShopKey(shopKey)" in deliver
+    assert "ShopContextLocator.FindConnectedQnByShopId(shopKey)" in deliver
 
 
 
