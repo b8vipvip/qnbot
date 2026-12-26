@@ -113,7 +113,7 @@ namespace Bot.ChromeNs
         {
             if (Interlocked.Exchange(ref _initialized, 1) != 0) return new object();
             _timer = new Timer(_ => FlushDue(), null, 1800, 1800);
-            Log.Info("消息处理链路追踪已启动：按 ShopKey 异步上传到控制台。" );
+            Log.Info("消息处理链路追踪已启动：按 ShopId 异步上传到控制台。" );
             return new object();
         }
 
@@ -408,7 +408,7 @@ namespace Bot.ChromeNs
                     if (currentShop != null
                         && !string.Equals(currentShop.ShopKey, normalizedShopKey, StringComparison.Ordinal))
                     {
-                        Log.ErrorWithMaxCount("消息处理追踪因异步ShopKey作用域不匹配而拒绝写入: current="
+                        Log.ErrorWithMaxCount("消息处理追踪因异步 ShopId 作用域不匹配而拒绝写入: current="
                             + MyWebSocketServer.DiagnosticRef("shop", currentShop.ShopKey)
                             + ", requested=" + MyWebSocketServer.DiagnosticRef("shop", normalizedShopKey), 20);
                         return;
@@ -417,7 +417,7 @@ namespace Bot.ChromeNs
                     if (shop == null
                         || !string.Equals(shop.ShopKey, normalizedShopKey, StringComparison.Ordinal))
                     {
-                        Log.ErrorWithMaxCount("消息处理追踪无法解析精确ShopKey，拒绝写入: "
+                        Log.ErrorWithMaxCount("消息处理追踪无法解析精确 ShopId，拒绝写入: "
                             + MyWebSocketServer.DiagnosticRef("shop", normalizedShopKey), 20);
                         return;
                     }
@@ -680,7 +680,7 @@ namespace Bot.ChromeNs
                         var acknowledgement = JObject.Parse(body);
                         if (acknowledgement.Value<bool?>("ok") != true
                             || !string.Equals(acknowledgement.Value<string>("shop_key"), uploadShop.ShopKey, StringComparison.Ordinal))
-                            throw new InvalidOperationException("消息处理日志服务端确认与当前ShopKey不匹配。");
+                            throw new InvalidOperationException("消息处理日志服务端确认与当前 ShopId 不匹配。");
                         // Server INSERT OR IGNORE uses stable event IDs. If acknowledgement
                         // persistence fails or the process dies, replay is idempotent.
                         SendDeliveryWatchdog.AcknowledgeReplyTraces(uploadShop.ShopKey, durableIds);
