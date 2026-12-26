@@ -176,15 +176,8 @@ namespace Bot.ControllerNs
             {
                 if (!_hadDetectSellerEver && !_hadTipNoSellerEver)
                 {
-                    var msg = string.Empty;
-                    if (Process.GetProcessesByName("AliWorkbench").Length < 1)
-                    {
-                        msg = string.Format("需要打开千牛【接待窗口】,{0}才能起作用", Params.AppName);
-                    }
-                    else
-                    {
-                        msg = string.Format("需要运行千牛，并打开接待窗口，{0}才能起作用!!", Params.AppName);
-                    }
+                    var qianniuRunning = Process.GetProcessesByName("AliWorkbench").Length > 0;
+                    var msg = BuildReceptionWindowHint(qianniuRunning);
                     _hadTipNoSellerEver = true;
                     MsgBox.ShowTrayTip(msg, "没有检测到【千牛接待窗口】", 30);
                 }
@@ -193,6 +186,17 @@ namespace Bot.ControllerNs
             {
                 _hadDetectSellerEver = true;
             }
+        }
+
+        internal static string BuildReceptionWindowHint(bool qianniuRunning)
+        {
+            var status = qianniuRunning
+                ? "已检测到千牛进程，但还没有检测到接待会话窗口。"
+                : "尚未检测到千牛进程，请先启动千牛工作台。";
+            return status
+                + "请在千牛工作台中进入【客服/接待】或【接待】页面，并打开一个买家聊天会话；"
+                + "仅停留在工作台首页、消息通知窗口或店铺管理页面不算接待窗口。"
+                + Params.AppName + "才能正常工作。";
         }
 
         protected override void CleanUp_Managed_Resources()
