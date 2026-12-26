@@ -328,8 +328,8 @@ namespace Bot.AssistWindow.Widget.Robot
                     ctl.SetSendResult(false, "重发失败：历史卡片缺少ShopKey，已阻止按昵称猜测店铺");
                     return;
                 }
-                var shop = ShopContextLocator.ResolveRuntimeByShopKey(e.ShopKey);
-                var qn = ShopContextLocator.FindConnectedQnByShopKey(e.ShopKey);
+                var shop = ShopContextLocator.ResolveRuntimeByShopId(e.ShopKey);
+                var qn = ShopContextLocator.FindConnectedQnByShopId(e.ShopKey);
                 if (qn == null || qn.CDP == null)
                 {
                     ctl.SetSendResult(false, "重发失败：原店铺未连接或CDP不可用");
@@ -398,7 +398,7 @@ namespace Bot.AssistWindow.Widget.Robot
                 return;
             }
             ShopContext shop;
-            try { shop = ShopContextLocator.ResolveRuntimeByShopKey(e.ShopKey); }
+            try { shop = ShopContextLocator.ResolveRuntimeByShopId(e.ShopKey); }
             catch (Exception ex)
             {
                 ctl.SetStatus("无法恢复原始店铺身份，已阻止修改写入。", false);

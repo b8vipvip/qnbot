@@ -75,7 +75,7 @@ def test_send_gate_rebinds_to_current_authoritative_qn_for_same_shop_before_firs
     ]
 
     assert "FindAuthoritativeShopSendOwner(expectedShopKey)" in send
-    assert "ShopContextLocator.FindConnectedQnByShopKey(expectedShopKey)" in send
+    assert "ShopContextLocator.FindConnectedQnByShopId(expectedShopKey)" in send
     assert "server.IsAuthoritativeShopSession(expectedShopKey, client.SessionId)" in send
     assert "TryHandoffToAuthoritativeShopQnAsync(" in send
     assert "ReleaseSendGate(ref sendGateHeld" in send
