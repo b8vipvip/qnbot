@@ -21,3 +21,4 @@ def test_web_console_status_payload_sets_canonical_and_legacy_shop_fields():
     assert '"shop_id": auth_row["shop_identity_key"]' in source
     assert 'status_data["shop_id"] = canonical_shop_id' in source
     assert 'status_data["shop_key"] = canonical_shop_id' in source
+    assert 'SELECT shop_key AS shop_id,shop_key,seller FROM bot_client_shop_binding' in source
