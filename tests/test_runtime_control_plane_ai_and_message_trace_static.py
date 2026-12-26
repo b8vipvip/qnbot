@@ -109,7 +109,9 @@ def test_trace_console_is_visible_and_beijing_time_aware():
     assert '导出所有买家' in js
     assert '查询消息处理日志失败' in js
     assert 'cnTime(' in js
-    assert 'traceShopKey' in js
+    assert 'traceShopId' in js
+    assert '["shop_id","traceShopId"]' in js
+    assert '["shop_key","traceShopKey"]' not in js
     assert 'traceSeller' in js
     assert 'traceBuyer' in js
     assert 'traceId' in js
