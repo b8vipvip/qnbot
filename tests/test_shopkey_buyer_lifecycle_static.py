@@ -306,7 +306,7 @@ def test_delivery_watchdog_and_progress_fallback_never_merge_ambiguous_shops():
     watchdog = read("src/Bot/ChromeNs/SendDeliveryWatchdog.cs")
     progress = read("src/Bot/ChromeNs/ResponseProgressTracker.cs")
 
-    assert "FindConnectedQnByShopKey(shop.ShopKey)" in watchdog
+    assert "FindConnectedQnByShopId(shop.ShopId)" in watchdog
     assert "current.SellerNick" in watchdog
     assert '"unresolved:" + Guid.NewGuid().ToString("N")' in watchdog
     assert "current.SellerNick" in progress
