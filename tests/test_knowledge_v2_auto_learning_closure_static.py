@@ -16,7 +16,7 @@ def test_manual_takeover_learns_the_actual_human_reply_directly_into_v2():
     assert "confidence < 0.95" in method
     assert "KnowledgeEngineV2Repository.TrySaveReviewedDirectAnswer(" in method
     assert "seller, question, manualAnswer" in method
-    assert "ResolveRuntimeByShopKey(shopKey)" in source
+    assert "ResolveRuntimeByShopId(shopKey)" in source
     assert "SaveLearned(" not in method
 
 
