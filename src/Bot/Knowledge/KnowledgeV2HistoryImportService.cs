@@ -39,7 +39,7 @@ namespace Bot.Knowledge
             if (seller.Length == 0 || shopKey.Length == 0)
                 throw new InvalidOperationException("历史聊天导入必须提供Seller和精确 ShopId。");
 
-            var shop = ShopContextLocator.ResolveRuntimeByShopKey(shopKey);
+            var shop = ShopContextLocator.ResolveRuntimeByShopId(shopKey);
             if (shop == null || !shop.HasStableSellerId
                 || !string.Equals(shop.ShopId, shopKey, StringComparison.Ordinal)
                 || !string.Equals((shop.SellerNick ?? string.Empty).Trim(), seller, StringComparison.Ordinal))
