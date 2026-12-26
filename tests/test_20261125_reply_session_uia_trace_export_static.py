@@ -93,9 +93,9 @@ def test_premerge_waits_for_authoritative_same_shop_before_running_fixed_rules()
     method = source.split("private static async Task<CanonicalPreMergeOutcome> HandleScopedAsync", 1)[1].split(
         "private static bool HasNewerSubstantiveConversationTurn", 1
     )[0]
-    resolve = method.index("ShopContextLocator.FindConnectedQnByShopKey(item.ShopKey)")
+    resolve = method.index("ShopContextLocator.FindConnectedQnByShopId(item.ShopKey)")
     wait = method.index("while (connected == null && deadline.ElapsedMilliseconds < 5000)")
-    lookup = method.index("ShopContextLocator.FindConnectedQnByShopKey(item.ShopKey)", wait)
+    lookup = method.index("ShopContextLocator.FindConnectedQnByShopId(item.ShopKey)", wait)
     gate = method.index("var qn = connected;", lookup)
     assert resolve < wait < lookup < gate < method.index("ManualRechargeAssistantService.TryHandleAsync")
     assert "cancellationToken.ThrowIfCancellationRequested()" in method[wait:gate]

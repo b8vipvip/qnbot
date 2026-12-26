@@ -193,12 +193,12 @@ def test_buyer_burst_and_deterministic_reply_require_exact_shopkey():
     assert "public string ShopKey { get; set; }" in burst
     assert "public string ShopKey { get; private set; }" in burst
     assert "拒绝跨店合并" in burst
-    assert "ResolveRuntimeByShopKey(item.ShopKey)" in burst
+    assert "ResolveRuntimeByShopId(item.ShopKey)" in burst
     assert "QN.FindExistingByShopKey(item.ShopKey)" in burst
     assert "shop_scope_unresolved" in burst
     assert "qn.CDP.IsShopIdentityRetired" in burst
     assert "ShopKey = shopKey" in qn
-    assert "ResolveRuntimeByShopKey(item.ShopKey)" in autoreply
+    assert "ResolveRuntimeByShopId(item.ShopKey)" in autoreply
     assert "QN.FindExistingByShopKey" in autoreply
     assert "qn.CDP.IsShopIdentityRetired" in autoreply
     assert "Key(shop.ShopKey, item.SellerNick, item.BuyerNick)" in autoreply
@@ -226,7 +226,7 @@ def test_seller_echo_runtime_monitor_and_learning_are_shopkey_scoped():
     assert "SendDeliveryWatchdog.IsKnownBotAnswer(seller, buyer, answer, shopKey)" in classifier
     assert "RecordObservedSellerMessage(" in mirror
     assert "ResolveShop(seller, shopKey)" in mirror
-    assert "ResolveRuntimeByShopKey(shopKey)" in mirror
+    assert "ResolveRuntimeByShopId(shopKey)" in mirror
 
 
 def test_delivery_echo_and_progress_ui_keys_use_explicit_shopkey():

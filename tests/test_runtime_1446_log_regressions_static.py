@@ -65,5 +65,5 @@ def test_product_link_preset_is_suppressed_after_newer_buyer_or_human_turn():
 def test_product_link_supersede_check_is_shop_scoped():
     source = read("src/Bot/ChromeNs/BuyerMessageBurstCoordinator.cs")
     helper = source[source.index("private static bool HasNewerSubstantiveConversationTurn"):source.index("private static bool IsNonSubstantiveSellerGreeting")]
-    assert "ResolveRuntimeByShopKey(item.ShopKey)" in helper
+    assert "ResolveRuntimeByShopId(item.ShopKey)" in helper
     assert "ShopSettingsScope.Enter(shop, false)" in helper

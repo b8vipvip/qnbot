@@ -209,7 +209,7 @@ namespace Bot.ChromeNs
             }
 
             ShopContext shop = null;
-            try { shop = ShopContextLocator.ResolveRuntimeByShopKey(item.ShopKey); }
+            try { shop = ShopContextLocator.ResolveRuntimeByShopId(item.ShopKey); }
             catch { shop = null; }
             if (shop == null
                 || !string.Equals((shop.SellerNick ?? string.Empty).Trim(),
