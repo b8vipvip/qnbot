@@ -101,11 +101,11 @@ namespace Bot.ChromeNs
             {
                 try
                 {
-                    var shop = ShopContextLocator.ResolveRuntimeByShopKey(shopKey);
+                    var shop = ShopContextLocator.ResolveRuntimeByShopId(shopKey);
                     if (shop == null
-                        || !string.Equals(shop.ShopKey, shopKey, StringComparison.Ordinal)
+                        || !string.Equals(shop.ShopId, shopKey, StringComparison.Ordinal)
                         || !string.Equals(shop.SellerNick, seller, StringComparison.Ordinal))
-                        throw new InvalidOperationException("Knowledge V2预热店铺身份与ShopKey/Seller不匹配");
+                        throw new InvalidOperationException("Knowledge V2 预热店铺身份与 ShopId/Seller 不匹配");
                     using (ShopSettingsScope.Enter(shop, false))
                     {
                         KnowledgeEngineV2Service.Warm(seller);
@@ -1115,7 +1115,7 @@ namespace Bot.ChromeNs
                 return true;
             var shop = ShopSettingsScope.Current;
             if (shop == null || !shop.HasStableSellerId
-                || !string.Equals(shop.ShopKey, shopKey, StringComparison.Ordinal)
+                || !string.Equals(shop.ShopId, shopKey, StringComparison.Ordinal)
                 || !string.Equals(shop.SellerNick, seller, StringComparison.Ordinal)
                 || result.ContextDecision == null || result.ContextDecision.Query == null
                 || !KnowledgeEngineV2Service.IsDecisionSnapshotCurrent(seller, result.ContextDecision)
@@ -1157,7 +1157,7 @@ namespace Bot.ChromeNs
             var record = selected == null ? null : selected.Record;
             var shop = ShopSettingsScope.Current;
             if (shop == null || !shop.HasStableSellerId
-                || !string.Equals(shop.ShopKey, shopKey, StringComparison.Ordinal)
+                || !string.Equals(shop.ShopId, shopKey, StringComparison.Ordinal)
                 || !string.Equals(shop.SellerNick, seller, StringComparison.Ordinal)
                 || decision == null || !decision.CanDirectReply
                 || (!string.IsNullOrWhiteSpace(decision.SnapshotGeneration)
