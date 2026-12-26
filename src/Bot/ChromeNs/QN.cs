@@ -161,7 +161,7 @@ namespace Bot.ChromeNs
             if (!await _sendGate.WaitAsync(0).ConfigureAwait(false)) return;
             try
             {
-                var shop = ShopContextLocator.ResolveRuntimeByShopKey(row.ShopKey);
+                var shop = ShopContextLocator.ResolveRuntimeByShopId(row.ShopKey);
                 if (shop == null) return;
                 using (ShopSettingsScope.Enter(shop))
                 {
@@ -759,7 +759,7 @@ namespace Bot.ChromeNs
 
             try
             {
-                var qn = ShopContextLocator.FindConnectedQnByShopKey(expectedShopKey);
+                var qn = ShopContextLocator.FindConnectedQnByShopId(expectedShopKey);
                 var client = qn == null ? null : qn.CDP;
                 var server = MyWebSocketServer.WSocketSvrInst;
                 if (qn == null || qn.Seller == null || client == null
@@ -1220,9 +1220,9 @@ namespace Bot.ChromeNs
             if (candidates.Count == 0) return false;
 
             ShopContext shop = ShopSettingsScope.Current;
-            if (shop == null || !string.Equals(shop.ShopKey, expectedShopKey, StringComparison.Ordinal))
+            if (shop == null || !string.Equals(shop.ShopId, expectedShopKey, StringComparison.Ordinal))
             {
-                try { shop = ShopContextLocator.ResolveRuntimeByShopKey(expectedShopKey); }
+                try { shop = ShopContextLocator.ResolveRuntimeByShopId(expectedShopKey); }
                 catch { shop = null; }
             }
             if (shop == null
