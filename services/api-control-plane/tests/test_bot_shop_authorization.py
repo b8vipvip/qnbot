@@ -983,3 +983,31 @@ def test_admin_shop_provisioning_rejects_conflicting_canonical_and_legacy_shop_i
             "SELECT COUNT(*) FROM bot_shop_authorization_candidates WHERE shop_identity_key IN (?,?)",
             ("qn_canonical123", "qn_otheridentity12"),
         ).fetchone()[0] == 0
+
+def test_rotating_disabled_shop_authorization_keeps_it_disabled_until_explicit_enable(tmp_path):
+    cp = setup(tmp_path)
+    old_key = provision(cp)
+    original = auth.resolve_shop_access_key(old_key)
+    runtime_id = original["id"]
+
+    disabled = auth.admin_toggle_shop(runtime_id, "admin")
+    assert disabled["enabled"] is False
+    rotated = auth.admin_rotate_shop_key(runtime_id, "admin")
+
+    assert rotated["enabled"] is False
+    assert rotated["shop_id"] == original["shop_id"]
+    assert rotated["shop_access_key"] != old_key
+    with pytest.raises(HTTPException) as old_rejected:
+        auth.resolve_shop_access_key(old_key)
+    assert old_rejected.value.status_code == 403
+    with pytest.raises(HTTPException) as new_still_disabled:
+        auth.resolve_shop_access_key(rotated["shop_access_key"])
+    assert new_still_disabled.value.status_code == 403
+
+    enabled = auth.admin_toggle_shop(runtime_id, "admin")
+    assert enabled["enabled"] is True
+    restored = auth.resolve_shop_access_key(rotated["shop_access_key"])
+    assert restored["id"] == runtime_id
+    assert restored["shop_id"] == original["shop_id"]
+    assert restored["auth_version"] == original["auth_version"] + 2
+
