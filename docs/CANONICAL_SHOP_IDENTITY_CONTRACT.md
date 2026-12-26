@@ -158,3 +158,11 @@ Knowledge Center window creation and optimization-history tenant selection now u
 - Supplying both fields is supported only when they match; mismatched values return HTTP 422 before the database query.
 - Message-trace persistence continues to use the historical SQLite shop_key column, which stores ShopId rather than ShopAccessKey.
 - The Web admin filter now sends shop_id; detail and export requests use the canonical name. The database schema, stored rows, runtime headers and credential material are unchanged.
+
+
+## 2026-12-26 — Admin authorization APIs expose canonical ShopId
+
+- Admin shop provisioning, shop listing (including migration-conflict rows), credential rotation and credential revocation responses expose `shop_id` as the canonical business identity.
+- Historical `shop_identity_key` response fields remain aliases carrying the exact same non-secret ShopId. `shop_key` in one-time credential responses remains the historical alias for the ShopAccessKey secret and is not an identity field.
+- The read-only identity-audit endpoint accepts `shop_id` as its canonical query parameter and retains `shop_identity_key` as a compatibility alias. If both are supplied, they must match or the request returns HTTP 422.
+- No authorization hashes, credential prefixes, runtime-principal IDs, SQLite columns, stored values or existing client request contracts are changed by this response/query normalization.
