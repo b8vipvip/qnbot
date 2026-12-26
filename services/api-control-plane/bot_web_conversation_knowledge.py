@@ -352,30 +352,30 @@ async def _parse_bounded_json_body(request: Request, model: Any, max_bytes: int)
         raise HTTPException(status_code=422, detail="图片知识请求JSON格式或字段不合法")
 
 
-def _require_image_shop_scope(client_id: int, shop_key: str, seller: str, conn=None) -> str:
+def _require_image_shop_id_scope(runtime_principal_id: int, shop_id: str, seller: str, conn=None) -> str:
     import bot_client_shop_binding as shop_binding
-    shop_key = _safe_text(shop_key, 64)
+    shop_id = _safe_text(shop_id, 64)
     seller = _safe_text(seller, 160)
-    if not shop_key or not seller:
+    if not shop_id or not seller:
         raise HTTPException(status_code=400, detail="图片知识必须指定 ShopId 和客服账号")
     if conn is None:
         with core._cp.db() as owned:
-            return _require_image_shop_scope(client_id, shop_key, seller, owned)
+            return _require_image_shop_scope(runtime_principal_id, shop_id, seller, owned)
     # The ShopKey authorization registry maps the presented stable shop identity
     # to exactly one runtime data principal. Validate inside the same transaction.
     binding = conn.execute(
-        "SELECT shop_identity_key,seller,runtime_client_id,enabled FROM bot_shop_authorizations WHERE shop_identity_key=?",
-        (shop_key,),
+        "SELECT shop_identity_key,seller,runtime_runtime_principal_id,enabled FROM bot_shop_authorizations WHERE shop_identity_key=?",
+        (shop_id,),
     ).fetchone()
     if not binding or not bool(binding["enabled"]):
         raise HTTPException(status_code=403, detail="当前店铺尚未完成有效 ShopAccessKey 授权")
-    if int(binding["runtime_client_id"]) != int(client_id):
+    if int(binding["runtime_runtime_principal_id"]) != int(runtime_principal_id):
         raise HTTPException(status_code=403, detail={"code":"shop_scope_mismatch","message":"图片知识请求的店铺身份与授权主体不一致"})
     canonical = str(binding["seller"] or "").strip()
     known = []
     state = conn.execute(
-        "SELECT seller_nicks_json FROM bot_client_state WHERE client_id=?",
-        (client_id,),
+        "SELECT seller_nicks_json FROM bot_client_state WHERE runtime_principal_id=?",
+        (runtime_principal_id,),
     ).fetchone()
     if state:
         try:
@@ -391,6 +391,11 @@ def _require_image_shop_scope(client_id: int, shop_key: str, seller: str, conn=N
         raise HTTPException(status_code=409, detail={"code":"seller_scope_mismatch","message":"客服账号不属于当前 ShopKey 授权的店铺"})
     return canonical or seller
 
+
+
+def _require_image_shop_scope(client_id: int, shop_key: str, seller: str, conn=None) -> str:
+    """Legacy helper alias; shop_key is a canonical ShopId, never a secret."""
+    return _require_image_shop_id_scope(client_id, shop_key, seller, conn)
 
 def _next_image_revision(conn, client_id: int, shop_key: str) -> int:
     revision = _current_image_revision(conn, client_id, shop_key) + 1
@@ -559,7 +564,7 @@ def web_image_knowledge_list(
     client_id = int(client["id"])
     with core._cp.db() as conn:
         conn.execute("BEGIN")
-        canonical = _require_image_shop_scope(client_id, shop_key, seller, conn)
+        canonical = _require_image_shop_id_scope(runtime_principal_id, shop_id, seller, conn)
         rows = conn.execute(
             """SELECT id,shop_key,seller,image_name,mime_type,image_sha256,ocr_text,hit_info,description,
                       enabled,revision,created_at,updated_at
@@ -590,7 +595,7 @@ def web_image_knowledge_image(
     image_id = _safe_image_id(image_id)
     with core._cp.db() as conn:
         conn.execute("BEGIN")
-        canonical = _require_image_shop_scope(client_id, shop_key, seller, conn)
+        canonical = _require_image_shop_id_scope(client_id, shop_key, seller, conn)
         row = conn.execute(
             "SELECT mime_type,image_bytes FROM bot_web_image_knowledge WHERE client_id=? AND shop_key=? AND seller=? AND id=?",
             (client_id, shop_key, canonical, image_id),
@@ -605,7 +610,7 @@ def web_image_knowledge_save(data: ImageKnowledgeSaveInput, client: Dict[str, An
     base_revision = _sync_revision(data.base_revision, "base_revision")
     # Fail scope mismatches before decoding a potentially large image; the same
     # binding is rechecked under BEGIN IMMEDIATE before any database mutation.
-    _require_image_shop_scope(client_id, data.shop_id, data.seller)
+    _require_image_shop_id_scope(client_id, data.shop_id, data.seller)
     image_id = _safe_image_id(data.id, allow_empty=True) or uuid.uuid4().hex
     raw, digest, mime = _decode_image_payload(data.image_base64, data.mime_type, data.image_sha256)
     name = _safe_text(data.image_name, 180) or "图片-" + digest[:12] + (mimetypes.guess_extension(mime) or ".img")
@@ -617,7 +622,7 @@ def web_image_knowledge_save(data: ImageKnowledgeSaveInput, client: Dict[str, An
     now = _now()
     with _IMAGE_KNOWLEDGE_LOCK, core._cp.db() as conn:
         conn.execute("BEGIN IMMEDIATE")
-        canonical = _require_image_shop_scope(client_id, data.shop_id, data.seller, conn)
+        canonical = _require_image_shop_id_scope(client_id, data.shop_id, data.seller, conn)
         global_id = conn.execute(
             "SELECT client_id,shop_key FROM bot_web_image_knowledge WHERE id=?",
             (image_id,),
