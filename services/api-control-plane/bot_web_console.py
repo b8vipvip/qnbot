@@ -786,7 +786,7 @@ def bot_web_snapshot(
                 )
             else:
                 binding_row = conn.execute(
-                    """SELECT shop_key,seller FROM bot_client_shop_binding
+                    """SELECT shop_key AS shop_id,shop_key,seller FROM bot_client_shop_binding
                        WHERE is_runtime_alias=0 AND (runtime_client_id=? OR client_id=?)
                        ORDER BY CASE WHEN runtime_client_id=? THEN 0 ELSE 1 END LIMIT 1""",
                     (client_id, client_id, client_id),
@@ -796,7 +796,7 @@ def bot_web_snapshot(
     if binding_row:
         # The binding is the authoritative tenant boundary; telemetry is only a
         # presentation fallback and must never switch the selected ShopKey.
-        canonical_shop_id = str(binding_row.get("shop_id") or binding_row.get("shop_key") or "")
+        canonical_shop_id = str(binding_row["shop_id"] or binding_row["shop_key"] or "")
         # shop_key remains a response alias for older web clients; new clients use shop_id.
         status_data["shop_id"] = canonical_shop_id
         status_data["shop_key"] = canonical_shop_id
