@@ -339,7 +339,7 @@ def test_reception_agent_normalizes_seller_transport_nick_before_classifying_sho
     ]
 
     assert "DirectOrderIdentityResolver.IdentityEquals(from, seller)" in observe
-    assert "ResolveRuntimeByShopKey(shopKey)" in observe
+    assert "ResolveRuntimeByShopId(shopKey)" in observe
     assert "using (ShopSettingsScope.Enter(shop))" in observe
     assert "BuyerIdentityAliasService.ObserveMessage(seller, message)" in observe
     assert "BuyerIdentityAliasService.ResolveInternalNick(seller, buyer)" in observe
