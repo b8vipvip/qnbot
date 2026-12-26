@@ -17,7 +17,7 @@ def test_history_scan_uses_attached_shopkey_for_mutex_and_authoritative_qn_bindi
     assert "ShopContextLocator.ResolveRuntimeBySeller(qn)" in scan
     assert "QN.FindExistingBySellerNick(seller)" not in scan
     assert "ShopSettingsScope.Enter(shop)" in scan
-    assert "千牛会话登录身份与扫描窗口 ShopKey 不一致" in scan
+    assert "千牛会话登录身份与扫描窗口 ShopId 不一致" in scan
 
 
 def test_history_archive_checkpoint_evidence_and_merge_prefer_current_shop_scope():
