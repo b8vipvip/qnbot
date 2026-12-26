@@ -295,7 +295,7 @@ namespace Bot.Knowledge
                 UpdateSummary(profile);
                 _status.Text = "已生成并保存 · " + profile.UpdatedAt;
                 MessageBox.Show(
-                    "本店结构化规则已生成并保存。后续只会用于当前 ShopKey，并会随本店云备份/同步处理。",
+                    "本店结构化规则已生成并保存。后续只会用于当前 ShopId，并会随本店云备份/同步处理。",
                     "生成完成",
                     MessageBoxButton.OK,
                     MessageBoxImage.Information);
