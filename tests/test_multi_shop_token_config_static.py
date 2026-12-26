@@ -210,10 +210,10 @@ def test_recharge_and_manual_recharge_use_current_shop_credentials():
     recharge = read("src/Bot/ChromeNs/RechargeStatusAutoQueryService.cs")
     manual = read("src/Bot/ChromeNs/ManualRechargeAssistantService.cs")
     assert "ReadConnection(shop, out serverUrl, out token)" in recharge
-    assert 'request.Headers.TryAddWithoutValidation("X-Shop-Key", shop.ShopKey)' in recharge
+    assert 'request.Headers.TryAddWithoutValidation("X-Shop-Key", shop.ShopId)' in recharge
     assert "new ShopProfileStore(new ShopScopedPathProvider()).GetAll()" in recharge
     assert "ShopSettingsScope.Current" in manual
-    assert 'request.Headers.TryAddWithoutValidation("X-Shop-Key", activeShop.ShopKey)' in manual
+    assert 'request.Headers.TryAddWithoutValidation("X-Shop-Key", activeShop.ShopId)' in manual
     assert "ControlPlaneClientToken" not in recharge
     assert "ControlPlaneClientToken" not in manual
 

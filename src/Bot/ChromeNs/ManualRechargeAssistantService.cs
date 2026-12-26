@@ -110,17 +110,17 @@ namespace Bot.ChromeNs
             catch { shop = null; }
             var sourceClient = qn.CDP;
             var sourceServer = MyWebSocketServer.WSocketSvrInst;
-            if (shop == null || string.IsNullOrWhiteSpace(shop.ShopKey)
+            if (shop == null || string.IsNullOrWhiteSpace(shop.ShopId)
                 || !string.Equals(shop.SellerNick, seller, StringComparison.Ordinal)
                 || sourceClient == null || sourceClient.IsInvalidated || sourceClient.IsShopIdentityRetired
-                || !string.Equals(sourceClient.ShopKey, shop.ShopKey, StringComparison.Ordinal)
+                || !string.Equals(sourceClient.ShopKey, shop.ShopId, StringComparison.Ordinal)
                 || sourceServer == null
-                || !sourceServer.IsAuthoritativeShopSession(shop.ShopKey, sourceClient.SessionId))
+                || !sourceServer.IsAuthoritativeShopSession(shop.ShopId, sourceClient.SessionId))
                 return false;
 
             var sendContext = new SendContext
             {
-                ShopKey = shop.ShopKey,
+                ShopKey = shop.ShopId,
                 Seller = seller,
                 Buyer = buyer,
                 Question = text,
@@ -128,17 +128,17 @@ namespace Bot.ChromeNs
                 SourceClient = sourceClient,
                 SourceSessionId = sourceClient.SessionId
             };
-            var key = Key(shop.ShopKey, seller, buyer);
+            var key = Key(shop.ShopId, seller, buyer);
             Session state;
             if (!Sessions.TryGetValue(key, out state) || state == null)
             {
                 if (!HasExplicitConsent(text)) return false;
 
                 string orderId;
-                if (!TryFindRecentRedeemCode(seller, buyer, shop.ShopKey, out orderId)) return false;
+                if (!TryFindRecentRedeemCode(seller, buyer, shop.ShopId, out orderId)) return false;
 
                 AccountVisualEvidence evidence;
-                if (!RecentVisualContextService.TryGetRecentAccountEvidence(shop.ShopKey, seller, buyer, out evidence)
+                if (!RecentVisualContextService.TryGetRecentAccountEvidence(shop.ShopId, seller, buyer, out evidence)
                     || evidence == null)
                 {
                     return false;
@@ -146,7 +146,7 @@ namespace Bot.ChromeNs
 
                 state = new Session
                 {
-                    ShopKey = shop.ShopKey,
+                    ShopKey = shop.ShopId,
                     Seller = seller,
                     Buyer = buyer,
                     OrderId = orderId,
@@ -533,8 +533,8 @@ namespace Bot.ChromeNs
                 request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
                 var activeShop = ShopSettingsScope.Current;
                 if (activeShop == null) throw new InvalidOperationException("无法确认当前店铺 ShopKey");
-                request.Headers.TryAddWithoutValidation("X-Shop-Id", activeShop.ShopKey);
-                request.Headers.TryAddWithoutValidation("X-Shop-Key", activeShop.ShopKey);
+                request.Headers.TryAddWithoutValidation("X-Shop-Id", activeShop.ShopId);
+                request.Headers.TryAddWithoutValidation("X-Shop-Key", activeShop.ShopId);
                 request.Headers.TryAddWithoutValidation("Accept", "application/json");
                 request.Headers.TryAddWithoutValidation("User-Agent", "qianniu-bot-manual-recharge/1.0");
                 if (payload != null)
