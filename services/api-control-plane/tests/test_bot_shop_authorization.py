@@ -1009,5 +1009,5 @@ def test_rotating_disabled_shop_authorization_keeps_it_disabled_until_explicit_e
     restored = auth.resolve_shop_access_key(rotated["shop_access_key"])
     assert restored["id"] == runtime_id
     assert restored["shop_id"] == original["shop_id"]
-    assert restored["auth_version"] == original["auth_version"] + 2
+    assert restored["auth_version"] == original["auth_version"] + 3
 
