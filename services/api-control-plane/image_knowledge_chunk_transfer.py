@@ -364,7 +364,7 @@ def download_image_range(
     size = len(payload)
     headers = {"Accept-Ranges": "bytes", "ETag": '"' + str(row["image_sha256"]) + '"',
                "X-Image-SHA256": str(row["image_sha256"]), "Content-Length": str(size)}
-    if not range_header:
+    if not isinstance(range_header, str) or not range_header.strip():
         return Response(content=payload, media_type=row["mime_type"], headers=headers)
     match = re.fullmatch(r"bytes=(\d*)-(\d*)", range_header.strip())
     if not match or (not match.group(1) and not match.group(2)):
