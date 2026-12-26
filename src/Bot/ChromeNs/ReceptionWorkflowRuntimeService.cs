@@ -252,7 +252,7 @@ namespace Bot.ChromeNs
             seller = (seller ?? string.Empty).Trim();
             shopKey = (shopKey ?? string.Empty).Trim();
             if (shopKey.Length == 0) throw new InvalidOperationException("ShopKey is required");
-            var shop = ShopContextLocator.ResolveRuntimeByShopKey(shopKey);
+            var shop = ShopContextLocator.ResolveRuntimeByShopId(shopKey);
             if (shop == null || !string.Equals(shop.ShopId, shopKey, StringComparison.Ordinal)
                 || !shop.HasStableSellerId
                 || (seller.Length > 0 && !string.Equals(shop.SellerNick, seller, StringComparison.OrdinalIgnoreCase)))
