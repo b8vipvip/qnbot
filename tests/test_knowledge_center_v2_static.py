@@ -932,7 +932,7 @@ def test_reception_rule_refresh_and_restore_keep_dirty_state_until_verified_read
 def test_advanced_reception_override_is_always_scoped_to_exact_shopkey():
     page = read("src/Bot/Knowledge/KnowledgeV2ReceptionRulesPage.cs")
     assert "private ShopContext RequireShop()" in page
-    assert "ShopContextLocator.ResolveRuntimeByShopKey(_shopKey)" in page
+    assert "ShopContextLocator.ResolveRuntimeByShopId(_shopKey)" in page
     assert "ShopSettingsScope.Enter(RequireShop())" in page
     assert "InShop(() => ShopReceptionConfigService.GetJson(_seller))" in page
     assert "InShop(() => ShopReceptionConfigService.SaveJson" in page
@@ -1224,3 +1224,10 @@ def test_snapshot_skips_atomic_fact_scoping_when_record_has_no_comparable_facts(
     assert method.index("if (raw.Count == 0) return raw;") < method.index("ScopeUnboundAtoms(")
     assert method.index("if (raw.Count == 0) return raw;") < method.index("AtomicTopics(")
 
+
+
+def test_reviewed_bot_reply_management_resolves_exact_shop_id_before_writing():
+    page = read("src/Bot/Knowledge/KnowledgeV2BotReplyManagementPage.cs")
+    assert "ShopContextLocator.ResolveRuntimeByShopId(_shopKey)" in page
+    assert "using (ShopSettingsScope.Enter(shop))" in page
+    assert "TrySaveReviewedDirectAnswer(" in page
