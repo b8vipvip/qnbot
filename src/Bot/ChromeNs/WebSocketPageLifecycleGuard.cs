@@ -315,7 +315,7 @@ namespace Bot.ChromeNs
                 try
                 {
                     await Task.Delay(120).ConfigureAwait(false);
-                    var qn = ShopContextLocator.FindConnectedQnByShopKey(shopKey);
+                    var qn = ShopContextLocator.FindConnectedQnByShopId(shopKey);
                     var server = MyWebSocketServer.WSocketSvrInst;
                     if (qn == null || qn.CDP == null || qn.CDP.IsInvalidated
                         || qn.CDP.IsShopIdentityRetired || server == null
