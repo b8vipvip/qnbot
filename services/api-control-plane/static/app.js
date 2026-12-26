@@ -101,7 +101,7 @@ async function loadClients(){
     const status=c.migration_conflict?badge('身份冲突，需人工核对','bad'):(c.authorized?(c.enabled?badge('已授权','good'):badge('已停用','bad')):badge('待授权','gray'));
     const key=c.authorized?'<code>'+esc(c.key_prefix)+'...</code>':'<span class="hint">尚未签发</span>';
     const shopId=c.shop_id||c.shop_identity_key||"";
-    const createButton="<button onclick=\\\"createShopAuthorization(\\'"+esc(shopId)+"\\')\\\">签发 ShopAccessKey</button>";
+    const createButton="<button onclick=\"createShopAuthorization(\'"+esc(shopId)+"\')\">签发 ShopAccessKey</button>";
     const action=c.migration_conflict?"":(c.authorized?'<button onclick="toggleClient('+Number(c.runtime_client_id)+')">'+(c.enabled?"停用":"启用")+'</button><button onclick="renameShop('+Number(c.runtime_client_id)+')">改名</button><button onclick="rotateShopAccessKey('+Number(c.runtime_client_id)+')">重新签发并复制</button><button class="danger" onclick="deleteShopAuthorization('+Number(c.runtime_client_id)+')">撤销授权</button>':createButton);
     return '<tr><td><strong>'+esc(c.shop_name||c.seller||'待命名店铺')+'</strong><div class="hint">'+esc(c.seller||'')+'</div></td><td><code>'+esc(shopId)+'</code></td><td>'+cnTime(c.discovered_at)+'</td><td>'+cnTime(c.last_used_at)+'</td><td>'+key+'</td><td>'+status+'</td><td><div class="actions">'+action+'</div></td></tr>';
   }).join('');
