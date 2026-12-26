@@ -188,3 +188,31 @@ def test_request_history_purpose_persisted_for_admin_and_export(tmp_path):
         assert detail["business_result"] == record["business_result"]
         export = client.get("/api/admin/ai-requests/export?count=1", headers=admin).json()
         assert export["records"][0]["purpose"] == record["purpose"]
+
+
+def test_admin_ai_request_filters_accept_canonical_shop_id_and_guard_legacy_conflicts(tmp_path):
+    cp = prepare(tmp_path)
+    for client_id, shop_id in ((1, "qn_test"), (2, "qn_other")):
+        ai_request_records.record(
+            client_id=client_id, client_name="shop", shop_key=shop_id,
+            endpoint="/v1/chat/completions", requested_model="test",
+            messages=[{"role": "user", "content": "hello"}],
+            dispatched={"success": True, "attempt": {"answer": "ok", "model": "test"}},
+            duration_ms=1,
+        )
+
+    with TestClient(cp.app) as client:
+        admin = {"x-test-admin": "yes"}
+        canonical = client.get("/api/admin/ai-requests?shop_id=qn_test", headers=admin)
+        legacy = client.get("/api/admin/ai-requests?shop_key=qn_test", headers=admin)
+        dual = client.get("/api/admin/ai-requests?shop_id=qn_test&shop_key=qn_test", headers=admin)
+        conflict = client.get("/api/admin/ai-requests?shop_id=qn_test&shop_key=qn_other", headers=admin)
+        export = client.get("/api/admin/ai-requests/export?shop_id=qn_test&format=json", headers=admin)
+        export_conflict = client.get("/api/admin/ai-requests/export?shop_id=qn_test&shop_key=qn_other", headers=admin)
+
+    assert canonical.status_code == 200 and canonical.json()["total"] == 1
+    assert legacy.status_code == 200 and legacy.json()["total"] == 1
+    assert dual.status_code == 200 and dual.json()["total"] == 1
+    assert conflict.status_code == 422
+    assert export.status_code == 200 and export.json()["exported_count"] == 1
+    assert export_conflict.status_code == 422

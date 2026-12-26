@@ -140,3 +140,12 @@ The Chat History scan UI uses canonical ShopId for its in-memory scope and exact
 ## 2026-12-24 — Knowledge Center window
 
 Knowledge Center window creation and optimization-history tenant selection now use canonical ShopId APIs. Explicit compatibility entrypoints preserve old callers and pass the same ShopId value. Historical AI optimization entity and SQLite ShopKey fields are not renamed or migrated.
+
+
+## 2026-12-26 — Admin audit filters use canonical ShopId
+
+- AI request-history list and export endpoints now accept `shop_id` as the canonical filter.
+- The historical `shop_key` query parameter remains supported as a compatibility alias.
+- If both parameters are supplied, they must identify the same ShopId; conflicting values return HTTP 422 before any query executes.
+- The underlying `ai_request_records.shop_key` and other historical SQLite columns are unchanged. They continue to store ShopId, not ShopAccessKey.
+- Conditional-business-advice runtime helpers now use `shop_id` for in-memory/function-level scope variables while preserving the historical `shop_key` SQL column and all persisted key material byte-for-byte.

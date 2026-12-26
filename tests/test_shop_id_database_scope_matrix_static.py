@@ -106,3 +106,25 @@ def test_database_matrix_records_wecom_and_cloud_backup_principal_scopes():
     assert "| `bot_messages` / `bot_commands` |" in doc
     assert "工单本身没有显式 ShopId 列" in doc
     assert "云备份元数据按运行时主体保存" in doc
+
+
+def test_conditional_advice_internal_scope_uses_shop_id_but_keeps_legacy_storage_column():
+    source = read("services/api-control-plane/conditional_business_advice.py")
+    assert "def _scope_hash(shop_id: str" in source
+    assert "def _append_event(conn, shop_id: str" in source
+    assert "def _mark_expired_reservations_uncertain(conn, shop_id: str" in source
+    assert "def _scope_for_payload(shop_id: str" in source
+    assert "client_id, shop_id = _runtime_scope(request, x_shop_key)" in source
+    assert "WHERE shop_key=?" in source
+    assert "PRIMARY KEY(shop_key, scope_hash)" in source
+    assert 'shop_id != str(client.get("shop_id") or client.get("shop_key") or "")' in source
+
+
+def test_ai_request_admin_filters_prefer_shop_id_and_reject_conflicting_legacy_alias():
+    source = read("services/api-control-plane/ai_request_records.py")
+    assert "def _resolve_shop_filter(shop_id: str, legacy_shop_key: str)" in source
+    assert 'shop_id: str = Query("", max_length=160)' in source
+    assert 'shop_key: str = Query("", max_length=160)' in source
+    assert "shop_id 与旧 shop_key 店铺身份不一致" in source
+    assert "_where(client_id, _resolve_shop_filter(shop_id, shop_key), status, model.strip())" in source
+    assert 'clauses.append("shop_key=?")' in source

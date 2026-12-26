@@ -235,14 +235,14 @@ def _require_admin(request: Request) -> str:
     return _cp.require_admin(request)
 
 
-def _where(client_id: Optional[int], shop_key: str, status: str, model: str) -> tuple[str, list[Any]]:
+def _where(client_id: Optional[int], shop_id: str, status: str, model: str) -> tuple[str, list[Any]]:
     clauses, args = [], []
     if client_id is not None:
         clauses.append("client_id=?")
         args.append(client_id)
-    if shop_key:
+    if shop_id:
         clauses.append("shop_key=?")
-        args.append(shop_key)
+        args.append(shop_id)
     if status:
         if status not in {"success", "failed"}:
             raise HTTPException(status_code=422, detail="status 必须是 success 或 failed")
@@ -252,6 +252,15 @@ def _where(client_id: Optional[int], shop_key: str, status: str, model: str) -> 
         clauses.append("request_model=?")
         args.append(model)
     return (" WHERE " + " AND ".join(clauses) if clauses else ""), args
+
+
+def _resolve_shop_filter(shop_id: str, legacy_shop_key: str) -> str:
+    """Normalize the canonical ShopId filter and its historical query alias."""
+    canonical = (shop_id or "").strip()
+    legacy = (legacy_shop_key or "").strip()
+    if canonical and legacy and canonical != legacy:
+        raise HTTPException(status_code=422, detail="shop_id 与旧 shop_key 店铺身份不一致")
+    return canonical or legacy
 
 
 _SUMMARY_FIELDS = (
@@ -265,6 +274,7 @@ _SUMMARY_FIELDS = (
 def list_ai_requests(
     response: Response,
     client_id: Optional[int] = Query(None, ge=1),
+    shop_id: str = Query("", max_length=160),
     shop_key: str = Query("", max_length=160),
     status: str = Query("", max_length=12),
     model: str = Query("", max_length=160),
@@ -273,7 +283,7 @@ def list_ai_requests(
     _: str = Depends(_require_admin),
 ) -> Dict[str, Any]:
     response.headers["Cache-Control"] = "no-store"
-    where, args = _where(client_id, shop_key.strip(), status, model.strip())
+    where, args = _where(client_id, _resolve_shop_filter(shop_id, shop_key), status, model.strip())
     with _cp.db() as conn:
         total = int(conn.execute("SELECT COUNT(*) FROM ai_request_records" + where, args).fetchone()[0])
         rows = conn.execute(
@@ -288,12 +298,13 @@ def export_ai_requests(
     count: int = Query(100, ge=1, le=5000),
     format: str = Query("json", pattern="^(json|csv)$"),
     client_id: Optional[int] = Query(None, ge=1),
+    shop_id: str = Query("", max_length=160),
     shop_key: str = Query("", max_length=160),
     status: str = Query("", max_length=12),
     model: str = Query("", max_length=160),
     _: str = Depends(_require_admin),
 ) -> Response:
-    where, args = _where(client_id, shop_key.strip(), status, model.strip())
+    where, args = _where(client_id, _resolve_shop_filter(shop_id, shop_key), status, model.strip())
     with _cp.db() as conn:
         rows = [dict(r) for r in conn.execute(
             "SELECT * FROM ai_request_records" + where + " ORDER BY id DESC LIMIT ?",
