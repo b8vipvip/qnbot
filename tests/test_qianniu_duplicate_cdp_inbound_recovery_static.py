@@ -178,7 +178,7 @@ def test_pending_duplicate_cdp_events_revalidate_shopkey_and_replay_only_to_that
     assert "拒绝跨店补发" in deliver
     assert "TryDeliverLive(item, true)" in drain
     assert "QN.FindExistingBySellerNick" not in drain
-    assert "ShopContextLocator.FindConnectedQnByShopKey(shopKey)" in deliver
+    assert "ShopContextLocator.FindConnectedQnByShopId(shopKey)" in deliver
 
 
 
