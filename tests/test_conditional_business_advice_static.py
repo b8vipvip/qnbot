@@ -554,8 +554,8 @@ def test_conditional_advice_ledger_fails_closed_on_null_cross_process_lock_lease
 
 def test_conditional_advice_auth_boundary_uses_shop_context_shop_id():
     source = read("src/Bot/ChromeNs/ConditionalBusinessAdviceService.cs")
-    start = source.index("private static bool TryClaimDistributedDelivery")
-    end = source.index("public static bool TryReserveDelivery", start)
+    start = source.index("private static JObject SendDistributedAdviceRequest")
+    end = source.index("\n        private static ", start + 30)
     boundary = source[start:end]
     assert "string.IsNullOrWhiteSpace(shop.ShopId)" in boundary
     assert "无法解析条件性建议对应的精确 ShopId" in boundary
