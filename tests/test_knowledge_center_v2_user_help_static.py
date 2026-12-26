@@ -76,7 +76,7 @@ def test_help_explains_runtime_fallback_feedback_revision_and_governance():
 
 def test_help_is_read_only_and_shop_scoped():
     assert "当前店铺" in HELP
-    assert "ShopKey" in HELP
+    assert "ShopId" in HELP
     assert "本帮助只说明和读取当前功能" in HELP
     for mutation in [
         "KnowledgeEngineV2Repository.Save(",
