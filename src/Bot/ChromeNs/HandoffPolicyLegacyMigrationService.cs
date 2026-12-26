@@ -16,7 +16,7 @@ using System.Threading.Tasks;
 namespace Bot.ChromeNs
 {
     /// <summary>
-    /// One-time compatibility import for legacy server-side handoff rules. Each ShopKey uses its
+    /// One-time compatibility import for legacy server-side handoff rules. Each ShopId uses its
     /// own client token and marker; a failure for one shop cannot block or overwrite another shop.
     /// </summary>
     internal static class HandoffPolicyLegacyMigrationService
@@ -65,7 +65,7 @@ namespace Bot.ChromeNs
                         || string.IsNullOrWhiteSpace(serverUrl)
                         || string.IsNullOrWhiteSpace(token))
                     {
-                        Log.Info("本店旧服务端转人工策略暂未迁移：本店客户端令牌尚未配置。shop=" + shop.ShopKey);
+                        Log.Info("本店旧服务端转人工策略暂未迁移：本店客户端令牌尚未配置。shop=" + shop.ShopId);
                         return;
                     }
 
@@ -80,8 +80,8 @@ namespace Bot.ChromeNs
                         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
                         request.Headers.TryAddWithoutValidation("Accept", "application/json");
                         request.Headers.TryAddWithoutValidation("User-Agent", "qianniu-bot-handoff-policy-migration/2.0");
-                        request.Headers.TryAddWithoutValidation("X-Shop-Id", shop.ShopKey);
-                        request.Headers.TryAddWithoutValidation("X-Shop-Key", shop.ShopKey);
+                        request.Headers.TryAddWithoutValidation("X-Shop-Id", shop.ShopId);
+                        request.Headers.TryAddWithoutValidation("X-Shop-Key", shop.ShopId);
 
                         using (var response = await http.SendAsync(request).ConfigureAwait(false))
                         {
@@ -94,7 +94,7 @@ namespace Bot.ChromeNs
                             var rules = array.ToObject<List<RemoteHandoffRule>>() ?? new List<RemoteHandoffRule>();
                             HandoffRuleRemoteConfigService.SaveRules(rules);
                             WriteMarker(shop, Convert.ToString(root["revision"]), rules.Count, serverUrl);
-                            Log.Info("本店旧服务端AI转人工策略已一次性迁移: shop=" + shop.ShopKey
+                            Log.Info("本店旧服务端AI转人工策略已一次性迁移: shop=" + shop.ShopId
                                 + ", rules=" + rules.Count);
                         }
                     }
@@ -102,7 +102,7 @@ namespace Bot.ChromeNs
                 catch (Exception ex)
                 {
                     Log.ErrorWithMaxCount("本店旧服务端AI转人工策略迁移失败，下次启动继续尝试: shop="
-                        + shop.ShopKey + ", error=" + Safe(ex.Message), 10);
+                        + shop.ShopId + ", error=" + Safe(ex.Message), 10);
                 }
             }
         }
