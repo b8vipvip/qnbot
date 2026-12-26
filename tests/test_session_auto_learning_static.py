@@ -821,7 +821,7 @@ def test_commerce_learning_bridge_resolves_report_by_shopkey_not_nickname():
         bridge.index("private static bool ProcessReport("):
         bridge.index("private static bool ApplyScenarioScope(")
     ]
-    assert "ResolveRuntimeByShopKey(report.ShopKey)" in process
+    assert "ResolveRuntimeByShopId(report.ShopKey)" in process
     assert "shop.SellerNick" in process
     assert "ResolveBySellerNick(report.Seller)" not in process
     assert "Seller与ShopKey不匹配" in process
