@@ -1858,7 +1858,7 @@ namespace Bot.ChromeNs
                                 // The checkpoint is encrypted, shop-bound and owned by
                                 // this exact run. Never use a different "latest" scan.
                                 completed = checkpoint.State == "completed"
-                                    && checkpoint.Contacts.Count > 1
+                                    && checkpoint.Contacts.Count > 0
                                     && checkpoint.Completed.Count == checkpoint.Contacts.Count;
                                 recovered = new JObject
                                 {

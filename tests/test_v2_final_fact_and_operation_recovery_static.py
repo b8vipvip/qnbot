@@ -53,6 +53,7 @@ def test_remote_scan_binds_exact_checkpoint_before_contact_work_and_recovers_no_
     recovery = sync[sync.index("private static JObject RecoverInterruptedKnowledgeOperation"):sync.index("private static void StartKnowledgeOperation")]
     assert "ReadBoundRun(" in recovery
     assert 'checkpoint.State == "completed"' in recovery
+    assert "checkpoint.Contacts.Count > 0" in recovery
     assert "checkpoint.Completed.Count == checkpoint.Contacts.Count" in recovery
     assert '["coverage_verified"] = false' in recovery
     assert 'completed ? "completed" : "interrupted"' in recovery
