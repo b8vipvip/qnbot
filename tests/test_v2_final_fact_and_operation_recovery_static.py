@@ -107,6 +107,15 @@ def test_remote_mutations_have_durable_receipts_and_recovery_does_not_reexecute(
     assert "ExecuteKnowledgeOperationAsync" not in recovery
 
 
+def test_terminal_knowledge_operation_receipts_have_explicit_phases():
+    sync = read("src/Bot/ChromeNs/BotWebConsoleSyncService.cs")
+    start = sync[sync.index("private static void StartKnowledgeOperation"):
+                 sync.index("private static async Task<JObject> ExecuteKnowledgeOperationAsync")]
+    assert 'result["phase"] = "completed";' in start
+    assert 'result["phase"] = "cancelled";' in start
+    assert 'result["phase"] = "failed";' in start
+
+
 def test_revision_sync_merges_only_immutable_history_and_checkpoint_atomically():
     repo = read("src/Bot/Knowledge/KnowledgeEngineV2.Repository.cs")
     apply = repo[repo.index("internal static bool ApplyRevisionSyncResponse"):repo.index("internal static Dictionary<string, long> GetCommittedRevisionCandidateReceipts")]

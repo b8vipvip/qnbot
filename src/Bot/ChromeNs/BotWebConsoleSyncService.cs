@@ -1973,6 +1973,7 @@ namespace Bot.ChromeNs
                         throw new InvalidOperationException("远程知识操作店铺身份不匹配。");
                     using (ShopSettingsScope.Enter(state.Shop))
                         result = Result(id, true, string.Empty, await ExecuteKnowledgeOperationAsync(state, payload, job, id));
+                    result["phase"] = "completed";
                 }
                 catch (OperationCanceledException)
                 {
@@ -1982,6 +1983,7 @@ namespace Bot.ChromeNs
                 catch (Exception ex)
                 {
                     result = Result(id, false, Safe(ex.Message, 600), new JObject());
+                    result["phase"] = "failed";
                 }
                 lock (job.Sync)
                 {
