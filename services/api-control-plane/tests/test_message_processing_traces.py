@@ -479,7 +479,11 @@ def test_message_trace_admin_filters_accept_shop_id_and_guard_legacy_alias_confl
             "client_id": 1, "shop_id": "shop_test", "shop_key": "shop_other",
             "seller": "seller-a", "buyer": "buyer-a", "conversation_date": "2026-12-26",
         })
-        csv_export = client.get(base + "/export", headers=admin, params={"shop_id": "shop_test"})
+        csv_export = client.get(
+            base + "/export",
+            headers=admin,
+            params={"shop_id": "shop_test", "conversation_date": "2026-12-26"},
+        )
         zip_export = client.get(base + "/export-package", headers=admin, params={
             "mode": "count", "limit": 10, "shop_id": "shop_test",
         })
