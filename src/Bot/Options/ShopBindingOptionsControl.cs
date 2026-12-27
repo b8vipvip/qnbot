@@ -691,15 +691,21 @@ namespace Bot.Options
             _serverUrl.Text = _connection.GetServerUrl();
             var fingerprint = _connection.TokenFingerprint;
             _fingerprint.Text = string.IsNullOrWhiteSpace(fingerprint)
-                ? "状态：尚未绑定本店服务端授权密钥"
-                : "状态：已绑定本店授权密钥｜指纹 " + fingerprint + "（不显示密钥原文）";
+                ? "本机凭据：未配置本店 ShopAccessKey"
+                : "本机凭据：已保存 ShopAccessKey｜指纹 " + fingerprint + "（不显示密钥原文）";
             _manageToken.IsEnabled = true;
             RefreshDiagnosticButtons();
             if (!updateMessage) return;
-            _status.Text = string.IsNullOrWhiteSpace(fingerprint)
-                ? "请点击“管理本店授权密钥”，粘贴服务端为当前店铺签发的 ShopAccessKey。"
-                : "本店授权密钥已绑定；其他店铺使用各自独立的授权密钥。";
-            _status.Foreground = string.IsNullOrWhiteSpace(fingerprint) ? Brushes.Gray : Brushes.SeaGreen;
+            var serverStatus = ShopTokenBindingService.GetStatusText(_shop);
+            _status.Text = "服务端授权状态：" + serverStatus
+                + (string.IsNullOrWhiteSpace(fingerprint)
+                    ? "。请点击“管理本店授权密钥”，粘贴服务端为当前店铺签发的密钥。"
+                    : "。本机已保存凭据不代表服务端已授权；以服务端验证结果为准。");
+            _status.Foreground = string.Equals(serverStatus, "已连接", StringComparison.Ordinal)
+                ? Brushes.SeaGreen
+                : (string.Equals(serverStatus, "连接中", StringComparison.Ordinal)
+                    ? Brushes.Gray
+                    : Brushes.DarkOrange);
         }
 
         private void OpenCloudBackup_Click(object sender, RoutedEventArgs e)
