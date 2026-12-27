@@ -1138,7 +1138,7 @@ namespace Bot.ChromeNs
                     session = new VisualImageKnowledgeUploadSession
                     {
                         EntityId = entityId,
-                        ShopId = shopKey,
+                        ShopKey = shopKey,
                         Seller = seller,
                         UploadId = (string)result["upload_id"],
                         ImageSha256 = imageSha,
