@@ -131,7 +131,7 @@
 
 BotWebConsoleSyncService 使用的 in-memory ShopWebState、消息签名索引、QN 查找映射与本地哈希输入均已统一读取 `ShopContext.ShopId`；`shop_key` JSON/HTTP 字段仍作为显式兼容别名发送 canonical ShopId。该变化不改变消息键哈希的 ShopId 字节输入、SQLite schema、服务端协议或旧客户端兼容。
 
-## 后续审计队列
+### 后续审计队列
 
 1. 逐条检查 Python runtime route、Web Console、AI/消息/知识库 API 中的局部变量与 Pydantic 字段：区分 ShopId 参数、ShopAccessKey 凭据、RuntimePrincipalId 外键。
 2. 盘点 C# 业务方法和日志中仍使用 `ShopKey/shopKey` 的身份变量，分批改为 ShopId；保留旧 public 属性和 wire/JSON 名称兼容。
