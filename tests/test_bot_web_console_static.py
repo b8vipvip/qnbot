@@ -149,7 +149,7 @@ def test_bot_web_mirror_exports_all_buyers_and_matches_desktop_100_turn_window()
     assert "GetMirrorTurns(seller, buyer, 100)" in sync
     assert "EnumerateMirrorConversationSnapshots(" in sync
     assert "EnumerateMirrorConversationSnapshots(" in sync
-    assert "state.Shop.ShopKey, fullMirrorScan ? 0 : 100" in sync
+    assert "state.Shop.ShopId, fullMirrorScan ? 0 : 100" in sync
     assert "Math.Min(256, maxConversations)" not in context
 
 
