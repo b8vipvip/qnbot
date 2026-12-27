@@ -183,7 +183,7 @@ namespace Bot.ChromeNs
             }
             try { return ShopContextLocator.ResolveRuntimeBySellerNick(seller).ShopKey; }
             catch (AmbiguousShopIdentityException) { return string.Empty; }
-            catch { return "legacy-" + seller.ToLowerInvariant(); }
+            catch { return string.Empty; }
         }
 
         private static bool Same(string left, string right)
