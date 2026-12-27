@@ -28,7 +28,7 @@ def test_windows_reads_and_applies_existing_shop_scoped_v2_settings():
     assert "KnowledgeEngineV2Service.GetSettingsView(seller)" in s
     assert "KnowledgeEngineV2Service.SetSettings(seller, enabled, mode, threshold, confidence)" in s
     assert "state.Shop.DisplayName" in s
-    assert '["shop_key"] = state.Shop.ShopKey' in s
+    assert '["shop_key"] = state.Shop.ShopId' in s
 
 def test_mobile_runtime_settings_require_confirmation_and_show_safety_semantics():
     h=read(HTML); s=read(JS)
