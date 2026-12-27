@@ -76,7 +76,7 @@ def test_web_console_state_commands_and_qn_lookup_are_shop_bound():
     assert 'request.Headers.TryAddWithoutValidation("X-Shop-Key", state.Shop.ShopId)' in source
     assert "FindQns(state.Shop)" in source
     assert "ShopIdentityResolver.Resolve(qn.Seller)" in source
-    assert "current.ShopKey" in source
+    assert "current.ShopId" in source
     assert "QN.CurQN" not in source
     assert "ControlPlaneClientToken" not in source
 
@@ -367,3 +367,15 @@ def test_reply_preset_source_label_resolves_shop_scope_by_canonical_shop_id():
     preset = read("src/Bot/ChromeNs/BotReplyPresetService.cs")
     assert "ResolveRuntimeByShopId(shopKey)" in preset
     assert "ResolveRuntimeByShopKey(" not in preset
+
+
+def test_web_console_sync_uses_canonical_shop_id_for_all_internal_state_keys():
+    source = read("src/Bot/ChromeNs/BotWebConsoleSyncService.cs")
+    assert "public string ShopId;" in source
+    assert "States.GetOrAdd(shop.ShopId" in source
+    assert "States.TryGetValue(entry.ShopId" in source
+    assert "state.Shop.ShopId" in source
+    # Wire compatibility names remain explicit ShopId aliases, not credential fields.
+    assert '["shop_id"] = state.Shop.ShopId' in source
+    assert '["shop_key"] = state.Shop.ShopId' in source
+    assert "ShopKey" not in source
