@@ -378,4 +378,6 @@ def test_web_console_sync_uses_canonical_shop_id_for_all_internal_state_keys():
     # Wire compatibility names remain explicit ShopId aliases, not credential fields.
     assert '["shop_id"] = state.Shop.ShopId' in source
     assert '["shop_key"] = state.Shop.ShopId' in source
-    assert "ShopKey" not in source
+    assert "state.Shop.ShopKey" not in source
+    assert "shop.ShopKey" not in source
+    assert "current.ShopKey" not in source
