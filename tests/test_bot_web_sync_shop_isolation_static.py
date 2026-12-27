@@ -22,7 +22,9 @@ def test_shop_authorization_backoff_is_owned_by_each_shop_state():
 
 def test_shop_403_is_localized_and_does_not_pause_other_shop_runtime():
     sync = read("src/Bot/ChromeNs/BotWebConsoleSyncService.cs")
-    failure = sync.split("catch (Exception ex)", 1)[1].split("try\n                {\n                    await SyncImageKnowledgeAsync", 1)[0]
+    marker = 'var syncError = Safe(ex.Message, 300);'
+    assert marker in sync
+    failure = sync.split(marker, 1)[1].split('Log.ErrorWithMaxCount("本店 Bot Web消息镜像同步失败；图片知识同步仍将独立执行：" + syncError, 20);', 1)[0]
     assert "IsShopAuthorizationFailure(syncError)" in failure
     assert "state.AuthorizationFailureCount" in failure
     assert "state.AuthorizationRetryAfterUtc" in failure
