@@ -169,7 +169,7 @@ def test_bot_web_sync_queue_uses_backpressure_instead_of_silently_evicting_unsen
 
     capture = sync[sync.index("private static string CaptureTurn"):sync.index("private static bool EnqueueMessage")]
     assert "if (EnqueueMessage(" in capture
-    assert "RecordCapturedMessageSignature(state, state.Shop.ShopKey, messageKey, signature);" in capture
+    assert "RecordCapturedMessageSignature(state, state.Shop.ShopId, messageKey, signature);" in capture
 
 
 def test_bot_web_sync_queue_enforces_per_shop_payload_byte_budget_and_exact_accounting():
