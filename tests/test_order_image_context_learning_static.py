@@ -86,7 +86,8 @@ def test_buyer_alias_storage_is_scoped_to_a_verified_shopkey_and_rejects_ambiguo
     assert "Key(shopKey, seller, internalNick)" in observe
     assert "ShopContextLocator.ResolveCurrentOrBySellerNick(seller)" in scope
     assert "catch (AmbiguousShopIdentityException) { return string.Empty; }" in scope
-    assert 'return "legacy-" + seller.ToLowerInvariant();' in scope
+    assert "catch { return string.Empty; }" in scope
+    assert 'return "legacy-" + seller.ToLowerInvariant();' not in scope
     assert "private static string Key(string shopKey, string seller, string alias)" in source
 
 
