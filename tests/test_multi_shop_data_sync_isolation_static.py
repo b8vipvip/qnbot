@@ -191,7 +191,9 @@ def test_reply_dedup_and_buyer_alias_never_share_unresolved_nickname_scope_acros
     ]
     assert "ShopContextLocator.ResolveRuntimeBySellerNick(seller)" in alias_scope
     assert "catch (AmbiguousShopIdentityException) { return string.Empty; }" in alias_scope
-    assert "legacy-" in alias_scope  # legacy only when no matching registered identity exists
+    assert "catch (AmbiguousShopIdentityException) { return string.Empty; }" in alias_scope
+    assert "catch { return string.Empty; }" in alias_scope
+    assert 'return "legacy-" + seller.ToLowerInvariant();' not in alias_scope
     assert "ShopContextLocator.ResolveCurrentOrBySellerNick(seller)" in dedup_scope
     assert "catch { return string.Empty; }" in dedup_scope
     assert "var key = Key(seller, buyer);" in dedup
