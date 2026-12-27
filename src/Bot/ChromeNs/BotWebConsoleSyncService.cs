@@ -105,6 +105,11 @@ namespace Bot.ChromeNs
             public DateTime LastFullConversationMirrorScanUtc = DateTime.MinValue;
             public DateTime ImageKnowledgeForbiddenUntilUtc = DateTime.MinValue;
             public int ImageKnowledgeForbiddenCount;
+            // Authorization failures are isolated to this ShopId's state. A shop
+            // returning 403 must not throttle another authorized shop's sync loop.
+            public DateTime AuthorizationRetryAfterUtc = DateTime.MinValue;
+            public int AuthorizationFailureCount;
+            public string AuthorizationSyncError = string.Empty;
             public int Syncing;
             public bool Loaded;
         }
@@ -810,6 +815,7 @@ namespace Bot.ChromeNs
             {
                 var state = GetState(shop);
                 if (DateTime.UtcNow < state.NextSyncUtc) continue;
+                if (DateTime.UtcNow < state.AuthorizationRetryAfterUtc) continue;
                 state.NextSyncUtc = DateTime.UtcNow.AddSeconds(Math.Max(2, state.SyncIntervalSeconds));
                 QueueSync(state);
             }
@@ -972,6 +978,11 @@ namespace Bot.ChromeNs
                             var body = await response.Content.ReadAsStringAsync();
                             if (!response.IsSuccessStatusCode)
                                 throw new Exception("HTTP " + (int)response.StatusCode + " " + Safe(body, 300));
+                            // A successful authenticated sync clears only this shop's
+                            // authorization backoff; it never changes another ShopWebState.
+                            state.AuthorizationFailureCount = 0;
+                            state.AuthorizationRetryAfterUtc = DateTime.MinValue;
+                            state.AuthorizationSyncError = string.Empty;
                             var root = JObject.Parse(body);
                             // A successful response acknowledges only this exact snapshot.
                             RemoveAcknowledgedMessages(state, messageSnapshot);
@@ -985,7 +996,21 @@ namespace Bot.ChromeNs
                 }
                 catch (Exception ex)
                 {
-                    Log.ErrorWithMaxCount("本店 Bot Web消息镜像同步失败；图片知识同步仍将独立执行：" + Safe(ex.Message, 300), 20);
+                    var syncError = Safe(ex.Message, 300);
+                    if (IsShopAuthorizationFailure(syncError))
+                    {
+                        state.AuthorizationFailureCount = Math.Min(12, state.AuthorizationFailureCount + 1);
+                        var delaySeconds = Math.Min(1800, 30 * Math.Pow(2, state.AuthorizationFailureCount - 1));
+                        state.AuthorizationRetryAfterUtc = DateTime.UtcNow.AddSeconds(delaySeconds);
+                        state.AuthorizationSyncError = syncError;
+                        Log.ErrorWithMaxCount("本店 ShopAccessKey 授权失败，已仅暂停当前 ShopId 的云同步重试 "
+                            + ((int)delaySeconds) + " 秒；其他已授权店铺继续独立运行。shopRef="
+                            + Hash(state.Shop.ShopId).Substring(0, 12) + ", error=" + syncError, 20);
+                        // The image-knowledge endpoint uses the same credential. Do not
+                        // issue a second guaranteed-403 request for this shop in this cycle.
+                        return;
+                    }
+                    Log.ErrorWithMaxCount("本店 Bot Web消息镜像同步失败；图片知识同步仍将独立执行：" + syncError, 20);
                 }
 
                 try
@@ -1512,6 +1537,9 @@ namespace Bot.ChromeNs
                     ["captured_message_signature_limit"] = MaxCapturedMessageSignaturesAcrossShops,
                     ["pending_command_result_count"] = state.PendingCommandResults.Count,
                     ["sync_in_progress"] = state.Syncing != 0,
+                ["authorization_retry_after_utc"] = state.AuthorizationRetryAfterUtc == DateTime.MinValue
+                    ? string.Empty : state.AuthorizationRetryAfterUtc.ToUniversalTime().ToString("o"),
+                ["authorization_sync_error"] = Safe(state.AuthorizationSyncError, 240),
                     ["message_sync_enabled"] = state.MessageSyncEnabled,
                     ["manual_reply_enabled"] = state.AllowManualReply,
                     ["remote_pause"] = state.RemotePause,
@@ -2398,6 +2426,15 @@ namespace Bot.ChromeNs
                     Scope,
                     string.Join(",", state.ProcessedCommands.OrderBy(x => x)));
             }
+        }
+
+        private static bool IsShopAuthorizationFailure(string error)
+        {
+            if (string.IsNullOrWhiteSpace(error)) return false;
+            return error.IndexOf("HTTP 403", StringComparison.OrdinalIgnoreCase) >= 0
+                || error.IndexOf("ShopAccessKey 不存在或未授权", StringComparison.OrdinalIgnoreCase) >= 0
+                || error.IndexOf("当前店铺尚未完成 ShopAccessKey 授权", StringComparison.OrdinalIgnoreCase) >= 0
+                || error.IndexOf("授权已停用或撤销", StringComparison.OrdinalIgnoreCase) >= 0;
         }
 
         private static string GetVersion()
