@@ -96,3 +96,19 @@ def test_new_partial_sources_are_included_in_main_and_wpf_temporary_builds():
 
     assert "Options\\FeatureSettingsOptionsControl.cs" in props
     assert "AssistWindow\\Widget\\RightPanel.SettingsEntry.cs" in props
+
+
+def test_scoped_settings_accepts_shop_display_label_without_re_resolving_identity():
+    code = read(SETTINGS_CS)
+    start = code.index("public static void MyShow(string seller")
+    end = code.index("private void ShowPage", start)
+    scoped = code[start:end]
+
+    assert "ShopContext shop = owner == null ? null : ShopScopedUiBridge.Get(owner);" in scoped
+    assert 'var displayName = (shop.DisplayName ?? string.Empty).Trim();' in scoped
+    assert 'string.Equals(displayName, seller, StringComparison.Ordinal)' in scoped
+    assert "if (!sellerMatches) shop = null;" in scoped
+    # The attached ShopContext remains authoritative; presentation aliases must
+    # not be used to look up a different seller or alter active-session arbitration.
+    assert "ResolveRuntimeBySellerNick(seller)" in scoped
+    assert "MyShow(shop, owner, showPage, uiCallback);" in scoped
