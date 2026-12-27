@@ -33,13 +33,16 @@ def test_windows_image_sync_persists_upload_id_and_resumes_from_server_offset():
     assert "UploadId" in visual
     assert "VisualImageKnowledgeUploadSession GetUploadSession" in visual
     assert "VisualImageKnowledgeUploadSession(EntityId,ShopKey,Seller,UploadId" in visual
+    session_init = sync.split("session = new VisualImageKnowledgeUploadSession", 1)[1].split("};", 1)[0]
+    assert "ShopKey = shopKey" in session_init
+    assert "ShopId = shopKey" not in session_init
 
 
 def test_windows_image_transfer_validates_image_and_chunk_hashes_and_shop_scope():
     sync = read("src/Bot/ChromeNs/BotWebConsoleSyncService.cs")
     assert "ComputeImageChunkSha256" in sync
     assert "imageSha" in sync
-    assert "state.Shop.ShopKey" in sync
+    assert "state.Shop.ShopId" in sync
     assert "X-Shop-Key" in sync
     assert "X-Chunk-SHA256" in sync
     assert "ImageKnowledgeForbiddenUntilUtc" in sync

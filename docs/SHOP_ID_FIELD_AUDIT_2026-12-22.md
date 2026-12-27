@@ -127,6 +127,10 @@
 - 未改变 RuntimePrincipalId / `runtime_client_id` 的数据库关联与管理 API 路径。
 - 未重签、轮换、撤销任何生产授权，也未迁移或合并任何店铺数据。
 
+### 2026-12-27 第三批：Web Console Sync 内部身份字段规范化
+
+BotWebConsoleSyncService 使用的 in-memory ShopWebState、消息签名索引、QN 查找映射与本地哈希输入均已统一读取 `ShopContext.ShopId`；`shop_key` JSON/HTTP 字段仍作为显式兼容别名发送 canonical ShopId。该变化不改变消息键哈希的 ShopId 字节输入、SQLite schema、服务端协议或旧客户端兼容。
+
 ### 后续审计队列
 
 1. 逐条检查 Python runtime route、Web Console、AI/消息/知识库 API 中的局部变量与 Pydantic 字段：区分 ShopId 参数、ShopAccessKey 凭据、RuntimePrincipalId 外键。

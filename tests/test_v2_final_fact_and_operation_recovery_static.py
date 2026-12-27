@@ -53,6 +53,7 @@ def test_remote_scan_binds_exact_checkpoint_before_contact_work_and_recovers_no_
     recovery = sync[sync.index("private static JObject RecoverInterruptedKnowledgeOperation"):sync.index("private static void StartKnowledgeOperation")]
     assert "ReadBoundRun(" in recovery
     assert 'checkpoint.State == "completed"' in recovery
+    assert "checkpoint.Contacts.Count > 0" in recovery
     assert "checkpoint.Completed.Count == checkpoint.Contacts.Count" in recovery
     assert '["coverage_verified"] = false' in recovery
     assert 'completed ? "completed" : "interrupted"' in recovery
@@ -104,6 +105,15 @@ def test_remote_mutations_have_durable_receipts_and_recovery_does_not_reexecute(
     assert "HasRemoteMutationReceipt(" in recovery
     assert "HasCommittedCandidateOutcome(" in recovery
     assert "ExecuteKnowledgeOperationAsync" not in recovery
+
+
+def test_terminal_knowledge_operation_receipts_have_explicit_phases():
+    sync = read("src/Bot/ChromeNs/BotWebConsoleSyncService.cs")
+    start = sync[sync.index("private static void StartKnowledgeOperation"):
+                 sync.index("private static async Task<JObject> ExecuteKnowledgeOperationAsync")]
+    assert 'result["phase"] = "completed";' in start
+    assert 'result["phase"] = "cancelled";' in start
+    assert 'result["phase"] = "failed";' in start
 
 
 def test_revision_sync_merges_only_immutable_history_and_checkpoint_atomically():

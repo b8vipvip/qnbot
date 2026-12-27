@@ -76,7 +76,7 @@ namespace Bot.ChromeNs
 
         private sealed class CapturedSignatureEntry
         {
-            public string ShopKey;
+            public string ShopId;
             public string MessageKey;
             public string Signature;
         }
@@ -200,7 +200,7 @@ namespace Bot.ChromeNs
             PatchExisting();
             _patchTimer = new Timer(_ => PatchExisting(), null, 350, 900);
             _syncTimer = new Timer(_ => QueueDueSyncs(), null, 1500, 1000);
-            Log.Info("Bot Web端同步已启动：每个 ShopKey 使用独立令牌、消息队列、命令状态和远程开关。" );
+            Log.Info("Bot Web端同步已启动：每个 ShopId 使用独立令牌、消息队列、命令状态和远程开关。" );
             return new object();
         }
 
@@ -216,7 +216,7 @@ namespace Bot.ChromeNs
         private static ShopWebState GetState(ShopContext shop)
         {
             if (shop == null) throw new ArgumentNullException(nameof(shop));
-            var state = States.GetOrAdd(shop.ShopKey, _ => new ShopWebState { Shop = shop });
+            var state = States.GetOrAdd(shop.ShopId, _ => new ShopWebState { Shop = shop });
             state.Shop = shop;
             if (!state.Loaded) LoadSettings(state);
             return state;
@@ -332,7 +332,7 @@ namespace Bot.ChromeNs
                     CaptureConversation(state, burst);
                     if (state.RemotePause && burst.HasReplyableItem)
                     {
-                        Log.Info("Bot Web端已暂停本店智能自动回复: shop=" + shop.ShopKey
+                        Log.Info("Bot Web端已暂停本店智能自动回复: shop=" + shop.ShopId
                             + ", seller=" + Safe(burst.SellerNick, 80)
                             + ", buyer=" + Safe(burst.BuyerNick, 80));
                         return;
@@ -393,7 +393,7 @@ namespace Bot.ChromeNs
                     ? new HashSet<string>(state.CapturedMessageSignatures.Keys, StringComparer.Ordinal)
                     : null;
                 foreach (var snapshot in ConversationContextStore.EnumerateMirrorConversationSnapshots(
-                    state.Shop.ShopKey, fullMirrorScan ? 0 : 100))
+                    state.Shop.ShopId, fullMirrorScan ? 0 : 100))
                 {
                     if (snapshot == null || snapshot.Turns == null) continue;
                     foreach (var turn in snapshot.Turns)
@@ -454,7 +454,7 @@ namespace Bot.ChromeNs
             var occurredAt = turn.Timestamp == DateTime.MinValue ? DateTime.Now : turn.Timestamp;
             var messageKey = (turn.MessageKey ?? string.Empty).Trim();
             if (messageKey.Length == 0)
-                messageKey = Hash(state.Shop.ShopKey + "|" + seller + "|" + buyer + "|"
+                messageKey = Hash(state.Shop.ShopId + "|" + seller + "|" + buyer + "|"
                     + role + "|" + occurredAt.ToUniversalTime().Ticks + "|" + text);
             else if (messageKey.Length > 200)
                 messageKey = Hash(messageKey);
@@ -468,7 +468,7 @@ namespace Bot.ChromeNs
                 try
                 {
                     var imagePath = VisionImageCacheService.TryGetCompletedCachedImagePath(
-                        state.Shop.ShopKey, seller, buyer, turn.MessageKey ?? messageKey);
+                        state.Shop.ShopId, seller, buyer, turn.MessageKey ?? messageKey);
                     if (!string.IsNullOrWhiteSpace(imagePath) && System.IO.File.Exists(imagePath))
                     {
                         var candidate = System.IO.File.ReadAllBytes(imagePath);
@@ -512,7 +512,7 @@ namespace Bot.ChromeNs
                 if (EnqueueMessage(state, seller, buyer, role, text, isImage ? "image" : "text",
                     occurredAt, messageKey, turn.Withdrawn, isBot,
                     attachmentBytes, attachmentMime, attachmentName, attachmentSha))
-                    RecordCapturedMessageSignature(state, state.Shop.ShopKey, messageKey, signature);
+                    RecordCapturedMessageSignature(state, state.Shop.ShopId, messageKey, signature);
             }
             return messageKey;
         }
@@ -539,7 +539,7 @@ namespace Bot.ChromeNs
             lock (CapturedSignatureBudgetSync)
             {
                 CapturedSignatureOrder.Enqueue(new CapturedSignatureEntry
-                { ShopKey = shopKey, MessageKey = messageKey, Signature = signature });
+                { ShopId = shopKey, MessageKey = messageKey, Signature = signature });
                 TrimCapturedMessageSignaturesLocked(MaxCapturedMessageSignaturesAcrossShops);
                 if (CapturedSignatureOrder.Count > MaxCapturedMessageSignaturesAcrossShops * 2)
                     CompactCapturedSignatureOrderLocked();
@@ -583,10 +583,10 @@ namespace Bot.ChromeNs
                 && scanLimit-- > 0 && CapturedSignatureOrder.Count > 0)
             {
                 var entry = CapturedSignatureOrder.Dequeue();
-                if (entry == null || string.IsNullOrWhiteSpace(entry.ShopKey)
+                if (entry == null || string.IsNullOrWhiteSpace(entry.ShopId)
                     || string.IsNullOrWhiteSpace(entry.MessageKey)) continue;
                 ShopWebState state;
-                if (!States.TryGetValue(entry.ShopKey, out state) || state == null) continue;
+                if (!States.TryGetValue(entry.ShopId, out state) || state == null) continue;
                 if (state.PendingMessages.ContainsKey(entry.MessageKey))
                 {
                     CapturedSignatureOrder.Enqueue(entry);
@@ -608,7 +608,7 @@ namespace Bot.ChromeNs
                 if (state == null) continue;
                 foreach (var signature in state.CapturedMessageSignatures)
                     compact.Enqueue(new CapturedSignatureEntry
-                    { ShopKey = pair.Key, MessageKey = signature.Key, Signature = signature.Value });
+                    { ShopId = pair.Key, MessageKey = signature.Key, Signature = signature.Value });
             }
             CapturedSignatureOrder = compact;
         }
@@ -659,7 +659,7 @@ namespace Bot.ChromeNs
             if (text.Length > 6000) text = text.Substring(0, 6000);
             if (occurredAt == DateTime.MinValue) occurredAt = DateTime.Now;
             if (string.IsNullOrWhiteSpace(messageKey))
-                messageKey = Hash(state.Shop.ShopKey + "|" + seller + "|" + buyer + "|" + role + "|"
+                messageKey = Hash(state.Shop.ShopId + "|" + seller + "|" + buyer + "|" + role + "|"
                     + occurredAt.ToUniversalTime().Ticks + "|" + text);
             var item = new WebMessage
             {
@@ -827,7 +827,7 @@ namespace Bot.ChromeNs
                     try
                     {
                         var shop = ResolveShopSnapshot(qn);
-                        if (shop != null) result[shop.ShopKey] = shop;
+                        if (shop != null) result[shop.ShopId] = shop;
                     }
                     catch { }
                 }
@@ -1039,8 +1039,8 @@ namespace Bot.ChromeNs
                 var delaySeconds = Math.Min(1800, 30 * Math.Pow(2, state.ImageKnowledgeForbiddenCount - 1));
                 state.ImageKnowledgeForbiddenUntilUtc = DateTime.UtcNow.AddSeconds(delaySeconds);
                 Log.ErrorWithMaxCount("图片知识分块传输收到HTTP 403，已暂停本店自动重试 "
-                    + ((int)delaySeconds) + " 秒；请检查当前客户端令牌与ShopKey授权。shopRef="
-                    + Hash(state.Shop.ShopKey).Substring(0, 12), 5);
+                    + ((int)delaySeconds) + " 秒；请检查当前客户端令牌与ShopId授权。shopRef="
+                    + Hash(state.Shop.ShopId).Substring(0, 12), 5);
             }
             return response;
         }
@@ -1060,7 +1060,7 @@ namespace Bot.ChromeNs
             if (imageSha.Length != 64 || !string.Equals(ComputeImageChunkSha256(imageBytes), imageSha, StringComparison.Ordinal))
                 throw new InvalidOperationException("图片知识原图 SHA-256 校验失败，拒绝上传。");
 
-            var shopKey = state.Shop.ShopKey;
+            var shopKey = state.Shop.ShopId;
             var seller = state.Shop.SellerNick;
             var entityId = (string)item["id"] ?? string.Empty;
             var baseRevision = item.Value<long?>("base_revision") ?? 0L;
@@ -1203,14 +1203,14 @@ namespace Bot.ChromeNs
             var entityId = (string)item["id"] ?? string.Empty;
             var imageSha = ((string)item["image_sha256"] ?? string.Empty).Trim().ToLowerInvariant();
             if (VisualImageKnowledgeService.HasVerifiedLocalImage(
-                    state.Shop.ShopKey, state.Shop.SellerNick, entityId, imageSha)
+                    state.Shop.ShopId, state.Shop.SellerNick, entityId, imageSha)
                 || (!string.IsNullOrWhiteSpace(reusableLocalEntityId)
                     && VisualImageKnowledgeService.HasVerifiedLocalImage(
-                        state.Shop.ShopKey, state.Shop.SellerNick, reusableLocalEntityId, imageSha)))
+                        state.Shop.ShopId, state.Shop.SellerNick, reusableLocalEntityId, imageSha)))
                 return string.Empty;
 
             var tempPath = VisualImageKnowledgeService.GetRangeDownloadTempPath(
-                state.Shop.ShopKey, state.Shop.SellerNick, entityId, imageSha);
+                state.Shop.ShopId, state.Shop.SellerNick, entityId, imageSha);
             if (File.Exists(tempPath))
             {
                 var existingBytes = File.ReadAllBytes(tempPath);
@@ -1346,7 +1346,7 @@ namespace Bot.ChromeNs
             try
             {
                 var staleDownloads = VisualImageKnowledgeService.CleanupStaleRangeDownloadTemps(
-                    state.Shop.ShopKey, state.Shop.SellerNick);
+                    state.Shop.ShopId, state.Shop.SellerNick);
                 if (staleDownloads > 0)
                     Log.Info("图片知识同步已清理本店过期 Range 临时文件：" + staleDownloads);
             }
@@ -1355,7 +1355,7 @@ namespace Bot.ChromeNs
                 Log.ErrorWithMaxCount("图片知识 Range 临时文件清理异常：" + cleanupError.Message, 3);
             }
             var payload = VisualImageKnowledgeService.BuildCloudSyncRequest(
-                state.Shop.ShopKey, state.Shop.SellerNick);
+                state.Shop.ShopId, state.Shop.SellerNick);
             var requestSinceRevision = payload.Value<long?>("since_revision") ?? 0L;
             var requestUpserts = payload["upserts"] as JArray ?? new JArray();
             var requestImageBase64Chars = requestUpserts.OfType<JObject>()
@@ -1407,8 +1407,8 @@ namespace Bot.ChromeNs
                         var delaySeconds = Math.Min(1800, 30 * Math.Pow(2, state.ImageKnowledgeForbiddenCount - 1));
                         state.ImageKnowledgeForbiddenUntilUtc = DateTime.UtcNow.AddSeconds(delaySeconds);
                         Log.ErrorWithMaxCount("图片知识同步收到HTTP 403，已暂停本店自动重试 "
-                            + ((int)delaySeconds) + " 秒；请检查当前客户端令牌与ShopKey授权。shopRef="
-                            + Hash(state.Shop.ShopKey).Substring(0, 12), 5);
+                            + ((int)delaySeconds) + " 秒；请检查当前客户端令牌与ShopId授权。shopRef="
+                            + Hash(state.Shop.ShopId).Substring(0, 12), 5);
                         return;
                     }
                     if (!response.IsSuccessStatusCode)
@@ -1420,7 +1420,7 @@ namespace Bot.ChromeNs
                     await PrepareRangeDownloadedImagesAsync(
                         state, serverUrl, token, http, syncResponse, stagedDownloadFiles).ConfigureAwait(false);
                     VisualImageKnowledgeService.ApplyCloudSyncResponse(
-                        state.Shop.ShopKey, state.Shop.SellerNick, syncResponse);
+                        state.Shop.ShopId, state.Shop.SellerNick, syncResponse);
                     foreach (var stagedFile in stagedDownloadFiles)
                     {
                         try { if (File.Exists(stagedFile)) File.Delete(stagedFile); }
@@ -1433,11 +1433,11 @@ namespace Bot.ChromeNs
                         + responseConflicts.OfType<JObject>()
                             .Sum(x => ((string)(x["item"] as JObject)?["image_base64"] ?? string.Empty).Length);
                     var appliedRevision = VisualImageKnowledgeService.GetLastCloudRevision(
-                        state.Shop.ShopKey, state.Shop.SellerNick);
+                        state.Shop.ShopId, state.Shop.SellerNick);
                     if (requestUpserts.Count > 0 || responseUpserts.Count > 0 || responseConflicts.Count > 0
                         || syncResponse.Value<bool?>("reset_cursor") == true || responseImageBase64Chars > 0)
                     {
-                        Log.Info("图片知识云同步流量诊断: shopRef=" + Hash(state.Shop.ShopKey).Substring(0, 12)
+                        Log.Info("图片知识云同步流量诊断: shopRef=" + Hash(state.Shop.ShopId).Substring(0, 12)
                             + ", requestSinceRevision=" + requestSinceRevision
                             + ", requestUpserts=" + requestUpserts.Count
                             + ", chunkedUploads=" + requestUpserts.OfType<JObject>().Count(x => !string.IsNullOrEmpty((string)x["image_base64"]))
@@ -1546,7 +1546,7 @@ namespace Bot.ChromeNs
                     try
                     {
                         var current = ShopIdentityResolver.Resolve(qn.Seller);
-                        if (string.Equals(current.ShopKey, shop.ShopKey, StringComparison.Ordinal)) result.Add(qn);
+                        if (string.Equals(current.ShopId, shop.ShopId, StringComparison.Ordinal)) result.Add(qn);
                     }
                     catch { }
                 }
@@ -1619,7 +1619,7 @@ namespace Bot.ChromeNs
                 state.RemotePause = pause;
                 SaveBool(PauseKey, pause);
                 Params.Robot.SetIsAutoReply(!pause);
-                Log.Info("本店 Web端远程智能回复开关已应用: shop=" + state.Shop.ShopKey + ", enabled=" + (!pause));
+                Log.Info("本店 Web端远程智能回复开关已应用: shop=" + state.Shop.ShopId + ", enabled=" + (!pause));
             }
             if (state.MessageSyncEnabled != messageSync)
             {
@@ -1729,7 +1729,7 @@ namespace Bot.ChromeNs
 
         private static string KnowledgeJournalScope(ShopContext shop, string serverUrl)
         {
-            return Hash(shop.ShopKey + "\n" + KnowledgeDeviceId.Value + "\n" + (serverUrl ?? string.Empty).TrimEnd('/'));
+            return Hash(shop.ShopId + "\n" + KnowledgeDeviceId.Value + "\n" + (serverUrl ?? string.Empty).TrimEnd('/'));
         }
 
         private static string KnowledgeJournalDirectory(string scope)
@@ -1858,7 +1858,7 @@ namespace Bot.ChromeNs
                                 // The checkpoint is encrypted, shop-bound and owned by
                                 // this exact run. Never use a different "latest" scan.
                                 completed = checkpoint.State == "completed"
-                                    && checkpoint.Contacts.Count > 1
+                                    && checkpoint.Contacts.Count > 0
                                     && checkpoint.Completed.Count == checkpoint.Contacts.Count;
                                 recovered = new JObject
                                 {
@@ -1934,7 +1934,7 @@ namespace Bot.ChromeNs
             var claim = (string)payload?["claim"];
             if (string.IsNullOrWhiteSpace(claim)) return;
             var shop = state.Shop;
-            if (shop == null || !shop.HasStableSellerId || (string)payload["shop_key"] != shop.ShopKey
+            if (shop == null || !shop.HasStableSellerId || (string)payload["shop_key"] != shop.ShopId
                 || string.IsNullOrEmpty(KnowledgeDeviceId.Value) || (string)payload["device_id"] != KnowledgeDeviceId.Value) return;
             var path = KnowledgeJournalPath(journalScope, id, claim);
             if (File.Exists(path))
@@ -1968,11 +1968,12 @@ namespace Bot.ChromeNs
                 try
                 {
                     if (state.Shop == null || !state.Shop.HasStableSellerId
-                        || (string)payload["shop_key"] != state.Shop.ShopKey
+                        || (string)payload["shop_key"] != state.Shop.ShopId
                         || string.IsNullOrEmpty(KnowledgeDeviceId.Value) || (string)payload["device_id"] != KnowledgeDeviceId.Value)
                         throw new InvalidOperationException("远程知识操作店铺身份不匹配。");
                     using (ShopSettingsScope.Enter(state.Shop))
                         result = Result(id, true, string.Empty, await ExecuteKnowledgeOperationAsync(state, payload, job, id));
+                    result["phase"] = "completed";
                 }
                 catch (OperationCanceledException)
                 {
@@ -1982,6 +1983,7 @@ namespace Bot.ChromeNs
                 catch (Exception ex)
                 {
                     result = Result(id, false, Safe(ex.Message, 600), new JObject());
+                    result["phase"] = "failed";
                 }
                 lock (job.Sync)
                 {
@@ -2046,7 +2048,7 @@ namespace Bot.ChromeNs
                         .Values<string>().Where(x => !string.IsNullOrWhiteSpace(x) && x.Length <= 400)
                         .Take(50).ToList();
                     return await KnowledgeV2SandboxConversation.RunWebSandboxAsync(
-                        seller, state.Shop.ShopKey, question, eventScene, orderId, amount, product,
+                        seller, state.Shop.ShopId, question, eventScene, orderId, amount, product,
                         useAi, firstInquiryUsed, orderDedupKeys, history, token);
                 case "history_status":
                     var latest = BuyerHistoryScanCheckpointStore.Latest(seller, payload.Value<bool?>("learn_knowledge"));
@@ -2194,7 +2196,7 @@ namespace Bot.ChromeNs
             var qns = FindQns(state.Shop);
             return new JObject
             {
-                ["shop_key"] = state.Shop.ShopKey,
+                ["shop_key"] = state.Shop.ShopId,
                 ["captured_at"] = DateTime.UtcNow.ToString("o"),
                 ["online_seller_count"] = qns.Count,
                 ["pending_message_count"] = state.PendingMessages.Count,
@@ -2247,7 +2249,7 @@ namespace Bot.ChromeNs
             var resolvedBuyer = BuyerIdentityAliasService.ResolveInternalNick(seller, buyer);
             bool ok;
             using (MessageProcessingTraceService.BeginOutboundSource(
-                state.Shop.ShopKey, seller, resolvedBuyer, string.Empty, "Web控制台人工回复"))
+                state.Shop.ShopId, seller, resolvedBuyer, string.Empty, "Web控制台人工回复"))
                 ok = await qn.SendTextWithRetryAsync(resolvedBuyer, text, 1);
             if (!ok)
             {
@@ -2255,7 +2257,7 @@ namespace Bot.ChromeNs
                 throw new Exception(reason);
             }
             EnqueueMessage(state, seller, resolvedBuyer, "assistant", text, "web_sent", DateTime.Now, "command:" + commandId);
-            return new JObject { ["sent"] = true, ["shop_key"] = state.Shop.ShopKey };
+            return new JObject { ["sent"] = true, ["shop_key"] = state.Shop.ShopId };
         }
 
         private static JObject ExecuteKnowledgeV2SettingsGet(ShopWebState state)
@@ -2269,7 +2271,7 @@ namespace Bot.ChromeNs
                 ["mode"] = settings.Mode,
                 ["direct_threshold"] = settings.DirectThreshold,
                 ["min_confidence"] = settings.MinConfidence,
-                ["shop_key"] = state.Shop.ShopKey
+                ["shop_key"] = state.Shop.ShopId
             };
         }
 
@@ -2293,7 +2295,7 @@ namespace Bot.ChromeNs
             if (threshold < 0.70 || threshold > 0.96) throw new Exception("V2 本地直答匹配阈值必须在 0.70~0.96");
             if (confidence < 0.50 || confidence > 0.95) throw new Exception("V2 最低知识可信度必须在 0.50~0.95");
             Bot.Knowledge.KnowledgeEngineV2Service.SetSettings(seller, enabled, mode, threshold, confidence);
-            Log.Info("Bot Web 已更新 Knowledge V2 运行设置: shop=" + state.Shop.ShopKey
+            Log.Info("Bot Web 已更新 Knowledge V2 运行设置: shop=" + state.Shop.ShopId
                 + ", enabled=" + enabled + ", mode=" + mode
                 + ", threshold=" + threshold.ToString("0.000")
                 + ", minConfidence=" + confidence.ToString("0.000"));
@@ -2313,8 +2315,8 @@ namespace Bot.ChromeNs
             var data = new Bot.Knowledge.ClipboardKnowledgeData { Text = text };
             var service = new Bot.Knowledge.KnowledgeV2SmartImportService();
             var imported = await service.ImportAsync(
-                seller, state.Shop.ShopKey, data, timeout, CancellationToken.None, null,
-                progress => Log.Info("Bot Web V2智能导入: command=" + commandId + ", shop=" + state.Shop.ShopKey + ", " + Safe(progress, 260)));
+                seller, state.Shop.ShopId, data, timeout, CancellationToken.None, null,
+                progress => Log.Info("Bot Web V2智能导入: command=" + commandId + ", shop=" + state.Shop.ShopId + ", " + Safe(progress, 260)));
             return new JObject
             {
                 ["import_id"] = imported.ImportId,
@@ -2322,7 +2324,7 @@ namespace Bot.ChromeNs
                 ["added"] = imported.Added,
                 ["duplicate_skipped"] = imported.DuplicateSkipped,
                 ["text_chars"] = imported.TextChars,
-                ["shop_key"] = state.Shop.ShopKey
+                ["shop_key"] = state.Shop.ShopId
             };
         }
 
