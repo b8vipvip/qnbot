@@ -1537,9 +1537,6 @@ namespace Bot.ChromeNs
                     ["captured_message_signature_limit"] = MaxCapturedMessageSignaturesAcrossShops,
                     ["pending_command_result_count"] = state.PendingCommandResults.Count,
                     ["sync_in_progress"] = state.Syncing != 0,
-                ["authorization_retry_after_utc"] = state.AuthorizationRetryAfterUtc == DateTime.MinValue
-                    ? string.Empty : state.AuthorizationRetryAfterUtc.ToUniversalTime().ToString("o"),
-                ["authorization_sync_error"] = Safe(state.AuthorizationSyncError, 240),
                     ["message_sync_enabled"] = state.MessageSyncEnabled,
                     ["manual_reply_enabled"] = state.AllowManualReply,
                     ["remote_pause"] = state.RemotePause,
@@ -2231,6 +2228,9 @@ namespace Bot.ChromeNs
                 ["pending_message_bytes"] = GetPendingMessageBytes(state),
                 ["pending_command_result_count"] = state.PendingCommandResults.Count,
                 ["sync_in_progress"] = state.Syncing != 0,
+                ["authorization_retry_after_utc"] = state.AuthorizationRetryAfterUtc == DateTime.MinValue
+                    ? string.Empty : state.AuthorizationRetryAfterUtc.ToUniversalTime().ToString("o"),
+                ["authorization_sync_error"] = Safe(state.AuthorizationSyncError, 240),
                 ["message_sync_enabled"] = state.MessageSyncEnabled,
                 ["manual_reply_enabled"] = state.AllowManualReply,
                 ["effective_auto_reply_enabled"] = Params.Robot.GetIsAutoReply() && !state.RemotePause,
