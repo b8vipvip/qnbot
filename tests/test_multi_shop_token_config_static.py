@@ -388,4 +388,4 @@ def test_windows_shop_settings_separates_local_credential_presence_from_server_a
     assert '"本机凭据：已保存 ShopAccessKey｜指纹 "' in ui
     assert 'ShopTokenBindingService.GetStatusText(_shop)' in ui
     assert '"服务端授权状态：" + serverStatus' in ui
-    assert '"本机已保存凭据不代表服务端已授权；以服务端验证结果为准。"' in ui
+    assert '"。本机已保存凭据不代表服务端已授权；以服务端验证结果为准。"' in ui
