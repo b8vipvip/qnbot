@@ -348,10 +348,13 @@ namespace Bot.Options
                     var attachedSeller = exactQn == null || exactQn.Seller == null
                         ? (shop.SellerNick ?? string.Empty).Trim()
                         : (exactQn.Seller.Nick ?? string.Empty).Trim();
-                    // An attached ShopContext is an exact identity. Accept either its
-                    // live seller nickname or the exact ShopId supplied by a scoped
-                    // caller; never re-resolve that ShopId as a nickname.
+                    // The attached ShopContext is already an exact ShopId authority.
+                    // Accept its live seller nickname, display label, or exact ShopId as
+                    // presentation aliases, but keep using this same context; never resolve
+                    // a display label/nickname into a different shop.
+                    var displayName = (shop.DisplayName ?? string.Empty).Trim();
                     var sellerMatches = string.Equals(attachedSeller, seller, StringComparison.Ordinal)
+                        || string.Equals(displayName, seller, StringComparison.Ordinal)
                         || string.Equals(shop.ShopId, seller, StringComparison.Ordinal);
                     if (!sellerMatches && !shop.HasStableSellerId && attachedSeller.Length > 0)
                         sellerMatches = string.Equals(
