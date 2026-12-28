@@ -45,6 +45,8 @@ namespace Bot.ChromeNs
         public string ModelQuestion { get; private set; }
         public int Version { get; private set; }
         public long SessionGeneration { get; private set; }
+        // One opaque identifier follows a coalesced buyer burst through processing and delivery logs.
+        public string CorrelationId { get; private set; }
         public bool InputOverflow { get; private set; }
         public string InputOverflowReason { get; private set; }
 
@@ -86,6 +88,7 @@ namespace Bot.ChromeNs
             SellerNick = sellerNick ?? string.Empty;
             BuyerNick = buyerNick ?? string.Empty;
             Version = version;
+            CorrelationId = Guid.NewGuid().ToString("N");
             Items = (items ?? new BuyerMessageBurstItem[0])
                 .Where(x => x != null)
                 .OrderBy(x => x.SortValue <= 0 ? x.ReceivedAt.Ticks : x.SortValue)
