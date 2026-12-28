@@ -304,6 +304,13 @@ namespace Bot.ChromeNs
         private static void Qn_EvSellerSwitched(object sender, SellerSwitchedEventArgs e)
         {
             var qn = sender as QN;
+            // A programmatic openChat can also emit onChatDlgActive. It is not foreground
+            // proof and must not seed a provisional active shop when no seller is elected.
+            if (e != null && e.IsProgrammatic)
+            {
+                ActiveShopSessionRegistry.ReassertCurrent("programmatic-seller-switched");
+                return;
+            }
             ActiveShopSessionRegistry.ObserveChatDialogActive(qn, "onChatDlgActive");
             EnsureQn(qn, true);
             ActiveShopSessionRegistry.ReassertCurrent("seller-switched-complete");
