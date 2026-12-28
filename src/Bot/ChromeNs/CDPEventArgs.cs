@@ -31,6 +31,7 @@ namespace Bot.ChromeNs
     {
         public LocalUser Seller;
         public Conversation Buyer;
+        public bool IsProgrammatic;
     }
 
     public class ShopRobotReceriveNewMessageEventArgs
