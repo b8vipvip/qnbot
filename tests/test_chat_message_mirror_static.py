@@ -259,3 +259,31 @@ def test_same_identity_empty_snapshot_does_not_erase_last_good_message_timeline(
     # A real buyer/shop switch still clears before attempting to render the new identity.
     assert "if (identityChanged)" in refresh
     assert refresh.index("stkDialog.Children.Clear();") < refresh.index("var turns = LoadMessageMirrorTurns")
+
+
+def test_message_mirror_emits_privacy_safe_stage_diagnostics_for_history_and_rendering():
+    mirror = read("src/Bot/AssistWindow/Widget/Robot/CtlRobot.MessageMirror.cs")
+    helper = mirror.split("private static void LogMessageMirrorStage(", 1)[1].split(
+        "private void StartMessageMirror()", 1
+    )[0]
+    request = mirror.split("private async void RequestMessageMirrorHistory(", 1)[1].split(
+        "private void RefreshMessageMirror(", 1
+    )[0]
+    refresh = mirror.split("private void RefreshMessageMirror(bool force)", 1)[1].split(
+        "private static bool SameDisplayedTurn(", 1
+    )[0]
+
+    assert "DiagnosticRef(\"shop\", shopId)" in helper
+    assert "DiagnosticRef(\"seller\", seller)" in helper
+    assert "DiagnosticRef(\"buyer\", buyer)" in helper
+    assert "history-request-start" in request
+    assert "waiting-cdp" in request
+    assert "waiting-conversation-identity" in request
+    assert "waiting-ccode" in request
+    assert "history-request-dispatched" in request
+    assert "history-request-failed" in request
+    assert "identity-bound" in refresh
+    assert "timeline-empty" in refresh
+    assert "timeline-loaded" in refresh
+    assert "turnCount=" in refresh
+    assert "LogMessageMirrorStage(shopId, seller, buyer" in refresh
