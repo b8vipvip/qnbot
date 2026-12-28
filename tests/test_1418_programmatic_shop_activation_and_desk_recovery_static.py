@@ -14,9 +14,10 @@ def test_programmatic_open_chat_cannot_be_used_as_foreground_shop_evidence():
     qn = read("src/Bot/ChromeNs/QN.cs")
 
     assert "public bool IsProgrammatic;" in args
+    assert args.count("public bool IsProgrammatic;") == 2
     assert "ProgrammaticOpenChatUntilUtcTicks" in cdp
     assert "MarkProgrammaticOpenChat(nick);" in cdp
-    assert "IsProgrammatic = IsProgrammaticOpenChatChange(buyerNick)" in cdp
+    assert cdp.count("IsProgrammatic = IsProgrammaticOpenChatChange(buyerNick)") == 2
 
     open_chat = cdp.split("public void OpenChat(string nick)", 1)[1].split(
         "public void SendCoupon", 1
@@ -36,6 +37,11 @@ def test_programmatic_open_chat_cannot_be_used_as_foreground_shop_evidence():
         "public static QN GetByShopIdentity", 1
     )[0]
     assert "if (!e.IsProgrammatic) CurQN = this;" in qn_handler
+
+    seller_handler = qn.split("private void Cdp_EvSellerSwitched", 1)[1].split(
+        "private Task ProcessIncomingMessageAsync", 1
+    )[0]
+    assert "if (!e.IsProgrammatic) CurQN = this;" in seller_handler
 
 
 def test_exact_shop_desk_recovery_runs_before_cached_desk_lookup():
