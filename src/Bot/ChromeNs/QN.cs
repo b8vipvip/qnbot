@@ -1594,7 +1594,12 @@ namespace Bot.ChromeNs
                     throw;
                 }
             }
-            if (!IsBuyerMessage(message)) return Task.CompletedTask;
+            if (!IsBuyerMessage(message))
+            {
+                LogInboundStage(CDP == null ? string.Empty : CDP.ShopId, _seller == null ? string.Empty : _seller.Nick,
+                    message.fromid == null ? string.Empty : message.fromid.nick, "message-not-buyer", "classification=not-buyer");
+                return Task.CompletedTask;
+            }
 
             var sellerNick = message.toid.nick;
             var buyerNick = message.fromid.nick;
@@ -1614,6 +1619,7 @@ namespace Bot.ChromeNs
                 return Task.CompletedTask;
             }
 
+            LogInboundStage(shopKey, sellerNick, buyerNick, "buyer-classified", "messageTextLength=" + (messageText ?? string.Empty).Length);
             string businessMessageKey = string.Empty;
             var businessClaimed = false;
             try
@@ -1641,6 +1647,7 @@ namespace Bot.ChromeNs
                     return Task.CompletedTask;
                 }
                 businessClaimed = true;
+                LogInboundStage(shopKey, sellerNick, buyerNick, "timeline-recorded-and-dedup-claimed", "canonicalKeyPresent=" + (!string.IsNullOrWhiteSpace(canonicalMessageKey)));
                 MarkBuyerMessageObserved(sellerNick, buyerNick);
 
                 OrderPlacedReplyPlan orderPlan;
@@ -1697,6 +1704,7 @@ namespace Bot.ChromeNs
                 Log.Info("买家消息已识别并展示: seller=" + sellerNick + ", buyer=" + buyerNick
                     + ", detectedAt=" + detectedAt.ToString("HH:mm:ss.fff") + ", question=" + displayQuestion);
 
+                LogInboundStage(shopKey, sellerNick, buyerNick, "burst-enqueued", "visionKind=" + (visionDecision == null ? "null" : visionDecision.Kind.ToString()));
                 _buyerMessageBurstCoordinator.Enqueue(new BuyerMessageBurstItem
                 {
                     ShopKey = shopKey,
@@ -2194,22 +2202,45 @@ namespace Bot.ChromeNs
             if (ctl != null) ctl.SetSkipped(note);
         }
 
+        private static void LogInboundStage(string shopId, string seller, string buyer, string stage, string detail)
+        {
+            Log.Info("千牛买家入站阶段: shopRef="
+                + MyWebSocketServer.DiagnosticRef("shop", shopId)
+                + ", sellerRef=" + MyWebSocketServer.DiagnosticRef("seller", seller)
+                + ", buyerRef=" + MyWebSocketServer.DiagnosticRef("buyer", buyer)
+                + ", stage=" + (stage ?? string.Empty)
+                + ", detail=" + (detail ?? string.Empty));
+        }
+
         private async void Cdp_EvRecieveNewMessage(object sender, RecieveNewMessageEventArgs e)
         {
-            if (e == null || string.IsNullOrWhiteSpace(e.Message)) return;
+            if (e == null || string.IsNullOrWhiteSpace(e.Message))
+            {
+                LogInboundStage(CDP == null ? string.Empty : CDP.ShopId, _seller == null ? string.Empty : _seller.Nick, string.Empty, "event-empty", "payloadPresent=false");
+                return;
+            }
             var sourceClient = sender as CDPClient;
             var sourceServer = MyWebSocketServer.WSocketSvrInst;
-            if (sourceClient == null || !ReferenceEquals(CDP, sourceClient)) return;
+            if (sourceClient == null || !ReferenceEquals(CDP, sourceClient))
+            {
+                LogInboundStage(sourceClient == null ? string.Empty : sourceClient.ShopId, _seller == null ? string.Empty : _seller.Nick, string.Empty, "event-source-rejected", "sourceIsCurrentCdp=false");
+                return;
+            }
             ShopContext shop;
             try { shop = ShopContextLocator.ResolveRuntimeBySeller(this); }
             catch (Exception ex)
             {
+                LogInboundStage(sourceClient.ShopId, _seller == null ? string.Empty : _seller.Nick, string.Empty, "shop-resolution-failed", ex.GetType().Name);
                 Log.ErrorWithMaxCount("千牛消息处理因无法确认源店铺而停止: " + ex.Message, 10);
                 return;
             }
 
             if (shop == null || !IsRemoteEchoSessionCurrent(sourceClient, sourceServer, shop.ShopKey))
+            {
+                LogInboundStage(shop == null ? sourceClient.ShopId : shop.ShopId, _seller == null ? string.Empty : _seller.Nick, string.Empty, "authority-rejected", "shopOrSessionNotAuthoritative=true");
                 return;
+            }
+            LogInboundStage(shop.ShopId, _seller == null ? string.Empty : _seller.Nick, string.Empty, "event-accepted", "payloadLength=" + e.Message.Length);
 
             using (ShopSettingsScope.Enter(shop))
             {
@@ -2218,7 +2249,11 @@ namespace Bot.ChromeNs
             {
                 // The transport checked authority when it raised the event. Its
                 // continuation may have queued behind our gate while CDP was rebound.
-                if (!IsRemoteEchoSessionCurrent(sourceClient, sourceServer, shop.ShopKey)) return;
+                if (!IsRemoteEchoSessionCurrent(sourceClient, sourceServer, shop.ShopKey))
+                {
+                    LogInboundStage(shop.ShopId, _seller == null ? string.Empty : _seller.Nick, string.Empty, "authority-expired-after-gate", "sessionNoLongerAuthoritative=true");
+                    return;
+                }
                 var observers = EvRecieveNewMessage;
                 if (observers != null)
                 {
@@ -2235,6 +2270,7 @@ namespace Bot.ChromeNs
                 var chatRes = JsonConvert.DeserializeObject<ChatResponse>(e.Message);
                 if (chatRes == null || chatRes.result == null)
                 {
+                    LogInboundStage(shop.ShopId, _seller == null ? string.Empty : _seller.Nick, string.Empty, "payload-parse-failed", "resultPresent=false");
                     Log.Error("收到新消息但无法解析: payloadLength=" + ((e == null || e.Message == null) ? 0 : e.Message.Length));
                     return;
                 }
@@ -2243,6 +2279,7 @@ namespace Bot.ChromeNs
                     .Where(m => m != null)
                     .OrderBy(IncomingMessageSafety.GetSortValue)
                     .ToList();
+                LogInboundStage(shop.ShopId, _seller == null ? string.Empty : _seller.Nick, string.Empty, "payload-parsed", "messageCount=" + messages.Count);
 
                 // 同一批次和随后几秒到达的消息全部进入按买家隔离的聚合器。
                 // 聚合器只在买家停止输入后生成一次答案，不再丢弃较早的短片段。
@@ -2252,6 +2289,9 @@ namespace Bot.ChromeNs
                     if (!IsRemoteEchoSessionCurrent(sourceClient, sourceServer, shop.ShopKey)) break;
                     try
                     {
+                        LogInboundStage(shop.ShopId, _seller == null ? string.Empty : _seller.Nick,
+                            message == null || message.fromid == null ? string.Empty : message.fromid.nick,
+                            "message-dispatched", "sort=" + IncomingMessageSafety.GetSortValue(message));
                         var processingTask = ProcessIncomingMessageAsync(message);
                         if (processingTask != null && !processingTask.IsCompleted)
                         {
