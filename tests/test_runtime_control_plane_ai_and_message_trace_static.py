@@ -163,3 +163,14 @@ def test_message_trace_uses_canonical_shop_id_for_shop_context_scope_and_headers
     assert 'request.Headers.TryAddWithoutValidation("X-Shop-Key", uploadShop.ShopId)' in source
     assert "uploadShop.ShopKey" not in source
     assert "shop.ShopKey" not in source
+
+
+
+def test_generated_shop_ai_proxy_is_recognized_and_keeps_shop_proxy_route():
+    source = read("src/Bot/ChromeNs/MyOpenAI.cs")
+    assert 'string.Equals(endpoint.Type, "ControlPlane", StringComparison.OrdinalIgnoreCase)' in source
+    assert 'endpoint.BaseUrl.IndexOf("/api/runtime/v1/ai-proxy/", StringComparison.OrdinalIgnoreCase) >= 0' in source
+    assert 'Url = endpoint.BaseUrl != null' in source
+    assert 'Url = rejected.Url' in source
+    assert 'request.Headers.TryAddWithoutValidation("X-Shop-Id", authority.Shop.ShopId)' in source
+    assert 'request.Headers.TryAddWithoutValidation("X-Shop-Key", authority.Shop.ShopId)' in source
