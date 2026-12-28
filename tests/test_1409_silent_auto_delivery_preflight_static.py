@@ -197,3 +197,22 @@ def test_fulfillment_buyer_identity_cache_bounds_retained_ids_and_keeps_fresh_en
     cap = admit.index("AutoDeliveryBuyerIdentityCache.Count >= AutoDeliveryBuyerIdentityCacheMaxEntries")
     assert admit.index("lock (AutoDeliveryBuyerIdentityCacheSync)") < cap < admit.index("AutoDeliveryBuyerIdentityCache[key] =")
     assert "!AutoDeliveryBuyerIdentityCache.ContainsKey(key)) return;" in admit
+
+
+def test_auto_delivery_buyer_identity_resolution_emits_privacy_safe_cardinality_diagnostics():
+    src = read("src/Bot/ChromeNs/VirtualGoodsAutoDelivery.cs")
+    identity = src[src.index("private async Task<string> ResolveAutoDeliverySecurityBuyerUidAsync"):
+                   src.index("private static void SweepExpiredAutoDeliveryBuyerIdentities")]
+
+    assert "虚拟商品自动发货买家身份解析暂缓" in identity
+    assert "虚拟商品自动发货买家身份解析成功" in identity
+    assert "searchAccounts=" in identity
+    assert "aliasMatches=" in identity
+    assert "distinctEncryptedIds=" in identity
+    assert "no-unique-encrypted-id" in identity
+    assert "ambiguous-encrypted-id" in identity
+    assert "DiagnosticRef(\"shop\", shopKey)" in identity
+    assert "DiagnosticRef(\"seller\", seller)" in identity
+    assert "DiagnosticRef(\"buyer\", buyer)" in identity
+    assert "EncryptAccountId" in identity
+    assert "secureIds[0]" in identity
