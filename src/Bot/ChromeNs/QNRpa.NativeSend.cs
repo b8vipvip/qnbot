@@ -462,8 +462,11 @@ namespace Bot.ChromeNs
             Action<SendDeliveryWatchdog.CapturedPhysicalSend> recordAttempt, CancellationToken cancellationToken)
         {
             if (_sendMessageButton == null && _sendMessageButtonRect.IsEmpty) return false;
+            // Give the exact ShopId/session recovery path a chance before consulting
+            // the cached seller->Desk mapping; otherwise a missing cache prevents recovery.
+            if (!EnsureSellerDeskBinding(false)) return false;
             var desk = ResolveSellerDesk();
-            if (desk == null || !EnsureSellerDeskBinding(false)) return false;
+            if (desk == null) return false;
 
             desk.BringTop();
             Thread.Sleep(100);
