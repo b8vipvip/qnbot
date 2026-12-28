@@ -22,6 +22,10 @@ namespace Bot.ChromeNs
     {
         public LocalUser Seller;
         public Conversation Buyer;
+        // Programmatic application.openChat may emit the same event as a user click.
+        // It updates this shop's buyer context but is not evidence that its WebView
+        // or native Desk is the foreground seller.
+        public bool IsProgrammatic;
     }
     public class SellerSwitchedEventArgs
     {
