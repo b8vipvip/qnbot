@@ -110,3 +110,23 @@ def test_manual_reply_progress_trace_is_written_by_the_canonical_message_observe
     assert "MessageProcessingTraceService.RecordFailure(seller, buyer, detail, shopKey, entry.TurnKey);" in progress
     assert "MessageProcessingTraceService.RecordCancelled(seller, buyer, detail, shopKey, entry.TurnKey);" in progress
 
+
+
+def test_manual_comparison_requires_real_ai_or_knowledge_v2_answer_provenance():
+    source = text("src/Bot/ChromeNs/KnowledgeLearningService.cs")
+    observer = source[
+        source.index("public static void ObserveManualReplyForLearning("):
+        source.index("public static bool TryTakeSendBlock(")
+    ]
+    helper = source.split("private static bool IsComparableBotAnswerSource(", 1)[1].split(
+        "public static bool TryTakeSendBlock(", 1
+    )[0]
+    assert "ResolveAnswerSource(seller, buyer, question, candidateAnswer)" in observer
+    assert "IsComparableBotAnswerSource(candidateSource)" in observer
+    assert "if (!sameAsCandidate && comparableBotSource)" in observer
+    assert "if (!comparableBotSource)" in observer
+    assert '"AI生成"' in helper
+    assert '"Knowledge V2直答"' in helper
+    assert '"首条咨询固定回复"' not in helper
+    assert '"短语直答"' not in helper
+    assert '"下单后自动回复"' not in helper
