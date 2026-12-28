@@ -208,6 +208,7 @@ namespace Bot.AssistWindow.Widget.Robot
                         current.TargetId);
                     if (!BuyerIdentityAliasService.AreEquivalent(seller, current.Nick, buyer))
                     {
+                        SetMessageMirrorStatus("当前千牛会话已切换，已阻止跨买家历史同步");
                         Log.Info("千牛镜像历史刷新已取消：当前会话已切换，避免跨买家历史串入。");
                         return;
                     }
@@ -228,11 +229,16 @@ namespace Bot.AssistWindow.Widget.Robot
                     }
 
                     var activeQn = ResolveMessageMirrorQn();
-                    if (activeQn == null || activeQn.Seller == null || activeQn.Buyer == null) return;
+                    if (activeQn == null || activeQn.Seller == null || activeQn.Buyer == null)
+                    {
+                        SetMessageMirrorStatus("当前权威会话暂不可用，已暂停历史同步");
+                        return;
+                    }
                     var activeShopId = ShopIdentityResolver.Resolve(activeQn.Seller).ShopId;
                     if (!string.Equals(activeShopId, shop.ShopId, StringComparison.Ordinal)
                         || !BuyerIdentityAliasService.AreEquivalent(seller, activeQn.Buyer.Nick, buyer))
                     {
+                        SetMessageMirrorStatus("权威店铺或买家身份不匹配，已阻止跨会话同步");
                         return;
                     }
 
