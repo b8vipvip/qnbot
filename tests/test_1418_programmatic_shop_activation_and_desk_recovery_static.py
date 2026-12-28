@@ -16,6 +16,8 @@ def test_programmatic_open_chat_cannot_be_used_as_foreground_shop_evidence():
     assert "public bool IsProgrammatic;" in args
     assert args.count("public bool IsProgrammatic;") == 2
     assert "ProgrammaticOpenChatUntilUtcTicks" in cdp
+    assert "ProgrammaticOpenChatSessionUntilUtcTicks" in cdp
+    assert "IsProgrammaticOpenChatSessionSwitch()" in cdp
     assert "MarkProgrammaticOpenChat(nick);" in cdp
     assert cdp.count("IsProgrammatic = IsProgrammaticOpenChatChange(buyerNick)") == 2
 
