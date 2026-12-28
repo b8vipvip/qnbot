@@ -103,6 +103,7 @@ def test_fresh_actual_problem_can_prepare_fixed_reply_with_full_message_metadata
     assert "public static bool TryPrepare(" in service
     assert 'decision.MessageLabel, "历史消息"' in service
     assert "FirstInquiryFixedReplyService.TryPrepare(" in router
+    assert "ParallelReplyRelevanceGate.IsGreetingOnly(firstQuestion)" in router
     prepare = router.index("FirstInquiryFixedReplyService.TryPrepare(")
     ordinary_text = router.index("if (safetyDecision.ShouldCallAi)", prepare)
     image_route = router.index('if (!string.Equals(safetyDecision.MessageLabel, "[图片]"', ordinary_text)
@@ -114,7 +115,10 @@ def test_fresh_actual_problem_can_prepare_fixed_reply_with_full_message_metadata
     assert "shopKey" in prepare_call
     assert "IncomingMessageSafety.GetDisplayText(message, text)" in router
     assert "Kind = VisionDecisionKind.Text" in router[prepare:ordinary_text]
-    assert "随后同一实际问题继续进入正常文本回复处理" in router
+    assert "纯问候命中首条咨询固定回复；实质性问题不发送固定欢迎语。" in router
+    actual_problem = service[service.index("internal static bool IsActualProblemMessage"):service.index("internal static bool IsActualProblemText")]
+    assert "ParallelReplyRelevanceGate.IsGreetingOnly(currentQuestion)" in actual_problem
+    assert "return ParallelReplyRelevanceGate.IsGreetingOnly(rawText) || IsActualProblemText(rawText);" in actual_problem
     assert "首条咨询固定回复已预留" in service
     assert "actualProblem=true" in service
 
