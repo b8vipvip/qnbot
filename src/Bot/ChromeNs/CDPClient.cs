@@ -41,6 +41,8 @@ namespace Bot.ChromeNs
             new ConcurrentDictionary<string, string>(StringComparer.Ordinal);
         private static readonly ConcurrentDictionary<string, long> ProgrammaticOpenChatUntilUtcTicks =
             new ConcurrentDictionary<string, long>(StringComparer.Ordinal);
+        private static readonly ConcurrentDictionary<string, long> ProgrammaticOpenChatSessionUntilUtcTicks =
+            new ConcurrentDictionary<string, long>(StringComparer.Ordinal);
         private static readonly TimeSpan ProgrammaticOpenChatEvidenceWindow = TimeSpan.FromSeconds(12);
         private static readonly object PreferredShopSessionSync = new object();
         private static readonly AsyncLocal<string> ForwardedInboundSourceSession = new AsyncLocal<string>();
@@ -805,6 +807,7 @@ namespace Bot.ChromeNs
                     Seller = localUser.LoginID,
                     Buyer = localUser.Conversation,
                     IsProgrammatic = IsProgrammaticOpenChatChange(buyerNick)
+                        || IsProgrammaticOpenChatSessionSwitch()
                 });
             }
         }
@@ -1015,9 +1018,13 @@ namespace Bot.ChromeNs
 
         private static void MarkProgrammaticOpenChatForSession(string sessionId, string buyerNick, DateTime now)
         {
+            sessionId = (sessionId ?? string.Empty).Trim();
             var key = ProgrammaticOpenChatKey(sessionId, buyerNick);
+            var expires = now.Add(ProgrammaticOpenChatEvidenceWindow).Ticks;
             if (key.Length > 0)
-                ProgrammaticOpenChatUntilUtcTicks[key] = now.Add(ProgrammaticOpenChatEvidenceWindow).Ticks;
+                ProgrammaticOpenChatUntilUtcTicks[key] = expires;
+            if (sessionId.Length > 0)
+                ProgrammaticOpenChatSessionUntilUtcTicks[sessionId] = expires;
         }
 
         private void MarkProgrammaticOpenChat(string buyerNick)
@@ -1031,7 +1038,8 @@ namespace Bot.ChromeNs
             if (target != null && !ReferenceEquals(target, this))
                 MarkProgrammaticOpenChatForSession(target.SessionId, buyerNick, now);
 
-            if (ProgrammaticOpenChatUntilUtcTicks.Count > 1024)
+            if (ProgrammaticOpenChatUntilUtcTicks.Count > 1024
+                || ProgrammaticOpenChatSessionUntilUtcTicks.Count > 1024)
             {
                 var currentTicks = now.Ticks;
                 foreach (var pair in ProgrammaticOpenChatUntilUtcTicks)
@@ -1040,7 +1048,25 @@ namespace Bot.ChromeNs
                         long ignored;
                         ProgrammaticOpenChatUntilUtcTicks.TryRemove(pair.Key, out ignored);
                     }
+                foreach (var pair in ProgrammaticOpenChatSessionUntilUtcTicks)
+                    if (pair.Value < currentTicks)
+                    {
+                        long ignored;
+                        ProgrammaticOpenChatSessionUntilUtcTicks.TryRemove(pair.Key, out ignored);
+                    }
             }
+        }
+
+        private bool IsProgrammaticOpenChatSessionSwitch()
+        {
+            var sessionId = (SessionId ?? string.Empty).Trim();
+            if (sessionId.Length == 0) return false;
+            long until;
+            if (!ProgrammaticOpenChatSessionUntilUtcTicks.TryGetValue(sessionId, out until)) return false;
+            if (until >= DateTime.UtcNow.Ticks) return true;
+            long ignored;
+            ProgrammaticOpenChatSessionUntilUtcTicks.TryRemove(sessionId, out ignored);
+            return false;
         }
 
         private bool IsProgrammaticOpenChatChange(string buyerNick)
