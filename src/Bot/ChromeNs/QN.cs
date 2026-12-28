@@ -1735,6 +1735,12 @@ namespace Bot.ChromeNs
             var burst = lease == null ? null : lease.Burst;
             if (burst == null || burst.Items.Count < 1) return;
 
+            Log.Info("买家消息批次开始: trace=" + burst.CorrelationId
+                + ", shopRef=" + MyWebSocketServer.DiagnosticRef("shop", burst.ShopKey)
+                + ", generation=" + burst.SessionGeneration
+                + ", itemCount=" + burst.Items.Count
+                + ", vision=" + (burst.LatestVisionItem != null));
+
             if (burst.InputOverflow)
             {
                 if (!lease.IsCurrent) return;
@@ -1787,8 +1793,10 @@ namespace Bot.ChromeNs
                 detectedAt,
                 burst.ShopKey);
             var aiStartedAt = DateTime.Now;
-            Log.Info("文本回复开始: buyer=" + burst.BuyerNick + ", queueMs="
-                + Math.Max(0, (long)(aiStartedAt - detectedAt).TotalMilliseconds));
+            Log.Info("文本回复开始: trace=" + burst.CorrelationId
+                + ", shopRef=" + MyWebSocketServer.DiagnosticRef("shop", burst.ShopKey)
+                + ", generation=" + burst.SessionGeneration
+                + ", queueMs=" + Math.Max(0, (long)(aiStartedAt - detectedAt).TotalMilliseconds));
 
             string answer;
             var usedFirstInquiryFixedReply = FirstInquiryFixedReplyService.TryResolve(
@@ -1806,8 +1814,8 @@ namespace Bot.ChromeNs
                     burst.CombinedQuestion,
                     answer,
                     "首条咨询固定回复");
-                Log.Info("首条咨询固定回复已命中，跳过AI调用: seller=" + burst.SellerNick
-                    + ", buyer=" + burst.BuyerNick);
+                Log.Info("首条咨询固定回复已命中，跳过AI调用: trace=" + burst.CorrelationId
+                    + ", shopRef=" + MyWebSocketServer.DiagnosticRef("shop", burst.ShopKey));
             }
             else
             {
@@ -1826,6 +1834,9 @@ namespace Bot.ChromeNs
 
             if (!usedFirstInquiryFixedReply)
             {
+                Log.Info("文本AI处理返回: trace=" + burst.CorrelationId
+                    + ", answerPresent=" + !string.IsNullOrWhiteSpace(answer)
+                    + ", answerIsError=" + (!string.IsNullOrWhiteSpace(answer) && answer.StartsWith("错误：", StringComparison.Ordinal)));
                 var deduplication = ReplyDeduplicationService.EnsureDistinct(
                     burst.SellerNick,
                     burst.BuyerNick,
@@ -1873,7 +1884,8 @@ namespace Bot.ChromeNs
                 answerReadyAt,
                 burst.ShopKey);
             BotRuntimeStats.RecordDisplayedAnswer(autoSend);
-            Log.Info("文本答案已生成: buyer=" + burst.BuyerNick
+            Log.Info("文本答案已生成: trace=" + burst.CorrelationId
+                + ", answerSource=" + (answerSource ?? string.Empty)
                 + ", aiMs=" + Math.Max(0, (long)(answerReadyAt - aiStartedAt).TotalMilliseconds)
                 + ", totalToAnswerMs=" + Math.Max(0, (long)(answerReadyAt - detectedAt).TotalMilliseconds));
 
@@ -1907,6 +1919,8 @@ namespace Bot.ChromeNs
                     out latestReason, false, burst.ShopKey);
                 return shouldSend;
             };
+            Log.Info("文本物理发送开始: trace=" + burst.CorrelationId
+                + ", generation=" + burst.SessionGeneration);
             var sendOk = await SendTextWithRetryAsync(
                 burst.BuyerNick, answer, 1, lease.CancellationToken, preSendGuard);
             var sendCancelled = !sendOk && rpa != null && rpa.LastSendWasCancelled;
@@ -1952,8 +1966,10 @@ namespace Bot.ChromeNs
                     : sendCancelled ? "未发送：发送前会话状态门禁已取消"
                     : "发送失败：" + sendFailureReason);
             }
-            Log.Info("文本真实流程完成: buyer=" + burst.BuyerNick + ", success=" + sendOk
+            Log.Info("文本真实流程完成: trace=" + burst.CorrelationId
+                + ", success=" + sendOk
                 + ", cancelled=" + sendCancelled
+                + ", indeterminate=" + sendIsIndeterminate
                 + ", totalMs=" + Math.Max(0, (long)(DateTime.Now - detectedAt).TotalMilliseconds));
             if (sendCancelled)
                 ResponseProgressTracker.Cancel(
@@ -1990,7 +2006,14 @@ namespace Bot.ChromeNs
                 CombinedQuestion = burst.CombinedQuestion,
                 DeferLearningUntilDelivered = true
             };
+            Log.Info("视觉AI处理开始: trace=" + burst.CorrelationId
+                + ", generation=" + burst.SessionGeneration
+                + ", messageRef=" + MyWebSocketServer.DiagnosticRef("message", visionItem.MessageKey));
             var result = await _visionRequestService.ExecuteAsync(task, CancellationToken.None);
+            Log.Info("视觉AI处理返回: trace=" + burst.CorrelationId
+                + ", success=" + (result != null && result.Success)
+                + ", answerPresent=" + (result != null && !string.IsNullOrWhiteSpace(result.Answer))
+                + ", latencyMs=" + (result == null ? -1 : result.LatencyMs));
             if (!lease.IsCurrent)
             {
                 Log.Info("买家在视觉AI生成期间发送了新消息，旧视觉草稿已作废。buyer=" + burst.BuyerNick);
@@ -2040,7 +2063,8 @@ namespace Bot.ChromeNs
                 answerReadyAt,
                 burst.ShopKey);
             BotRuntimeStats.RecordDisplayedAnswer(autoSend);
-            Log.Info("视觉答案已生成: buyer=" + burst.BuyerNick
+            Log.Info("视觉答案已生成: trace=" + burst.CorrelationId
+                + ", answerSource=" + source
                 + ", totalToAnswerMs=" + Math.Max(0, (long)(answerReadyAt - detectedAt).TotalMilliseconds)
                 + ", visionApiMs=" + result.LatencyMs);
             if (!autoSend)
