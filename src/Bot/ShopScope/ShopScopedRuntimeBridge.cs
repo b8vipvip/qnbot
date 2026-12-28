@@ -147,7 +147,7 @@ namespace Bot.ShopScope
             {
                 Log.Info("程序化openChat引发onConversationChange，仅更新本店买家，不作为活动店铺焦点证明: seller="
                     + eventSeller + ", shopRef=" + MyWebSocketServer.DiagnosticRef("shop",
-                        ShopContextLocator.ResolveRuntimeBySeller(qn).ShopId)
+                        qn.CDP == null ? string.Empty : qn.CDP.ShopId)
                     + ", sessionRef=" + MyWebSocketServer.DiagnosticRef("session", sessionId)
                     + ", buyer=" + buyer);
                 return;
