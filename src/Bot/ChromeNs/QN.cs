@@ -1524,7 +1524,9 @@ namespace Bot.ChromeNs
                 return;
             }
             Seller = e.Seller;
-            CurQN = this;
+            // A programmatic application.openChat may emit onChatDlgActive from a
+            // background WebView. Update this QN only; never steal the global current-shop pointer.
+            if (!e.IsProgrammatic) CurQN = this;
             Buyer = e.Buyer;
             SetActiveConversationByNick(e.Seller.Nick, e.Buyer == null ? string.Empty : e.Buyer.Nick, "sellerSwitched");
 
