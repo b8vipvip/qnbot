@@ -120,3 +120,15 @@ def test_pre_send_active_shop_mismatch_is_deferred_until_real_foreground_proof()
     assert "recoveryWaitForActiveSeller = owner != null && owner.LastSendWasActiveSellerDeferred" in qn
     assert "WaitForActiveSellerSessionAsync(callerToken, remainingWait)" in qn
     assert "目标店铺前台证明恢复后" in qn
+
+
+def test_programmatic_chat_active_event_cannot_seed_provisional_active_shop():
+    coordinator = read("src/Bot/ChromeNs/MultiShopRuntimeSessionCoordinator.cs")
+    handler = coordinator.split("private static void Qn_EvSellerSwitched", 1)[1].split(
+        "private static void Qn_EvBuyerSwitched", 1
+    )[0]
+    assert "if (e != null && e.IsProgrammatic)" in handler
+    assert handler.index("if (e != null && e.IsProgrammatic)") < handler.index(
+        "ObserveChatDialogActive("
+    )
+    assert 'ReassertCurrent("programmatic-seller-switched")' in handler
