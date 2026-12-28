@@ -290,3 +290,31 @@ def test_raw_inbound_source_survives_gate_only_while_same_shop_session_is_curren
     loop = receive.index("foreach (var message in messages)")
     assert loop < receive.index(check, loop) < receive.index("ProcessIncomingMessageAsync(message);")
     assert receive.index("finally") < receive.index("_incomingMessageGate.Release();")
+
+
+def test_live_qianniu_ingress_has_privacy_safe_stage_diagnostics():
+    qn = read("src/Bot/ChromeNs/QN.cs")
+    helper = qn.split("private static void LogInboundStage(", 1)[1].split(
+        "private async void Cdp_EvRecieveNewMessage", 1
+    )[0]
+    receive = qn.split("private async void Cdp_EvRecieveNewMessage", 1)[1].split(
+        "private async Task ObserveInboundProcessingAsync", 1
+    )[0]
+    ingress = qn.split("private Task ProcessIncomingMessageAsync", 1)[1].split(
+        "private async Task ProcessBuyerBurstAsync", 1
+    )[0]
+
+    assert "DiagnosticRef(\"shop\", shopId)" in helper
+    assert "DiagnosticRef(\"seller\", seller)" in helper
+    assert "DiagnosticRef(\"buyer\", buyer)" in helper
+    assert "event-source-rejected" in receive
+    assert "shop-resolution-failed" in receive
+    assert "authority-rejected" in receive
+    assert "authority-expired-after-gate" in receive
+    assert "payload-parse-failed" in receive
+    assert "payload-parsed" in receive
+    assert "message-dispatched" in receive
+    assert "message-not-buyer" in ingress
+    assert "buyer-classified" in ingress
+    assert "timeline-recorded-and-dedup-claimed" in ingress
+    assert "burst-enqueued" in ingress
