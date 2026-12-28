@@ -50,6 +50,7 @@ namespace Bot.ChromeNs
     {
         public string BaseUrl { get; set; }
         public string ApiKey { get; set; }
+        public string ShopId { get; set; }
         public string Source { get; set; }
     }
 
@@ -233,6 +234,11 @@ namespace Bot.ChromeNs
                     using (var content = new ByteArrayContent(imageBytes))
                     {
                         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", endpoint.ApiKey);
+                        if (!string.IsNullOrWhiteSpace(endpoint.ShopId))
+                        {
+                            request.Headers.TryAddWithoutValidation("X-Shop-Id", endpoint.ShopId);
+                            request.Headers.TryAddWithoutValidation("X-Shop-Key", endpoint.ShopId);
+                        }
                         request.Headers.TryAddWithoutValidation("Accept", "application/json");
                         request.Headers.TryAddWithoutValidation("User-Agent", "qianniu-bot/server-ocr");
                         request.Headers.TryAddWithoutValidation("X-Image-Sha256", sha256);
@@ -415,6 +421,7 @@ namespace Bot.ChromeNs
                             {
                                 BaseUrl = serverUrl,
                                 ApiKey = token.Trim(),
+                                ShopId = shop.ShopId,
                                 Source = "shop-control-plane"
                             };
                         }
@@ -437,6 +444,7 @@ namespace Bot.ChromeNs
                     {
                         BaseUrl = endpoint.BaseUrl,
                         ApiKey = endpoint.ApiKey,
+                        ShopId = shop.ShopId,
                         Source = "legacy-ai-endpoint"
                     };
                 }

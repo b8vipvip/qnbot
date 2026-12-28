@@ -154,9 +154,19 @@ namespace Bot.ChromeNs
 
         private static bool IsControlPlaneEndpoint(AiEndpointConfig endpoint)
         {
-            return endpoint != null
-                && (string.Equals(endpoint.Type, "服务端控制面", StringComparison.OrdinalIgnoreCase)
-                    || string.Equals(endpoint.Id, "control-plane-gateway", StringComparison.OrdinalIgnoreCase));
+            if (endpoint == null) return false;
+            if (string.Equals(endpoint.Type, "服务端控制面", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(endpoint.Id, "control-plane-gateway", StringComparison.OrdinalIgnoreCase))
+                return true;
+
+            // ShopScopedParamBridge materializes a per-shop proxy endpoint in memory.
+            // Its explicit Type is "ControlPlane" and its URL already contains the
+            // authenticated /ai-proxy/{ShopId} route. Treat it as control-plane traffic
+            // so the canonical ShopId headers are attached instead of sending it as a
+            // generic provider request.
+            return string.Equals(endpoint.Type, "ControlPlane", StringComparison.OrdinalIgnoreCase)
+                && endpoint.BaseUrl != null
+                && endpoint.BaseUrl.IndexOf("/api/runtime/v1/ai-proxy/", StringComparison.OrdinalIgnoreCase) >= 0;
         }
 
         private static bool TryResolveRuntimeEndpointAuthority(
@@ -198,7 +208,12 @@ namespace Bot.ChromeNs
             {
                 IsControlPlane = true,
                 Shop = shop,
-                Url = NormalizeBaseUrl(serverUrl.TrimEnd('/') + "/v1"),
+                // The generated shop proxy endpoint must retain its explicit route;
+                // legacy gateway endpoints continue using the server's OpenAI-compatible /v1 route.
+                Url = endpoint.BaseUrl != null
+                    && endpoint.BaseUrl.IndexOf("/api/runtime/v1/ai-proxy/", StringComparison.OrdinalIgnoreCase) >= 0
+                    ? NormalizeBaseUrl(endpoint.BaseUrl)
+                    : NormalizeBaseUrl(serverUrl.TrimEnd('/') + "/v1"),
                 Token = token
             };
             return true;
@@ -230,7 +245,8 @@ namespace Bot.ChromeNs
                 {
                     IsControlPlane = true,
                     Shop = rejected.Shop,
-                    Url = NormalizeBaseUrl(result.ServerUrl.TrimEnd('/') + "/v1"),
+                    // Keep the same endpoint path during same-shop credential recovery.
+                    Url = rejected.Url,
                     Token = result.Token
                 };
                 return true;
