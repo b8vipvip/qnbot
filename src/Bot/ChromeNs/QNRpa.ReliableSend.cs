@@ -151,20 +151,23 @@ namespace Bot.ChromeNs
         {
             _preUpdateChatBrowserRectTime = DateTime.Now;
 
+            // Binding recovery must run before the cache lookup: when the ShopId->HWND
+            // entry was lost, ResolveSellerDesk returns null, while EnsureSellerDeskBinding
+            // can safely reconstruct it from the exact active CDP session and fresh focus proof.
+            if (!EnsureSellerDeskBinding(false))
+            {
+                InvalidateChatControls();
+                SetSendFailure("UIA扫描", "当前客服的 RPA/千牛窗口绑定尚未就绪");
+                BotConnectionDiagnostics.RecordRpaScan(false, false, "seller RPA 未绑定");
+                return false;
+            }
+
             var sellerDesk = ResolveSellerDesk();
             if (sellerDesk == null)
             {
                 InvalidateChatControls();
                 SetSendFailure("UIA扫描", "未找到当前客服唯一对应的千牛接待窗口");
                 BotConnectionDiagnostics.RecordRpaScan(false, false, "seller Desk 未绑定");
-                return false;
-            }
-
-            if (!EnsureSellerDeskBinding(false))
-            {
-                InvalidateChatControls();
-                SetSendFailure("UIA扫描", "当前客服的 RPA/千牛窗口绑定尚未就绪");
-                BotConnectionDiagnostics.RecordRpaScan(false, false, "seller RPA 未绑定");
                 return false;
             }
 
