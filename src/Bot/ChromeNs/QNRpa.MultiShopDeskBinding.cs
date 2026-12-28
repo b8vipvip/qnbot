@@ -5,6 +5,8 @@ using FlaUI.UIA3;
 using System;
 using System.Collections.Concurrent;
 using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 
 namespace Bot.ChromeNs
 {
@@ -138,6 +140,69 @@ namespace Bot.ChromeNs
                         SellerActivationRequestsUtc.TryRemove(pair.Key, out ignored);
                     }
             }
+        }
+
+        internal bool TryDeferUntilTargetSellerActive(string stage)
+        {
+            if (RuntimeShopCount() <= 1 || _qn == null || _qn.CDP == null) return false;
+            string reason;
+            if (ActiveShopSessionRegistry.ValidateNativeSend(_qn, out reason)) return false;
+
+            var recoverable = reason.IndexOf("活动seller不一致", StringComparison.Ordinal) >= 0
+                || reason.IndexOf("WebView焦点证明已过期", StringComparison.Ordinal) >= 0
+                || reason.IndexOf("尚未确认当前活动店铺", StringComparison.Ordinal) >= 0;
+            if (!recoverable) return false;
+
+            RequestSellerActivationForPendingSend(SellerNick, reason);
+            SetSendDeferred(stage, "等待当前店铺取得真实前台/焦点证明；未写入草稿、未执行物理发送。原因：" + reason);
+            LastSendWasActiveSellerDeferred = true;
+            Log.Info("多客服自动回复已安全延期：等待目标店铺真实前台证明后重新校验Generation/买家并发送: seller="
+                + SellerNick + ", shopRef=" + MyWebSocketServer.DiagnosticRef("shop", ResolveShopId())
+                + ", reason=" + reason);
+            return true;
+        }
+
+        internal async Task<bool> WaitForActiveSellerSessionAsync(
+            CancellationToken cancellationToken, TimeSpan timeout)
+        {
+            var shopId = ResolveShopId();
+            var initialClient = _qn == null ? null : _qn.CDP;
+            var sessionId = initialClient == null ? string.Empty : (initialClient.SessionId ?? string.Empty).Trim();
+            var server = MyWebSocketServer.WSocketSvrInst;
+            if (string.IsNullOrWhiteSpace(shopId) || string.IsNullOrWhiteSpace(sessionId)
+                || server == null || !server.IsAuthoritativeShopSession(shopId, sessionId))
+                return false;
+
+            var deadline = DateTime.UtcNow.Add(timeout < TimeSpan.Zero ? TimeSpan.Zero : timeout);
+            while (DateTime.UtcNow < deadline)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var currentClient = _qn == null ? null : _qn.CDP;
+                if (!ReferenceEquals(currentClient, initialClient)
+                    || currentClient == null
+                    || !string.Equals((currentClient.SessionId ?? string.Empty).Trim(), sessionId, StringComparison.Ordinal)
+                    || !string.Equals(ResolveShopId(), shopId, StringComparison.Ordinal)
+                    || !server.IsAuthoritativeShopSession(shopId, sessionId))
+                    return false;
+
+                string reason;
+                if (ActiveShopSessionRegistry.ValidateNativeSend(_qn, out reason)
+                    && EnsureSellerDeskBinding(false)
+                    && ReferenceEquals(_qn.CDP, initialClient)
+                    && server.IsAuthoritativeShopSession(shopId, sessionId))
+                {
+                    Log.Info("目标店铺已取得可验证前台/焦点证明，允许可靠发送流程重新进入并复核买家: shopRef="
+                        + MyWebSocketServer.DiagnosticRef("shop", shopId)
+                        + ", sessionRef=" + MyWebSocketServer.DiagnosticRef("session", sessionId));
+                    return true;
+                }
+
+                await Task.Delay(250, cancellationToken).ConfigureAwait(false);
+            }
+            Log.Info("等待目标店铺前台证明超时；本次自动回复未写入草稿且未执行物理发送: shopRef="
+                + MyWebSocketServer.DiagnosticRef("shop", shopId)
+                + ", sessionRef=" + MyWebSocketServer.DiagnosticRef("session", sessionId));
+            return false;
         }
 
         internal bool EnsureSellerDeskBinding(bool force = false)
