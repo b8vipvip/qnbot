@@ -64,6 +64,21 @@ def test_exact_shop_desk_recovery_runs_before_cached_desk_lookup():
     )[0]
     assert fallback.index("EnsureSellerDeskBinding(false)") < fallback.index("ResolveSellerDesk()")
 
+    image_send = qn.split("private async Task<bool> OpenAndSendImageAsync(", 1)[1].split(
+        "private async Task<bool> TrySendImageViaUiaAsync", 1
+    )[0]
+    assert image_send.index("EnsureSellerDeskBinding(false)") < image_send.index("ResolveSellerDesk()")
+
+    cached_click = qn.split("private bool TryClickCachedSendButtonNow(", 1)[1].split(
+        "private async Task<bool> ", 1
+    )[0]
+    assert cached_click.index("EnsureSellerDeskBinding(false)") < cached_click.index("ResolveSellerDesk()")
+
+    focus_editor = qn.split("public bool FocusEditor()", 1)[1].split(
+        "private void ", 1
+    )[0]
+    assert focus_editor.index("EnsureSellerDeskBinding(false)") < focus_editor.index("ResolveSellerDesk()")
+
 
 def test_background_activation_requests_are_authority_checked_and_rate_limited():
     source = read("src/Bot/ChromeNs/QNRpa.MultiShopDeskBinding.cs")
