@@ -69,6 +69,22 @@ namespace Bot.ChromeNs
         private static bool _hasSystemCpuBaseline;
         private const int SystemSamplePeriodMs = 10000;
 
+        // Memory pressure is telemetry-only in this tranche. Do not trigger GC,
+        // clear user data, or evict active conversation/send state from this monitor.
+        private const long CriticalAvailablePhysicalBytes = 128L * 1024L * 1024L;
+        private const long ElevatedAvailablePhysicalBytes = 256L * 1024L * 1024L;
+        private const long RecoveryAvailablePhysicalBytes = 384L * 1024L * 1024L;
+        private const int CriticalMemoryLoadPercent = 95;
+        private const int ElevatedMemoryLoadPercent = 90;
+        private const int RecoveryMemoryLoadPercent = 85;
+        private const int CriticalEnterSamples = 2;
+        private const int ElevatedEnterSamples = 3;
+        private const int RecoverySamples = 3;
+        private static int _memoryPressureLevel;
+        private static int _memoryPressureCriticalSamples;
+        private static int _memoryPressureElevatedSamples;
+        private static int _memoryPressureRecoverySamples;
+
         [StructLayout(LayoutKind.Sequential)]
         private struct MemoryStatus
         {
@@ -114,12 +130,34 @@ namespace Bot.ChromeNs
                 ThreadPool.GetMaxThreads(out maxWorkers, out maxIo);
                 var gen2 = GC.CollectionCount(2);
                 var previousGen2 = Interlocked.Exchange(ref _lastSystemGen2, gen2);
+                long processPrivateBytes = -1, processWorkingSetBytes = -1, managedHeapBytes = -1;
+                try
+                {
+                    using (var process = Process.GetCurrentProcess())
+                    {
+                        process.Refresh();
+                        processPrivateBytes = process.PrivateMemorySize64;
+                        processWorkingSetBytes = process.WorkingSet64;
+                        managedHeapBytes = GC.GetTotalMemory(false);
+                    }
+                }
+                catch (Exception processError)
+                {
+                    Log.ErrorWithMaxCount("采集Bot进程内存归属指标失败: " + processError.GetType().Name, 5);
+                }
+                if (memoryOk)
+                    UpdateMemoryPressureState(memory.MemoryLoad, (long)memory.AvailPhys,
+                        (long)memory.TotalPhys, processPrivateBytes, processWorkingSetBytes, managedHeapBytes);
                 Log.Info("Windows系统资源采样: cpuPercent=" + cpu.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)
                     + ", memoryLoadPercent=" + (memoryOk ? (long)memory.MemoryLoad : -1L)
                     + ", availablePhysicalMiB=" + (memoryOk ? (long)(memory.AvailPhys / 1048576) : -1L)
                     + ", totalPhysicalMiB=" + (memoryOk ? (long)(memory.TotalPhys / 1048576) : -1L)
                     + ", availableCommitMiB=" + (memoryOk ? (long)(memory.AvailPageFile / 1048576) : -1L)
                     + ", gen2Delta=" + (previousGen2 < 0 ? -1 : Math.Max(0, gen2 - previousGen2))
+                    + ", processPrivateMiB=" + (processPrivateBytes < 0 ? -1 : processPrivateBytes / 1048576)
+                    + ", processWorkingSetMiB=" + (processWorkingSetBytes < 0 ? -1 : processWorkingSetBytes / 1048576)
+                    + ", managedHeapMiB=" + (managedHeapBytes < 0 ? -1 : managedHeapBytes / 1048576)
+                    + ", memoryPressure=" + MemoryPressureLevelName(Volatile.Read(ref _memoryPressureLevel))
                     + ", timerLagMs=" + lagMs
                     + ", threadPoolBusy=" + (maxWorkers - workers)
                     + ", ioPoolBusy=" + (maxIo - io));
@@ -129,6 +167,64 @@ namespace Bot.ChromeNs
                 Log.ErrorWithMaxCount("Windows系统资源采样失败: " + ex.GetType().Name, 5);
             }
             finally { Volatile.Write(ref _systemResourceSampling, 0); }
+        }
+
+        private static void UpdateMemoryPressureState(
+            long memoryLoadPercent, long availablePhysicalBytes, long totalPhysicalBytes,
+            long processPrivateBytes, long processWorkingSetBytes, long managedHeapBytes)
+        {
+            if (totalPhysicalBytes <= 0 || availablePhysicalBytes < 0) return;
+
+            var critical = memoryLoadPercent >= CriticalMemoryLoadPercent
+                || availablePhysicalBytes <= CriticalAvailablePhysicalBytes;
+            var elevated = critical || memoryLoadPercent >= ElevatedMemoryLoadPercent
+                || availablePhysicalBytes <= ElevatedAvailablePhysicalBytes;
+            var recovered = memoryLoadPercent >= 0
+                && memoryLoadPercent <= RecoveryMemoryLoadPercent
+                && availablePhysicalBytes >= RecoveryAvailablePhysicalBytes;
+
+            var current = Volatile.Read(ref _memoryPressureLevel);
+            var next = current;
+            if (current == 0)
+            {
+                _memoryPressureRecoverySamples = 0;
+                _memoryPressureCriticalSamples = critical ? _memoryPressureCriticalSamples + 1 : 0;
+                _memoryPressureElevatedSamples = elevated ? _memoryPressureElevatedSamples + 1 : 0;
+                if (_memoryPressureCriticalSamples >= CriticalEnterSamples) next = 2;
+                else if (_memoryPressureElevatedSamples >= ElevatedEnterSamples) next = 1;
+            }
+            else if (current == 1)
+            {
+                _memoryPressureCriticalSamples = critical ? _memoryPressureCriticalSamples + 1 : 0;
+                _memoryPressureRecoverySamples = recovered ? _memoryPressureRecoverySamples + 1 : 0;
+                if (_memoryPressureCriticalSamples >= CriticalEnterSamples) next = 2;
+                else if (_memoryPressureRecoverySamples >= RecoverySamples) next = 0;
+            }
+            else
+            {
+                _memoryPressureRecoverySamples = recovered ? _memoryPressureRecoverySamples + 1 : 0;
+                if (_memoryPressureRecoverySamples >= RecoverySamples) next = 0;
+            }
+
+            if (next == current) return;
+            if (Interlocked.CompareExchange(ref _memoryPressureLevel, next, current) != current) return;
+            _memoryPressureCriticalSamples = 0;
+            _memoryPressureElevatedSamples = 0;
+            _memoryPressureRecoverySamples = 0;
+            Log.Info("Windows内存压力状态变化: previous=" + MemoryPressureLevelName(current)
+                + ", current=" + MemoryPressureLevelName(next)
+                + ", memoryLoadPercent=" + memoryLoadPercent
+                + ", availablePhysicalMiB=" + (availablePhysicalBytes / 1048576)
+                + ", totalPhysicalMiB=" + (totalPhysicalBytes / 1048576)
+                + ", processPrivateMiB=" + (processPrivateBytes / 1048576)
+                + ", processWorkingSetMiB=" + (processWorkingSetBytes / 1048576)
+                + ", managedHeapMiB=" + (managedHeapBytes / 1048576)
+                + ", action=observe_only");
+        }
+
+        private static string MemoryPressureLevelName(int level)
+        {
+            return level >= 2 ? "critical" : level == 1 ? "elevated" : "normal";
         }
 
         public static void Start()
