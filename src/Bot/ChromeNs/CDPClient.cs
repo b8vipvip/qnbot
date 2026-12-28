@@ -776,6 +776,8 @@ namespace Bot.ChromeNs
             if (localUser == null || localUser.LoginID == null || IsInvalidated || IsShopIdentityRetired) return;
 
             var sellerNick = (localUser.LoginID.Nick ?? string.Empty).Trim();
+            var buyerNick = localUser.Conversation == null
+                ? string.Empty : (localUser.Conversation.Nick ?? string.Empty).Trim();
             ShopContext shop;
             try { shop = ShopContextLocator.ResolveRuntimeBySellerIdentity(localUser.LoginID); }
             catch { return; }
@@ -801,7 +803,8 @@ namespace Bot.ChromeNs
                 EvSellerSwitched(this, new SellerSwitchedEventArgs
                 {
                     Seller = localUser.LoginID,
-                    Buyer = localUser.Conversation
+                    Buyer = localUser.Conversation,
+                    IsProgrammatic = IsProgrammaticOpenChatChange(buyerNick)
                 });
             }
         }
