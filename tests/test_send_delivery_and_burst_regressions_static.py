@@ -903,3 +903,21 @@ def test_legacy_text_uia_uses_its_original_watchdog_for_both_actions():
         "private bool SetImage", 1
     )[0]
     assert "() => TryClickCachedSendButtonNow()" in image
+
+
+def test_buyer_burst_correlation_id_follows_text_and_vision_reply_stages():
+    burst = read("src/Bot/ChromeNs/BuyerMessageBurstCoordinator.cs")
+    qn = read("src/Bot/ChromeNs/QN.cs")
+    assert "public string CorrelationId { get; private set; }" in burst
+    assert 'CorrelationId = Guid.NewGuid().ToString("N");' in burst
+    assert "买家消息批次开始: trace=" in qn
+    assert "文本回复开始: trace=" in qn
+    assert "文本AI处理返回: trace=" in qn
+    assert "文本答案已生成: trace=" in qn
+    assert "文本物理发送开始: trace=" in qn
+    assert "文本真实流程完成: trace=" in qn
+    assert "视觉AI处理开始: trace=" in qn
+    assert "视觉AI处理返回: trace=" in qn
+    assert "视觉答案已生成: trace=" in qn
+    assert 'DiagnosticRef("shop", burst.ShopKey)' in qn
+    assert 'DiagnosticRef("message", visionItem.MessageKey)' in qn
