@@ -2738,6 +2738,7 @@ namespace Bot.ChromeNs
                 // that recovery path permanently.
                 if (!EnsureSellerDeskBinding(false))
                 {
+                    if (TryDeferUntilTargetSellerActive("发送窗口")) return false;
                     SetSendFailure("发送窗口", "当前店铺尚未取得可验证的千牛窗口绑定");
                     SendDeliveryWatchdog.CancelPending(
                         SellerNick, buyer, text, GetSendFailureReason(), shopKey);
@@ -2759,6 +2760,7 @@ namespace Bot.ChromeNs
                 cancellationToken.ThrowIfCancellationRequested();
                 if (!await RefreshChatControlsAsync(true).ConfigureAwait(false))
                 {
+                    if (TryDeferUntilTargetSellerActive("UIA扫描")) return false;
                     SendDeliveryWatchdog.CancelPending(
                         SellerNick, buyer, text, GetSendFailureReason(), shopKey);
                     return false;
