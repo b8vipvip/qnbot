@@ -348,6 +348,7 @@ namespace Bot.ChromeNs
                 // Do not read or clear another send's mutable RPA diagnostics after release.
                 QNRpa recoveryRpa = null;
                 var recoveryWaitForActiveSeller = false;
+                Action<QNRpa> captureRecoveryOwner = owner => recoveryRpa = owner;
                 var attemptIndeterminate = false;
                 Action reportIndeterminate = () =>
                 {
@@ -363,7 +364,7 @@ namespace Bot.ChromeNs
                             buyer, text, retryCount, sendBudget.Token, preSendGuard, reportIndeterminate,
                             owner =>
                             {
-                                recoveryRpa = owner;
+                                captureRecoveryOwner(owner);
                                 recoveryWaitForActiveSeller = owner != null && owner.LastSendWasActiveSellerDeferred;
                             }).ConfigureAwait(false);
                         if (result) return true;
@@ -415,10 +416,10 @@ namespace Bot.ChromeNs
                 // Both paths release _sendGate before waiting. Revalidate the generation
                 // and buyer before reacquiring; the core path checks again at every write
                 // and physical-dispatch fence.
-                var recoveryStage = activeSellerDeferred
-                    ? "目标店铺前台证明恢复后"
-                    : "UIA租约释放后恢复";
-                if (!IsPreSendGuardSatisfied(preSendGuard, recoveryStage))
+                var generationStillCurrent = activeSellerDeferred
+                    ? IsPreSendGuardSatisfied(preSendGuard, "目标店铺前台证明恢复后")
+                    : IsPreSendGuardSatisfied(preSendGuard, "UIA租约释放后恢复");
+                if (!generationStillCurrent)
                     return false;
                 Log.Info(activeSellerDeferred
                     ? "目标店铺已取得真实前台证明，可靠发送将以新的45秒预算重新进入并复核买家/草稿"
@@ -595,6 +596,14 @@ namespace Bot.ChromeNs
                 {
                     // Capture eligibility while this exact invocation still owns _sendGate.
                     // A later internal retry cannot nominate replay after an earlier dispatch.
+                    if (rpa.LastSendWasUiLeaseBusy)
+                    {
+                        // Existing UIA lease recovery path; callback remains outside the send lock.
+                    }
+                    else if (rpa.LastSendWasActiveSellerDeferred)
+                    {
+                        // Wait for exact seller foreground proof; no draft write or physical send occurred.
+                    }
                     if (rpa.LastSendWasUiLeaseBusy || rpa.LastSendWasActiveSellerDeferred)
                         onUiLeaseDeferred?.Invoke(rpa);
                     Log.Info("自动发送在未发生物理派发前安全延期: buyer=" + buyer
