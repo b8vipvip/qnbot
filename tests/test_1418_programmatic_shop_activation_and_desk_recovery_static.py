@@ -68,3 +68,32 @@ def test_background_activation_requests_are_authority_checked_and_rate_limited()
     assert "活动seller不一致" in method
     assert "WebView焦点证明已过期" in method
     assert "qn.CDP.IsInvalidated" in method
+
+
+
+def test_pre_send_active_shop_mismatch_is_deferred_until_real_foreground_proof():
+    binding = read("src/Bot/ChromeNs/QNRpa.MultiShopDeskBinding.cs")
+    reliable = read("src/Bot/ChromeNs/QNRpa.ReliableSend.cs")
+    qn = read("src/Bot/ChromeNs/QN.cs")
+
+    defer = binding.split("internal bool TryDeferUntilTargetSellerActive", 1)[1].split(
+        "internal async Task<bool> WaitForActiveSellerSessionAsync", 1
+    )[0]
+    assert "ValidateNativeSend(_qn, out reason)" in defer
+    assert "SetSendDeferred(stage" in defer
+    assert "未写入草稿、未执行物理发送" in defer
+    assert "LastSendWasActiveSellerDeferred = true" in defer
+
+    wait = binding.split("internal async Task<bool> WaitForActiveSellerSessionAsync", 1)[1].split(
+        "internal bool EnsureSellerDeskBinding", 1
+    )[0]
+    assert "ValidateNativeSend(_qn, out reason)" in wait
+    assert "EnsureSellerDeskBinding(false)" in wait
+    assert "IsAuthoritativeShopSession(shopId, sessionId)" in wait
+    assert "Task.Delay(250, cancellationToken)" in wait
+
+    assert "LastSendWasActiveSellerDeferred" in reliable
+    assert "LastSendWasActiveSellerDeferred = false" in reliable
+    assert "recoveryWaitForActiveSeller = owner != null && owner.LastSendWasActiveSellerDeferred" in qn
+    assert "WaitForActiveSellerSessionAsync(callerToken, remainingWait)" in qn
+    assert "目标店铺前台证明恢复后" in qn
