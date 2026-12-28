@@ -83,7 +83,7 @@ def test_mirror_renderer_is_wired_into_windows_build():
     assert "CtlRobot.MessageMirror.cs" in targets
     assert 'Background="#F4F6F8"' in xaml
     assert 'Text="暂无聊天消息"' in xaml
-    assert 'Text="正在同步当前买家的千牛聊天记录"' in xaml
+    assert 'x:Name="txtMirrorStatus"' in xaml
 
 def test_message_mirror_identity_and_reads_include_shop_key():
     robot = read("src/Bot/AssistWindow/Widget/Robot/CtlRobot.xaml.cs")
@@ -287,3 +287,26 @@ def test_message_mirror_emits_privacy_safe_stage_diagnostics_for_history_and_ren
     assert "timeline-loaded" in refresh
     assert "turnCount=" in refresh
     assert "LogMessageMirrorStage(shopId, seller, buyer" in refresh
+
+
+def test_message_mirror_status_is_visible_and_distinguishes_recovery_states():
+    xaml = read("src/Bot/AssistWindow/Widget/Robot/CtlRobot.xaml")
+    mirror = read("src/Bot/AssistWindow/Widget/Robot/CtlRobot.MessageMirror.cs")
+
+    assert 'x:Name="txtMirrorStatus"' in xaml
+    assert "SetMessageMirrorStatus(string status)" in mirror
+    for state in (
+        "无法确认当前店铺或会话身份",
+        "本地暂无消息，正在尝试从千牛补抓历史",
+        "等待千牛 CDP 通道就绪",
+        "无法读取当前买家会话身份",
+        "尚未提供历史记录标识 CCode",
+        "已请求千牛历史消息",
+        "已同步 ",
+        "千牛历史读取失败",
+        "读取消息失败",
+        "当前千牛会话已切换",
+        "权威店铺或买家身份不匹配",
+        "当前权威会话暂不可用",
+    ):
+        assert state in mirror
