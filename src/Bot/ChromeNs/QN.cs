@@ -2279,7 +2279,9 @@ namespace Bot.ChromeNs
         {
             if (e == null) return;
             Seller = e.Seller;
-            CurQN = this;
+            // A programmatic application.openChat may update this QN's buyer but must
+            // not steal the process-wide current-shop pointer from the visible seller.
+            if (!e.IsProgrammatic) CurQN = this;
             string nonBuyerReason;
             if (e.Buyer != null && NonBuyerConversationGuard.ShouldBlockConversation(e.Seller, e.Buyer, out nonBuyerReason))
             {
