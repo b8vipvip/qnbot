@@ -3,13 +3,19 @@ using Bot.ShopScope;
 using BotLib;
 using FlaUI.UIA3;
 using System;
+using System.Collections.Concurrent;
 using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 
 namespace Bot.ChromeNs
 {
     public partial class QNRpa
     {
         private readonly object _sellerDeskBindingSync = new object();
+        private static readonly ConcurrentDictionary<string, DateTime> SellerActivationRequestsUtc =
+            new ConcurrentDictionary<string, DateTime>(StringComparer.Ordinal);
+        private static readonly TimeSpan SellerActivationRequestCooldown = TimeSpan.FromSeconds(5);
         private int _sellerDeskProcessId;
         private int _sellerDeskHwnd;
         private string _sellerDeskBoundSeller = string.Empty;
@@ -71,28 +77,132 @@ namespace Bot.ChromeNs
 
         private void RequestSellerActivationForPendingSend(string seller, string isolationReason)
         {
-            if (_qn == null || _qn.Buyer == null) return;
+            if (_qn == null || _qn.Buyer == null || _qn.CDP == null
+                || _qn.CDP.IsInvalidated || _qn.CDP.IsShopIdentityRetired) return;
             var buyer = (_qn.Buyer.Nick ?? string.Empty).Trim();
             if (string.IsNullOrWhiteSpace(buyer)) return;
 
+            // Only a live, authoritative target session may receive a buyer-open request.
+            // Stale CDP sessions, ShopId mismatches and buyer mismatches are not activation
+            // problems and must never trigger a background navigation.
+            var shopId = ResolveShopId();
+            var sessionId = (_qn.CDP.SessionId ?? string.Empty).Trim();
+            var server = MyWebSocketServer.WSocketSvrInst;
+            if (string.IsNullOrWhiteSpace(shopId) || string.IsNullOrWhiteSpace(sessionId)
+                || server == null || !server.IsAuthoritativeShopSession(shopId, sessionId)) return;
+
+            isolationReason = isolationReason ?? string.Empty;
+            var activationMayHelp =
+                isolationReason.IndexOf("活动seller不一致", StringComparison.Ordinal) >= 0
+                || isolationReason.IndexOf("WebView焦点证明已过期", StringComparison.Ordinal) >= 0
+                || isolationReason.IndexOf("尚未确认当前活动店铺", StringComparison.Ordinal) >= 0;
+            if (!activationMayHelp) return;
+
+            var key = shopId + "|" + sessionId + "|" + buyer;
+            var now = DateTime.UtcNow;
+            while (true)
+            {
+                DateTime previous;
+                if (SellerActivationRequestsUtc.TryGetValue(key, out previous))
+                {
+                    if (now - previous < SellerActivationRequestCooldown) return;
+                    if (SellerActivationRequestsUtc.TryUpdate(key, now, previous)) break;
+                }
+                else if (SellerActivationRequestsUtc.TryAdd(key, now))
+                {
+                    break;
+                }
+            }
+
+            // This request can emit onConversationChange from a hidden WebView. CDPClient
+            // marks that event as programmatic; it may refresh this shop's buyer context but
+            // cannot promote the global active seller or satisfy the physical-send focus gate.
             try
             {
-                // A QN/CDP session may already report the correct buyer while the shared native
-                // AliWorkbench Desk still belongs to another seller. QN's buyer-only preflight can
-                // therefore pass and the native safety gate correctly rejects the send. Do not
-                // weaken that gate. Ask Qianniu to open this seller's pending buyer instead; the
-                // resulting authoritative onConversationChange promotes the seller, and the normal
-                // retry path can send only after ActiveShopSessionRegistry confirms ownership.
-                Log.Info("多客服发送检测到buyer已匹配但活动seller未切换，先请求千牛激活目标客服会话: seller="
-                    + seller + ", buyer=" + buyer + ", activeSeller="
-                    + ActiveShopSessionRegistry.GetActiveSellerNick() + ", reason=" + (isolationReason ?? string.Empty));
+                Log.Info("多客服发送等待目标店铺前台证明，已限频请求打开本店买家会话: seller="
+                    + seller + ", shopRef=" + MyWebSocketServer.DiagnosticRef("shop", shopId)
+                    + ", buyer=" + buyer + ", activeSeller="
+                    + ActiveShopSessionRegistry.GetActiveSellerNick() + ", reason=" + isolationReason);
                 _qn.OpenChat(buyer);
             }
             catch (Exception ex)
             {
-                Log.ErrorWithMaxCount("多客服发送请求激活目标客服会话失败: seller=" + seller
+                Log.ErrorWithMaxCount("多客服发送请求打开本店买家会话失败: seller=" + seller
                     + ", buyer=" + buyer + ", " + ex.Message, 20);
             }
+
+            if (SellerActivationRequestsUtc.Count > 512)
+            {
+                foreach (var pair in SellerActivationRequestsUtc.ToArray())
+                    if (now - pair.Value > TimeSpan.FromMinutes(2))
+                    {
+                        DateTime ignored;
+                        SellerActivationRequestsUtc.TryRemove(pair.Key, out ignored);
+                    }
+            }
+        }
+
+        internal bool TryDeferUntilTargetSellerActive(string stage)
+        {
+            if (RuntimeShopCount() <= 1 || _qn == null || _qn.CDP == null) return false;
+            string reason;
+            if (ActiveShopSessionRegistry.ValidateNativeSend(_qn, out reason)) return false;
+
+            var recoverable = reason.IndexOf("活动seller不一致", StringComparison.Ordinal) >= 0
+                || reason.IndexOf("WebView焦点证明已过期", StringComparison.Ordinal) >= 0
+                || reason.IndexOf("尚未确认当前活动店铺", StringComparison.Ordinal) >= 0;
+            if (!recoverable) return false;
+
+            RequestSellerActivationForPendingSend(SellerNick, reason);
+            SetSendDeferred(stage, "等待当前店铺取得真实前台/焦点证明；未写入草稿、未执行物理发送。原因：" + reason);
+            LastSendWasActiveSellerDeferred = true;
+            Log.Info("多客服自动回复已安全延期：等待目标店铺真实前台证明后重新校验Generation/买家并发送: seller="
+                + SellerNick + ", shopRef=" + MyWebSocketServer.DiagnosticRef("shop", ResolveShopId())
+                + ", reason=" + reason);
+            return true;
+        }
+
+        internal async Task<bool> WaitForActiveSellerSessionAsync(
+            CancellationToken cancellationToken, TimeSpan timeout)
+        {
+            var shopId = ResolveShopId();
+            var initialClient = _qn == null ? null : _qn.CDP;
+            var sessionId = initialClient == null ? string.Empty : (initialClient.SessionId ?? string.Empty).Trim();
+            var server = MyWebSocketServer.WSocketSvrInst;
+            if (string.IsNullOrWhiteSpace(shopId) || string.IsNullOrWhiteSpace(sessionId)
+                || server == null || !server.IsAuthoritativeShopSession(shopId, sessionId))
+                return false;
+
+            var deadline = DateTime.UtcNow.Add(timeout < TimeSpan.Zero ? TimeSpan.Zero : timeout);
+            while (DateTime.UtcNow < deadline)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var currentClient = _qn == null ? null : _qn.CDP;
+                if (!ReferenceEquals(currentClient, initialClient)
+                    || currentClient == null
+                    || !string.Equals((currentClient.SessionId ?? string.Empty).Trim(), sessionId, StringComparison.Ordinal)
+                    || !string.Equals(ResolveShopId(), shopId, StringComparison.Ordinal)
+                    || !server.IsAuthoritativeShopSession(shopId, sessionId))
+                    return false;
+
+                string reason;
+                if (ActiveShopSessionRegistry.ValidateNativeSend(_qn, out reason)
+                    && EnsureSellerDeskBinding(false)
+                    && ReferenceEquals(_qn.CDP, initialClient)
+                    && server.IsAuthoritativeShopSession(shopId, sessionId))
+                {
+                    Log.Info("目标店铺已取得可验证前台/焦点证明，允许可靠发送流程重新进入并复核买家: shopRef="
+                        + MyWebSocketServer.DiagnosticRef("shop", shopId)
+                        + ", sessionRef=" + MyWebSocketServer.DiagnosticRef("session", sessionId));
+                    return true;
+                }
+
+                await Task.Delay(250, cancellationToken).ConfigureAwait(false);
+            }
+            Log.Info("等待目标店铺前台证明超时；本次自动回复未写入草稿且未执行物理发送: shopRef="
+                + MyWebSocketServer.DiagnosticRef("shop", shopId)
+                + ", sessionRef=" + MyWebSocketServer.DiagnosticRef("session", sessionId));
+            return false;
         }
 
         internal bool EnsureSellerDeskBinding(bool force = false)
@@ -106,7 +216,6 @@ namespace Bot.ChromeNs
                 string isolationReason;
                 if (!ActiveShopSessionRegistry.ValidateNativeSend(_qn, out isolationReason))
                 {
-                    RequestSellerActivationForPendingSend(seller, isolationReason);
                     Log.ErrorWithMaxCount("多客服发送安全锁已阻止RPA：目标店铺未通过活动身份校验: seller="
                         + seller + ", activeSeller=" + ActiveShopSessionRegistry.GetActiveSellerNick()
                         + ", reason=" + isolationReason, 30);

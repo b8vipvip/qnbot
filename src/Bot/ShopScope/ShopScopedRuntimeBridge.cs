@@ -138,6 +138,21 @@ namespace Bot.ShopScope
             if (buyer.Length == 0 && e.Buyer != null)
                 buyer = (e.Buyer.TargetId ?? string.Empty).Trim();
 
+            // application.openChat can raise the same onConversationChange event as a
+            // user selecting a conversation. A background WebView can therefore emit a
+            // perfectly authenticated event without owning the visible native Desk.
+            // Keep its buyer update local; only a user-originated event or a fresh focused
+            // WebView probe may promote the global active seller.
+            if (e.IsProgrammatic)
+            {
+                Log.Info("程序化openChat引发onConversationChange，仅更新本店买家，不作为活动店铺焦点证明: seller="
+                    + eventSeller + ", shopRef=" + MyWebSocketServer.DiagnosticRef("shop",
+                        qn.CDP == null ? string.Empty : qn.CDP.ShopId)
+                    + ", sessionRef=" + MyWebSocketServer.DiagnosticRef("session", sessionId)
+                    + ", buyer=" + buyer);
+                return;
+            }
+
             // CDPClient and DuplicateCdpInboundRecoveryBridge have already verified that this
             // event belongs to the exact authoritative ShopKey. Promote it as foreground
             // evidence; ObserveChatDialogActive is intentionally background-only and cannot
