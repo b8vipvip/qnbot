@@ -1,0 +1,70 @@
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def read(path):
+    return (ROOT / path).read_text(encoding="utf-8-sig")
+
+
+def test_programmatic_open_chat_cannot_be_used_as_foreground_shop_evidence():
+    args = read("src/Bot/ChromeNs/CDPEventArgs.cs")
+    cdp = read("src/Bot/ChromeNs/CDPClient.cs")
+    bridge = read("src/Bot/ShopScope/ShopScopedRuntimeBridge.cs")
+    qn = read("src/Bot/ChromeNs/QN.cs")
+
+    assert "public bool IsProgrammatic;" in args
+    assert "ProgrammaticOpenChatUntilUtcTicks" in cdp
+    assert "MarkProgrammaticOpenChat(nick);" in cdp
+    assert "IsProgrammatic = IsProgrammaticOpenChatChange(buyerNick)" in cdp
+
+    open_chat = cdp.split("public void OpenChat(string nick)", 1)[1].split(
+        "public void SendCoupon", 1
+    )[0]
+    assert "MarkProgrammaticOpenChat(nick);" in open_chat
+
+    handler = bridge.split("private static void Qn_EvBuyerSwitched", 1)[1].split(
+        "private static string GetForwardedInboundSourceSession", 1
+    )[0]
+    assert "if (e.IsProgrammatic)" in handler
+    assert handler.index("if (e.IsProgrammatic)") < handler.index(
+        "ActivateFromVerifiedConversationChange("
+    )
+    assert "不作为活动店铺焦点证明" in handler
+
+    qn_handler = qn.split("private void Cdp_EvBuyerSwitched", 1)[1].split(
+        "public static QN GetByShopIdentity", 1
+    )[0]
+    assert "if (!e.IsProgrammatic) CurQN = this;" in qn_handler
+
+
+def test_exact_shop_desk_recovery_runs_before_cached_desk_lookup():
+    qn = read("src/Bot/ChromeNs/QNRpa.cs")
+    native = read("src/Bot/ChromeNs/QNRpa.NativeSend.cs")
+    reliable = read("src/Bot/ChromeNs/QNRpa.ReliableSend.cs")
+
+    send = qn.split("private async Task<bool> OpenAndSendText(", 1)[1].split(
+        "private async Task<bool> ", 1
+    )[0]
+    assert send.index("EnsureSellerDeskBinding(false)") < send.index("ResolveSellerDesk()")
+
+    scan = reliable.split("private async Task<bool> RefreshChatControlsCoreAsync()", 1)[1]
+    assert scan.index("EnsureSellerDeskBinding(false)") < scan.index("ResolveSellerDesk()")
+
+    fallback = native.split("private bool TryPostSafeMainSendMouseMessage(", 1)[1].split(
+        "private bool ", 1
+    )[0]
+    assert fallback.index("EnsureSellerDeskBinding(false)") < fallback.index("ResolveSellerDesk()")
+
+
+def test_background_activation_requests_are_authority_checked_and_rate_limited():
+    source = read("src/Bot/ChromeNs/QNRpa.MultiShopDeskBinding.cs")
+    method = source.split("private void RequestSellerActivationForPendingSend", 1)[1].split(
+        "internal bool EnsureSellerDeskBinding", 1
+    )[0]
+    assert "IsAuthoritativeShopSession(shopId, sessionId)" in method
+    assert "SellerActivationRequestCooldown" in method
+    assert "TryUpdate(key, now, previous)" in method
+    assert "活动seller不一致" in method
+    assert "WebView焦点证明已过期" in method
+    assert "qn.CDP.IsInvalidated" in method
