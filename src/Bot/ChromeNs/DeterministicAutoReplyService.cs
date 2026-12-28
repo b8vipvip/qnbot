@@ -441,8 +441,20 @@ namespace Bot.ChromeNs
                 }
             }
 
+            // A fixed first-inquiry reply is only a greeting prelude. Substantive
+            // questions bypass it and continue into Knowledge V2 / AI answer generation.
+            var isGreetingOnly = ParallelReplyRelevanceGate.IsGreetingOnly(question);
+            if (!isGreetingOnly)
+            {
+                FirstInquiryFixedReplyService.ReleaseReservation(
+                    item.SellerNick, item.BuyerNick,
+                    "实质性买家问题优先进入Knowledge V2/AI问答，跳过首条咨询欢迎语",
+                    item.ShopKey, onlyUnclaimed: true);
+                Log.Info("旧确定性路径首条咨询固定回复跳过实质性问题，继续正常知识检索与AI答复: seller="
+                    + item.SellerNick + ", buyer=" + item.BuyerNick);
+            }
             string firstReply;
-            var firstReserved = FirstInquiryFixedReplyService.TryResolve(
+            var firstReserved = isGreetingOnly && FirstInquiryFixedReplyService.TryResolve(
                 item.SellerNick,
                 item.BuyerNick,
                 question,
