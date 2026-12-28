@@ -25,10 +25,10 @@ namespace Bot.ChromeNs
             if (safetyDecision == null)
                 return Skip("[未知消息]", "已跳过：消息安全检查失败，未调用AI，也未发送给买家。");
 
-            // First-inquiry is a prelude delivery policy, not a replacement answer. Reserve it only
-            // when the complete incoming message can be classified as a real buyer problem. The
-            // deterministic pre-merge sender delivers the configured greeting first; this decision
-            // then keeps the same problem on its ordinary text/vision path for the substantive reply.
+            // A fixed first-inquiry greeting is never sent in response to a substantive
+            // buyer question. Such questions must enter Knowledge V2 / AI as their first answer.
+            // The ordinary greeting route handles greeting-only messages; no reservation is made
+            // from a substantive question, even when it is the first message in the session.
             var seller = message == null || message.toid == null
                 ? string.Empty
                 : (message.toid.nick ?? string.Empty).Trim();
@@ -37,14 +37,15 @@ namespace Bot.ChromeNs
                 : (message.fromid.nick ?? string.Empty).Trim();
             var firstQuestion = IncomingMessageSafety.GetDisplayText(message, text);
             string fixedAnswer;
-            var firstPrepared = FirstInquiryFixedReplyService.TryPrepare(
-                seller,
-                buyer,
-                message,
-                firstQuestion,
-                safetyDecision,
-                out fixedAnswer,
-                shopKey);
+            var firstPrepared = ParallelReplyRelevanceGate.IsGreetingOnly(firstQuestion)
+                && FirstInquiryFixedReplyService.TryPrepare(
+                    seller,
+                    buyer,
+                    message,
+                    firstQuestion,
+                    safetyDecision,
+                    out fixedAnswer,
+                    shopKey);
 
             var isImage = string.Equals(safetyDecision.MessageLabel, "[图片]", StringComparison.Ordinal);
             if (isImage)
