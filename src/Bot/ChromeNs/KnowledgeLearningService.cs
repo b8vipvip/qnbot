@@ -207,14 +207,16 @@ namespace Bot.ChromeNs
 
                     var sameAsCandidate = string.Equals(
                         Normalize(sellerEcho), Normalize(candidateAnswer), StringComparison.Ordinal);
+                    var candidateSource = ResolveAnswerSource(seller, buyer, question, candidateAnswer);
+                    var comparableBotSource = IsComparableBotAnswerSource(candidateSource);
 
-                    // The canonical BuyerSessionAgent ingress records the human-activity
-                    // fence immediately. Do not refresh it here: this observer may run later
-                    // during a Bot send and must not extend an old interaction's protection.
+                    // Only genuine AI / Knowledge V2 answers can be compared with a later
+                    // human correction. Greetings, phrase replies, first-inquiry presets,
+                    // order presets and unknown-provenance echoes are not answer candidates.
                     try
                     {
                         RegisterAnswerSource(seller, buyer, question, manualAnswer, "人工回复");
-                        if (!sameAsCandidate)
+                        if (!sameAsCandidate && comparableBotSource)
                         {
                             string buyerMessageId;
                             string humanMessageId;
@@ -232,6 +234,11 @@ namespace Bot.ChromeNs
                                     + seller + ", buyer=" + buyer);
                             }
                         }
+                        else if (!comparableBotSource)
+                        {
+                            Log.Info("人工回复仅作为人工证据记录，不启动Bot答案对比学习：上一条Bot答案来源不具备问答学习资格，source="
+                                + (string.IsNullOrWhiteSpace(candidateSource) ? "unknown" : candidateSource));
+                        }
                     }
                     catch (Exception learningError)
                     {
@@ -246,6 +253,18 @@ namespace Bot.ChromeNs
                     Log.Info("检测人工客服回显/学习失败，不影响Bot自动发送: " + ex.Message);
                 }
             }
+        }
+
+        private static bool IsComparableBotAnswerSource(string source)
+        {
+            source = (source ?? string.Empty).Trim();
+            if (source.Length == 0) return false;
+            return string.Equals(source, "AI生成", StringComparison.Ordinal)
+                || source.StartsWith("AI生成（", StringComparison.Ordinal)
+                || string.Equals(source, "Knowledge V2直答", StringComparison.Ordinal)
+                || source.StartsWith("本地知识V2", StringComparison.Ordinal)
+                || string.Equals(source, "视觉分类辅助AI", StringComparison.Ordinal)
+                || string.Equals(source, "图片知识辅助AI", StringComparison.Ordinal);
         }
 
         public static bool TryTakeSendBlock(
