@@ -1007,15 +1007,37 @@ namespace Bot.ChromeNs
             sessionId = (sessionId ?? string.Empty).Trim();
             buyerNick = (buyerNick ?? string.Empty).Trim().ToLowerInvariant();
             return sessionId.Length == 0 || buyerNick.Length == 0
-                ? string.Empty : sessionId + "\\u001f" + buyerNick;
+                ? string.Empty : sessionId + "\u001f" + buyerNick;
+        }
+
+        private static void MarkProgrammaticOpenChatForSession(string sessionId, string buyerNick, DateTime now)
+        {
+            var key = ProgrammaticOpenChatKey(sessionId, buyerNick);
+            if (key.Length > 0)
+                ProgrammaticOpenChatUntilUtcTicks[key] = now.Add(ProgrammaticOpenChatEvidenceWindow).Ticks;
         }
 
         private void MarkProgrammaticOpenChat(string buyerNick)
         {
-            var target = ResolvePreferredRuntimeClient() ?? this;
-            var key = ProgrammaticOpenChatKey(target.SessionId, buyerNick);
-            if (key.Length == 0) return;
-            ProgrammaticOpenChatUntilUtcTicks[key] = DateTime.UtcNow.Add(ProgrammaticOpenChatEvidenceWindow).Ticks;
+            var now = DateTime.UtcNow;
+            // Mark both the caller and its current preferred runtime target. The command
+            // dispatcher may forward between these sessions if the preferred page changes
+            // while the call is being queued; either resulting event must remain non-foreground.
+            MarkProgrammaticOpenChatForSession(SessionId, buyerNick, now);
+            var target = ResolvePreferredRuntimeClient();
+            if (target != null && !ReferenceEquals(target, this))
+                MarkProgrammaticOpenChatForSession(target.SessionId, buyerNick, now);
+
+            if (ProgrammaticOpenChatUntilUtcTicks.Count > 1024)
+            {
+                var currentTicks = now.Ticks;
+                foreach (var pair in ProgrammaticOpenChatUntilUtcTicks)
+                    if (pair.Value < currentTicks)
+                    {
+                        long ignored;
+                        ProgrammaticOpenChatUntilUtcTicks.TryRemove(pair.Key, out ignored);
+                    }
+            }
         }
 
         private bool IsProgrammaticOpenChatChange(string buyerNick)
