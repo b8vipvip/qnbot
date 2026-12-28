@@ -390,7 +390,7 @@ def test_shadowed_first_inquiry_releases_only_unclaimed_reservation():
     start = canonical.index("if (ShopReceptionPolicy.TryWaitForEvidence(")
     end = canonical.index("var firstReply = string.Empty;", start)
     priority_rules = canonical[start:end]
-    assert priority_rules.count("onlyUnclaimed: true") == 6
+    assert priority_rules.count("onlyUnclaimed: true") == 7
     assert legacy.count("onlyUnclaimed: true") >= 3
 
 
