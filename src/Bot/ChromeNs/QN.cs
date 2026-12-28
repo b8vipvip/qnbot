@@ -347,6 +347,7 @@ namespace Bot.ChromeNs
                 // Only the core path that held the send gate can nominate a retry.
                 // Do not read or clear another send's mutable RPA diagnostics after release.
                 QNRpa recoveryRpa = null;
+                var recoveryWaitForActiveSeller = false;
                 var attemptIndeterminate = false;
                 Action reportIndeterminate = () =>
                 {
@@ -360,7 +361,11 @@ namespace Bot.ChromeNs
                     {
                         var result = await SendTextWithRetryCoreAsync(
                             buyer, text, retryCount, sendBudget.Token, preSendGuard, reportIndeterminate,
-                            owner => recoveryRpa = owner).ConfigureAwait(false);
+                            owner =>
+                            {
+                                recoveryRpa = owner;
+                                recoveryWaitForActiveSeller = owner != null && owner.LastSendWasActiveSellerDeferred;
+                            }).ConfigureAwait(false);
                         if (result) return true;
                         if (recoveryRpa == null && sendBudget.IsCancellationRequested
                             && !callerToken.IsCancellationRequested && !attemptIndeterminate)
@@ -385,7 +390,7 @@ namespace Bot.ChromeNs
                 }
 
                 uiLeaseRecoveryAttempts++;
-                var activeSellerDeferred = recoveryRpa.LastSendWasActiveSellerDeferred;
+                var activeSellerDeferred = recoveryWaitForActiveSeller;
                 if (activeSellerDeferred)
                 {
                     Log.Info("自动发送因目标店铺尚无真实前台证明而延期：已释放发送锁，等待该ShopId/CDP会话获得焦点/前台Desk证明后再恢复。buyerRef="
