@@ -59,6 +59,7 @@ namespace Bot.ChromeNs
             LastSendWasCancelled = IsNonRetryableStaleAnswer(stage, detail);
             LastSendWasDeferred = false;
             LastSendWasUiLeaseBusy = false;
+            LastSendWasActiveSellerDeferred = false;
             LastSendWasIndeterminate = false;
             LastSendFailureReason = string.IsNullOrWhiteSpace(detail) ? stage : stage + "：" + detail;
             BotConnectionDiagnostics.RecordSendAttempt(false, LastSendFailureReason);
