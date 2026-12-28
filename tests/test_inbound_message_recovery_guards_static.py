@@ -318,3 +318,19 @@ def test_live_qianniu_ingress_has_privacy_safe_stage_diagnostics():
     assert "buyer-classified" in ingress
     assert "timeline-recorded-and-dedup-claimed" in ingress
     assert "burst-enqueued" in ingress
+
+
+def test_raw_message_observer_exception_cannot_abort_core_ingress():
+    source = read("src/Bot/ChromeNs/QN.cs")
+    receive = source.split("private async void Cdp_EvRecieveNewMessage", 1)[1].split(
+        "private async Task ObserveInboundProcessingAsync", 1
+    )[0]
+    fanout = receive.index("foreach (EventHandler<RecieveNewMessageEventArgs> observer")
+    call = receive.index("observer(this, e);", fanout)
+    caught = receive.index("catch (Exception observerError)", call)
+    isolated = receive.index('"observer-failed"', caught)
+    parse = receive.index("JsonConvert.DeserializeObject<ChatResponse>(e.Message)", isolated)
+    assert fanout < call < caught < isolated < parse
+    assert "已隔离并继续核心入站处理" in receive
+    assert "observerError.GetType().Name" in receive
+    assert "observerError.Message" not in receive

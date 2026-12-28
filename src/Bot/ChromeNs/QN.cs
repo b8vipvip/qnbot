@@ -2286,7 +2286,27 @@ namespace Bot.ChromeNs
                         // An earlier observer can run synchronously while the WebSocket
                         // owner changes. Do not present this old payload to the next one.
                         if (!IsRemoteEchoSessionCurrent(sourceClient, sourceServer, shop.ShopKey)) return;
-                        observer(this, e);
+                        try
+                        {
+                            observer(this, e);
+                        }
+                        catch (Exception observerError)
+                        {
+                            // Raw-message observers are independent subscribers (learning,
+                            // order bridges, diagnostics and UI). A faulty optional observer
+                            // must never abort the authoritative ingress parser below.
+                            LogInboundStage(
+                                shop.ShopId,
+                                _seller == null ? string.Empty : _seller.Nick,
+                                string.Empty,
+                                "observer-failed",
+                                "handler=" + (observer.Method == null ? "unknown" : observer.Method.Name)
+                                    + ", error=" + observerError.GetType().Name);
+                            Log.ErrorWithMaxCount(
+                                "千牛原始消息观察器执行失败，已隔离并继续核心入站处理: "
+                                    + observerError.GetType().Name,
+                                20);
+                        }
                     }
                 }
 
