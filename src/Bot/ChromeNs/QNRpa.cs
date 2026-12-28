@@ -2732,8 +2732,19 @@ namespace Bot.ChromeNs
                     return false;
                 }
 
+                // EnsureSellerDeskBinding can reconstruct a lost ShopId->Desk mapping
+                // from the exact active QN/CDP session plus a fresh focus proof and one
+                // foreground Desk. ResolveSellerDesk first would return null and short-circuit
+                // that recovery path permanently.
+                if (!EnsureSellerDeskBinding(false))
+                {
+                    SetSendFailure("发送窗口", "当前店铺尚未取得可验证的千牛窗口绑定");
+                    SendDeliveryWatchdog.CancelPending(
+                        SellerNick, buyer, text, GetSendFailureReason(), shopKey);
+                    return false;
+                }
                 var sellerDesk = ResolveSellerDesk();
-                if (sellerDesk == null || !EnsureSellerDeskBinding(false))
+                if (sellerDesk == null)
                 {
                     SetSendFailure("发送窗口", "未找到当前卖家对应千牛窗口");
                     SendDeliveryWatchdog.CancelPending(
