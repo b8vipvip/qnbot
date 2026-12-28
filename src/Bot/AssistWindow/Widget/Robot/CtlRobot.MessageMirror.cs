@@ -29,6 +29,16 @@ namespace Bot.AssistWindow.Widget.Robot
             new ConcurrentDictionary<string, byte>(StringComparer.Ordinal);
         private bool _buyerDirectAnswerSaveInProgress;
 
+        private static void LogMessageMirrorStage(string shopId, string seller, string buyer, string stage, string detail)
+        {
+            Log.Info("千牛消息镜像阶段: shopRef="
+                + MyWebSocketServer.DiagnosticRef("shop", shopId)
+                + ", sellerRef=" + MyWebSocketServer.DiagnosticRef("seller", seller)
+                + ", buyerRef=" + MyWebSocketServer.DiagnosticRef("buyer", buyer)
+                + ", stage=" + (stage ?? string.Empty)
+                + ", detail=" + (detail ?? string.Empty));
+        }
+
         private void StartMessageMirror()
         {
             if (_messageMirrorTimer == null)
@@ -151,6 +161,7 @@ namespace Bot.AssistWindow.Widget.Robot
             }
             if (!_messageMirrorHistoryRequests.TryAdd(requestKey, 0)) return;
 
+            LogMessageMirrorStage(shop.ShopId, seller, internalBuyer, "history-request-start", force ? "forced=true" : "forced=false");
             _messageMirrorLastRemoteRefresh = DateTime.Now;
             try
             {
@@ -166,6 +177,7 @@ namespace Bot.AssistWindow.Widget.Robot
                 {
                     if (qn.CDP == null)
                     {
+                        LogMessageMirrorStage(shop.ShopId, seller, internalBuyer, "waiting-cdp", "cdpReady=false");
                         Log.ErrorWithMaxCount("千牛镜像历史刷新暂缓：当前千牛CDP通道尚未就绪，等待重试。", 10);
                         return;
                     }
@@ -174,6 +186,7 @@ namespace Bot.AssistWindow.Widget.Robot
                 }
                 if (current == null || string.IsNullOrWhiteSpace(current.Nick))
                 {
+                    LogMessageMirrorStage(shop.ShopId, seller, internalBuyer, "waiting-conversation-identity", "identityAvailable=false");
                     Log.ErrorWithMaxCount("千牛镜像历史刷新暂缓：无法读取当前会话身份，等待重试。", 10);
                     return;
                 }
@@ -200,6 +213,7 @@ namespace Bot.AssistWindow.Widget.Robot
                     }
                     if (ccode.Length == 0)
                     {
+                        LogMessageMirrorStage(shop.ShopId, seller, internalBuyer, "waiting-ccode", "ccodeAvailable=false");
                         Log.ErrorWithMaxCount("千牛镜像历史刷新暂缓：当前会话尚未提供可用 CCode，等待重试。", 10);
                         return;
                     }
@@ -216,10 +230,12 @@ namespace Bot.AssistWindow.Widget.Robot
                     internalBuyer = BuyerIdentityAliasService.ResolveInternalNick(seller, current.Nick);
                     if (string.IsNullOrWhiteSpace(internalBuyer)) internalBuyer = buyer;
                     ConversationContextStore.RequestMirrorRemoteRefresh(seller, internalBuyer, ccode);
+                    LogMessageMirrorStage(shop.ShopId, seller, internalBuyer, "history-request-dispatched", "ccodeAvailable=true");
                 }
             }
             catch (Exception ex)
             {
+                LogMessageMirrorStage(shop.ShopId, seller, buyer, "history-request-failed", ex.GetType().Name);
                 Log.ErrorWithMaxCount("请求千牛镜像历史刷新失败：" + ex.Message, 10);
             }
             finally
@@ -286,6 +302,7 @@ namespace Bot.AssistWindow.Widget.Robot
 
                 if (identityChanged)
                 {
+                    LogMessageMirrorStage(shopId, seller, buyer, "identity-bound", "identityChanged=true");
                     _messageMirrorShopId = shopId;
                     _messageMirrorSeller = seller;
                     _messageMirrorBuyer = buyer;
@@ -319,6 +336,8 @@ namespace Bot.AssistWindow.Widget.Robot
                 }
 
                 var signature = BuildMessageMirrorSignature(seller, buyer, turns);
+                if (identityChanged || force || turns.Count != (_messageMirrorRenderedTurns == null ? 0 : _messageMirrorRenderedTurns.Count))
+                    LogMessageMirrorStage(shopId, seller, buyer, turns.Count == 0 ? "timeline-empty" : "timeline-loaded", "turnCount=" + turns.Count + ", force=" + force);
                 if (!force && string.Equals(signature, _messageMirrorSignature, StringComparison.Ordinal))
                 {
                     return;
