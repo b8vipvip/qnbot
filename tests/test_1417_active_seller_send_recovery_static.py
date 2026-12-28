@@ -9,12 +9,23 @@ def test_inactive_seller_send_waits_for_authoritative_foreground_proof_without_w
     text = RPA.read_text(encoding="utf-8-sig")
 
     assert "RequestSellerActivationForPendingSend" in text
-    assert "ActiveShopSessionRegistry.ValidateNativeSend(_qn, out isolationReason)" in text
-    assert "RequestSellerActivationForPendingSend(seller, isolationReason);" in text
-    assert "_qn.OpenChat(buyer);" in text
     assert "多客服发送等待目标店铺前台证明" in text
     assert "SellerActivationRequestCooldown" in text
     assert "IsAuthoritativeShopSession(shopId, sessionId)" in text
+
+    # Desk/readiness probes must not navigate a background seller. Only an actual
+    # pre-send deferral may issue a rate-limited openChat request for its exact session.
+    ensure = text.split("internal bool EnsureSellerDeskBinding", 1)[1].split(
+        "internal bool IsSellerDeskBindingReady", 1
+    )[0]
+    assert "RequestSellerActivationForPendingSend" not in ensure
+
+    defer = text.split("internal bool TryDeferUntilTargetSellerActive", 1)[1].split(
+        "internal async Task<bool> WaitForActiveSellerSessionAsync", 1
+    )[0]
+    assert "ValidateNativeSend(_qn, out reason)" in defer
+    assert "RequestSellerActivationForPendingSend(SellerNick, reason);" in defer
+    assert "SetSendDeferred(stage" in defer
 
     # Programmatic application.openChat is not foreground proof. The reply remains
     # deferred until a real focused-WebView/native-Desk proof is observed.
@@ -22,11 +33,6 @@ def test_inactive_seller_send_waits_for_authoritative_foreground_proof_without_w
     bridge = (ROOT / "src" / "Bot" / "ShopScope" / "ShopScopedRuntimeBridge.cs").read_text(encoding="utf-8-sig")
     assert "IsProgrammatic = IsProgrammaticOpenChatChange(buyerNick)" in cdp
     assert "if (e.IsProgrammatic)" in bridge
-    guard = text.index("if (!ActiveShopSessionRegistry.ValidateNativeSend(_qn, out isolationReason))")
-    request = text.index("RequestSellerActivationForPendingSend(seller, isolationReason);", guard)
-    rejection = text.index("return false;", request)
-    assert guard < request < rejection
-
 
 def test_readiness_probe_does_not_switch_visible_seller():
     text = RPA.read_text(encoding="utf-8-sig")
