@@ -216,7 +216,6 @@ namespace Bot.ChromeNs
                 string isolationReason;
                 if (!ActiveShopSessionRegistry.ValidateNativeSend(_qn, out isolationReason))
                 {
-                    RequestSellerActivationForPendingSend(seller, isolationReason);
                     Log.ErrorWithMaxCount("多客服发送安全锁已阻止RPA：目标店铺未通过活动身份校验: seller="
                         + seller + ", activeSeller=" + ActiveShopSessionRegistry.GetActiveSellerNick()
                         + ", reason=" + isolationReason, 30);
