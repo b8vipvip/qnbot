@@ -407,3 +407,18 @@ def test_first_inquiry_prelude_keeps_one_progress_trace_until_substantive_answer
     assert "skipFirstInquiryGreeting" not in send
     assert "SuppressDeliveryExpectationKeepTurn(" not in send
 
+
+
+def test_substantive_first_question_skips_greeting_prelude_and_reaches_knowledge_pipeline():
+    canonical = read("src/Bot/ChromeNs/BuyerMessageBurstCoordinator.cs")
+    legacy = read("src/Bot/ChromeNs/DeterministicAutoReplyService.cs")
+    for source in (canonical, legacy):
+        assert "ParallelReplyRelevanceGate.IsGreetingOnly(question)" in source
+        assert "实质性买家问题优先进入Knowledge V2/AI问答" in source
+    canonical_gate = canonical.split("var isGreetingOnly =", 1)[1].split("if (firstReserved)", 1)[0]
+    legacy_gate = legacy.split("var isGreetingOnly =", 1)[1].split("if (firstReserved)", 1)[0]
+    assert "&& isGreetingOnly" in canonical_gate
+    assert "isGreetingOnly && FirstInquiryFixedReplyService.TryResolve" in legacy_gate
+    streaming = read("src/Bot/ChromeNs/BuyerStreamingReplyPipeline.cs")
+    assert "KnowledgeEngineV2RuntimeBridge.TryHandleWithContextAsync(qn, lease)" in streaming
+    assert "StreamingBuyerAnswerService.GetAnswerAsync(" in streaming
