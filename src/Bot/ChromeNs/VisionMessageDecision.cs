@@ -36,7 +36,7 @@ namespace Bot.ChromeNs
                 ? string.Empty
                 : (message.fromid.nick ?? string.Empty).Trim();
             var firstQuestion = IncomingMessageSafety.GetDisplayText(message, text);
-            string fixedAnswer;
+            string fixedAnswer = string.Empty;
             var firstPrepared = ParallelReplyRelevanceGate.IsGreetingOnly(firstQuestion)
                 && FirstInquiryFixedReplyService.TryPrepare(
                     seller,
@@ -123,7 +123,7 @@ namespace Bot.ChromeNs
                 {
                     Kind = VisionDecisionKind.Text,
                     QuestionLabel = firstQuestion,
-                    Note = "首条咨询固定回复先发送，随后同一实际问题继续进入正常文本回复处理。"
+                    Note = "纯问候命中首条咨询固定回复；实质性问题不发送固定欢迎语。"
                 };
             }
 
