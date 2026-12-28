@@ -39,6 +39,9 @@ namespace Bot.ChromeNs
             new ConcurrentDictionary<string, WeakReference>(StringComparer.Ordinal);
         private static readonly ConcurrentDictionary<string, string> PreferredShopSessionsByShopId =
             new ConcurrentDictionary<string, string>(StringComparer.Ordinal);
+        private static readonly ConcurrentDictionary<string, long> ProgrammaticOpenChatUntilUtcTicks =
+            new ConcurrentDictionary<string, long>(StringComparer.Ordinal);
+        private static readonly TimeSpan ProgrammaticOpenChatEvidenceWindow = TimeSpan.FromSeconds(12);
         private static readonly object PreferredShopSessionSync = new object();
         private static readonly AsyncLocal<string> ForwardedInboundSourceSession = new AsyncLocal<string>();
         private static int _dispatcherInstalled;
@@ -761,7 +764,8 @@ namespace Bot.ChromeNs
                 EvBuyerSwitched(this, new BuyerSwitchedEventArgs
                 {
                     Seller = localUser.LoginID,
-                    Buyer = localUser.Conversation
+                    Buyer = localUser.Conversation,
+                    IsProgrammatic = IsProgrammaticOpenChatChange(buyerNick)
                 });
             }
         }
@@ -998,8 +1002,37 @@ namespace Bot.ChromeNs
                 });
         }
 
+        private static string ProgrammaticOpenChatKey(string sessionId, string buyerNick)
+        {
+            sessionId = (sessionId ?? string.Empty).Trim();
+            buyerNick = (buyerNick ?? string.Empty).Trim().ToLowerInvariant();
+            return sessionId.Length == 0 || buyerNick.Length == 0
+                ? string.Empty : sessionId + "\\u001f" + buyerNick;
+        }
+
+        private void MarkProgrammaticOpenChat(string buyerNick)
+        {
+            var target = ResolvePreferredRuntimeClient() ?? this;
+            var key = ProgrammaticOpenChatKey(target.SessionId, buyerNick);
+            if (key.Length == 0) return;
+            ProgrammaticOpenChatUntilUtcTicks[key] = DateTime.UtcNow.Add(ProgrammaticOpenChatEvidenceWindow).Ticks;
+        }
+
+        private bool IsProgrammaticOpenChatChange(string buyerNick)
+        {
+            var key = ProgrammaticOpenChatKey(SessionId, buyerNick);
+            if (key.Length == 0) return false;
+            long until;
+            if (!ProgrammaticOpenChatUntilUtcTicks.TryGetValue(key, out until)) return false;
+            if (until >= DateTime.UtcNow.Ticks) return true;
+            long ignored;
+            ProgrammaticOpenChatUntilUtcTicks.TryRemove(key, out ignored);
+            return false;
+        }
+
         public void OpenChat(string nick)
         {
+            MarkProgrammaticOpenChat(nick);
             Invoke("application.openChat", new { nick = "cntaobao" + nick });
         }
 
