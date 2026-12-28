@@ -305,5 +305,8 @@ def test_message_mirror_status_is_visible_and_distinguishes_recovery_states():
         "已同步 ",
         "千牛历史读取失败",
         "读取消息失败",
+        "当前千牛会话已切换",
+        "权威店铺或买家身份不匹配",
+        "当前权威会话暂不可用",
     ):
         assert state in mirror
