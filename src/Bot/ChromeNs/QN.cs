@@ -385,21 +385,39 @@ namespace Bot.ChromeNs
                 }
 
                 uiLeaseRecoveryAttempts++;
-                Log.Info("自动发送因旧UIA/COM操作占用而延期：已释放发送锁，等待UIA租约退出后重新验证买家与Generation再恢复。buyerRef="
-                    + MyWebSocketServer.DiagnosticRef("buyer", buyer)
-                    + ", attempt=" + uiLeaseRecoveryAttempts + "/" + maxUiLeaseRecoveryAttempts
-                    + ", remainingMs=" + (long)remainingWait.TotalMilliseconds);
+                var activeSellerDeferred = recoveryRpa.LastSendWasActiveSellerDeferred;
+                if (activeSellerDeferred)
+                {
+                    Log.Info("自动发送因目标店铺尚无真实前台证明而延期：已释放发送锁，等待该ShopId/CDP会话获得焦点/前台Desk证明后再恢复。buyerRef="
+                        + MyWebSocketServer.DiagnosticRef("buyer", buyer)
+                        + ", attempt=" + uiLeaseRecoveryAttempts + "/" + maxUiLeaseRecoveryAttempts
+                        + ", remainingMs=" + (long)remainingWait.TotalMilliseconds);
+                }
+                else
+                {
+                    Log.Info("自动发送因旧UIA/COM操作占用而延期：已释放发送锁，等待UIA租约退出后重新验证买家与Generation再恢复。buyerRef="
+                        + MyWebSocketServer.DiagnosticRef("buyer", buyer)
+                        + ", attempt=" + uiLeaseRecoveryAttempts + "/" + maxUiLeaseRecoveryAttempts
+                        + ", remainingMs=" + (long)remainingWait.TotalMilliseconds);
+                }
 
-                var idle = await recoveryRpa.WaitForUiMutationIdleAsync(callerToken, remainingWait).ConfigureAwait(false);
-                if (!idle || callerToken.IsCancellationRequested)
+                var ready = activeSellerDeferred
+                    ? await recoveryRpa.WaitForActiveSellerSessionAsync(callerToken, remainingWait).ConfigureAwait(false)
+                    : await recoveryRpa.WaitForUiMutationIdleAsync(callerToken, remainingWait).ConfigureAwait(false);
+                if (!ready || callerToken.IsCancellationRequested)
                     return false;
 
-                // The lease may have been superseded while the COM worker was unwinding.
-                // Revalidate before reacquiring _sendGate; the core path validates again at
-                // every write and physical-dispatch fence.
-                if (!IsPreSendGuardSatisfied(preSendGuard, "UIA租约释放后恢复"))
+                // Both paths release _sendGate before waiting. Revalidate the generation
+                // and buyer before reacquiring; the core path checks again at every write
+                // and physical-dispatch fence.
+                var recoveryStage = activeSellerDeferred
+                    ? "目标店铺前台证明恢复后"
+                    : "UIA租约释放后恢复";
+                if (!IsPreSendGuardSatisfied(preSendGuard, recoveryStage))
                     return false;
-                Log.Info("UIA操作租约已释放，可靠发送将以新的45秒预算重新进入并复核输入框草稿");
+                Log.Info(activeSellerDeferred
+                    ? "目标店铺已取得真实前台证明，可靠发送将以新的45秒预算重新进入并复核买家/草稿"
+                    : "UIA操作租约已释放，可靠发送将以新的45秒预算重新进入并复核输入框草稿");
             }
         }
 
@@ -572,9 +590,10 @@ namespace Bot.ChromeNs
                 {
                     // Capture eligibility while this exact invocation still owns _sendGate.
                     // A later internal retry cannot nominate replay after an earlier dispatch.
-                    if (rpa.LastSendWasUiLeaseBusy)
+                    if (rpa.LastSendWasUiLeaseBusy || rpa.LastSendWasActiveSellerDeferred)
                         onUiLeaseDeferred?.Invoke(rpa);
-                    Log.Info("自动发送因UIA/输入框资源暂时不可用而延期，禁止在同一任务内重试: buyer=" + buyer
+                    Log.Info("自动发送在未发生物理派发前安全延期: buyer=" + buyer
+                        + ", activeSellerDeferred=" + rpa.LastSendWasActiveSellerDeferred
                         + ", reason=" + rpa.GetSendFailureReason());
                     return false;
                 }
