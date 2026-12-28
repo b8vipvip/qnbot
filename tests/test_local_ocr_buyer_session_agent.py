@@ -19,6 +19,9 @@ def test_server_ocr_client_is_compiled_cached_authenticated_and_used_by_vision()
     assert "ResolveRuntimeByShopId(shopKey)" in service
     assert "IsServerOcrConfigured" in service
     assert 'new AuthenticationHeaderValue("Bearer", endpoint.ApiKey)' in service
+    assert 'request.Headers.TryAddWithoutValidation("X-Shop-Id", endpoint.ShopId)' in service
+    assert 'request.Headers.TryAddWithoutValidation("X-Shop-Key", endpoint.ShopId)' in service
+    assert "ShopId = shop.ShopId" in service
     assert '"X-Image-Sha256"' in service
     assert "CancellationTokenSource.CreateLinkedTokenSource" in service
     assert "timeout.CancelAfter(safeTimeout)" in service
@@ -101,3 +104,12 @@ def test_buyer_session_agent_keeps_independent_generations_and_retires_merged_on
     assert "returnedWithoutReady && burst.HasReplyableItem" in burst
     assert "MarkFailed(\"reply_pipeline_returned_without_ready\")" in burst
     assert '"reply_pipeline_completed"' in burst
+
+
+
+def test_vision_priority_request_carries_canonical_shop_identity():
+    service = read("src/Bot/ChromeNs/VisionOcrPriorityService.cs")
+    assert "public string ShopId { get; set; }" in service
+    assert 'request.Headers.TryAddWithoutValidation("X-Shop-Id", endpoint.ShopId)' in service
+    assert 'request.Headers.TryAddWithoutValidation("X-Shop-Key", endpoint.ShopId)' in service
+    assert "ShopId = shop.ShopId" in service
