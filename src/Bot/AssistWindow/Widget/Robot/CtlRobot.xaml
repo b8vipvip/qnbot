@@ -89,7 +89,7 @@
                     <Border Name="grdTipNoConv" Background="#FFFFFFFF" BorderBrush="{StaticResource Border}" BorderThickness="1" CornerRadius="8" Height="180" Margin="8" Visibility="Collapsed">
                         <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
                             <TextBlock Text="暂无聊天消息" FontSize="18" Foreground="{StaticResource TextMuted}" HorizontalAlignment="Center"/>
-                            <TextBlock Text="正在同步当前买家的千牛聊天记录" FontSize="12" Foreground="#9CA3AF" Margin="0 8 0 0" HorizontalAlignment="Center"/>
+                            <TextBlock x:Name="txtMirrorStatus" Text="正在解析当前会话" FontSize="12" Foreground="#9CA3AF" Margin="0 8 0 0" HorizontalAlignment="Center" TextWrapping="Wrap" MaxWidth="300"/>
                         </StackPanel>
                     </Border>
                 </StackPanel>
