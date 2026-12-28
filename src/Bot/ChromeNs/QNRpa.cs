@@ -1362,8 +1362,13 @@ namespace Bot.ChromeNs
             if (_sendMessageButton == null && _sendMessageButtonRect.IsEmpty) return false;
             try
             {
+                if (!EnsureSellerDeskBinding(false))
+                {
+                    Log.Info("发送主按钮点击失败：当前卖家千牛窗口尚未取得可验证绑定。seller=" + SellerNick);
+                    return false;
+                }
                 var sellerDesk = ResolveSellerDesk();
-                if (sellerDesk == null || !EnsureSellerDeskBinding(false))
+                if (sellerDesk == null)
                 {
                     Log.Info("发送主按钮点击失败：当前卖家千牛窗口未绑定。seller=" + SellerNick);
                     return false;
@@ -1700,8 +1705,13 @@ namespace Bot.ChromeNs
             }
             if (!await VerifyCurrentBuyerAsync(buyer, "图片发送前会话确认").ConfigureAwait(false)) return false;
 
+            if (!EnsureSellerDeskBinding(false))
+            {
+                SetSendFailure("图片发送", "当前店铺尚未取得可验证的千牛窗口绑定");
+                return false;
+            }
             var sellerDesk = ResolveSellerDesk();
-            if (sellerDesk == null || !EnsureSellerDeskBinding(false))
+            if (sellerDesk == null)
             {
                 SetSendFailure("图片发送", "未找到当前卖家对应千牛窗口");
                 return false;
@@ -1781,8 +1791,13 @@ namespace Bot.ChromeNs
             var isok = false;
             DispatcherEx.xInvoke(() =>
             {
+                if (!EnsureSellerDeskBinding(false))
+                {
+                    SetSendFailure("聚焦输入框", "当前店铺尚未取得可验证的千牛窗口绑定");
+                    return;
+                }
                 var sellerDesk = ResolveSellerDesk();
-                if (sellerDesk == null || !EnsureSellerDeskBinding(false))
+                if (sellerDesk == null)
                 {
                     SetSendFailure("聚焦输入框", "未找到当前卖家对应千牛窗口");
                     return;
