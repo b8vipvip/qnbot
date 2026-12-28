@@ -81,7 +81,7 @@ def test_first_inquiry_requires_substantive_actual_problem_and_keeps_buxing_mean
     assert "ConversationContextStore.IsWithdrawalNotice(message, messageText)" in classifier
     assert "GreetingOnlyTexts.Contains(semantic)" in classifier
     assert "MeaninglessOnlyTexts.Contains(semantic)" in classifier
-    assert "return IsActualProblemText(rawText);" in classifier
+    assert "return ParallelReplyRelevanceGate.IsGreetingOnly(rawText) || IsActualProblemText(rawText);" in classifier
 
     greeting_block = service[service.index("GreetingOnlyTexts"):service.index("MeaninglessOnlyTexts")]
     noise_block = service[service.index("MeaninglessOnlyTexts"):service.index("private sealed class PendingReply")]
@@ -155,7 +155,7 @@ def test_first_reply_is_premerge_prelude_and_same_problem_continues_normal_reply
     mark = deterministic.index("FirstInquiryFixedReplyService.MarkDelivered(", invoke_send)
     normal_continue = deterministic.index("return true;", mark)
     assert manual < local_short < local_resolve < resolve < invoke_send < mark < normal_continue
-    assert "随后同一实际问题继续进入正常文本回复处理" in router
+    assert "纯问候命中首条咨询固定回复；实质性问题不发送固定欢迎语。" in router
     assert "StreamingBuyerAnswerService.GetAnswerAsync(" in streaming
 
 
