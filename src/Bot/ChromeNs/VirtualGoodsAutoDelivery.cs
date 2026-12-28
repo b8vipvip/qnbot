@@ -1612,7 +1612,25 @@ namespace Bot.ChromeNs
             var accounts = response == null || response.Data == null || response.Data.Data == null ? new List<DbEntity.Response.Account>() : response.Data.Data.Where(x => x != null).ToList();
             var matching = accounts.Where(x => string.Equals((x.Nick ?? string.Empty).Trim(), buyer, StringComparison.Ordinal) || BuyerIdentityAliasService.AreEquivalent(seller, (x.Nick ?? string.Empty).Trim(), buyer)).ToList();
             var secureIds = matching.Select(x => (x.EncryptAccountId ?? string.Empty).Trim()).Where(x => x.Length > 0).Distinct(StringComparer.Ordinal).ToList();
-            if (secureIds.Count != 1) return string.Empty;
+            if (secureIds.Count != 1)
+            {
+                Log.Info("虚拟商品自动发货买家身份解析暂缓: shopRef="
+                    + MyWebSocketServer.DiagnosticRef("shop", shopKey)
+                    + ", sellerRef=" + MyWebSocketServer.DiagnosticRef("seller", seller)
+                    + ", buyerRef=" + MyWebSocketServer.DiagnosticRef("buyer", buyer)
+                    + ", searchAccounts=" + accounts.Count
+                    + ", aliasMatches=" + matching.Count
+                    + ", distinctEncryptedIds=" + secureIds.Count
+                    + ", reason=" + (secureIds.Count == 0 ? "no-unique-encrypted-id" : "ambiguous-encrypted-id"));
+                return string.Empty;
+            }
+            Log.Info("虚拟商品自动发货买家身份解析成功: shopRef="
+                + MyWebSocketServer.DiagnosticRef("shop", shopKey)
+                + ", sellerRef=" + MyWebSocketServer.DiagnosticRef("seller", seller)
+                + ", buyerRef=" + MyWebSocketServer.DiagnosticRef("buyer", buyer)
+                + ", searchAccounts=" + accounts.Count
+                + ", aliasMatches=" + matching.Count
+                + ", distinctEncryptedIds=1");
             RememberAutoDeliveryBuyerIdentity(key, secureIds[0], DateTime.UtcNow);
             return secureIds[0];
         }
