@@ -453,7 +453,7 @@ namespace Bot.ChromeNs
                 Log.Info("旧确定性路径首条咨询固定回复跳过实质性问题，继续正常知识检索与AI答复: seller="
                     + item.SellerNick + ", buyer=" + item.BuyerNick);
             }
-            string firstReply;
+            string firstReply = string.Empty;
             var firstReserved = isGreetingOnly && FirstInquiryFixedReplyService.TryResolve(
                 item.SellerNick,
                 item.BuyerNick,
