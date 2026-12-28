@@ -16,14 +16,14 @@ def test_off_hours_suppresses_first_inquiry_before_any_reservation_or_resolution
     assert source.index("ShouldSuppressForOffHours(seller, buyer, shopKey)") < source.index("var resolved = RunInShopScope")
 
 
-def test_first_inquiry_image_keeps_vision_route_after_greeting_reservation():
+def test_images_keep_vision_route_and_never_trigger_first_inquiry_greeting():
     source = read("src/Bot/ChromeNs/VisionMessageDecision.cs")
 
-    assert "var firstPrepared = FirstInquiryFixedReplyService.TryPrepare" in source
+    assert "var firstPrepared = ParallelReplyRelevanceGate.IsGreetingOnly(firstQuestion)" in source
     assert 'var isImage = string.Equals(safetyDecision.MessageLabel, "[图片]"' in source
     assert "safetyDecision.ShouldCallAi = true;" in source
     assert "Kind = VisionDecisionKind.Vision" in source
-    assert "首条咨询固定回复先发送，随后继续图片视觉理解" in source
+    assert "ParallelReplyRelevanceGate.IsGreetingOnly(firstQuestion)" in source
     assert source.index("if (isImage)") < source.index("if (safetyDecision.ShouldCallAi)")
 
 

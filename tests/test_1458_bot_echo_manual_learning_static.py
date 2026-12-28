@@ -91,7 +91,8 @@ def test_same_human_answer_as_bot_candidate_is_learned_without_blocking_auto_sen
     ]
 
     assert "var sameAsCandidate =" in method
-    assert "if (!sameAsCandidate)" in method
+    assert "if (!sameAsCandidate && comparableBotSource)" in method
+    assert "IsComparableBotAnswerSource(candidateSource)" in method
     assert "QueueManualAnswerComparison(" in method
     assert 'RegisterAnswerSource(seller, buyer, question, manualAnswer, "人工回复")' in method
     assert "SellerHumanReply" not in gate

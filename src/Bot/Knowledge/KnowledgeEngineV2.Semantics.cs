@@ -37,7 +37,7 @@ namespace Bot.Knowledge
             @"在吗|有人吗|你好|您好|哈喽",
             RegexOptions.Compiled | RegexOptions.IgnoreCase);
         private static readonly Regex AccountOwnershipQuestion = new Regex(
-            @"用你们的号还是我的|自己的号|我的号|你们的号|用谁的账号|账号归属|酷狗账号是手机号|账号是不是手机号|账号是否是手机号|账号是手机号|登录或绑定|绑定或登录|登录自己的|绑定自己的|登录本人|绑定本人|登录您自己的|绑定您自己的|用自己的账号|使用自己的账号|用本人账号|使用本人账号",
+            @"用你们的号还是我的|自己号|自己的号|自己账号|自己的账号|账号.{0,6}扫码|扫码.{0,6}账号|扫码登录|我的号|你们的号|用谁的账号|账号归属|酷狗账号是手机号|账号是不是手机号|账号是否是手机号|账号是手机号|登录或绑定|绑定或登录|登录自己的|绑定自己的|登录本人|绑定本人|登录您自己的|绑定您自己的|用自己的账号|使用自己的账号|用本人账号|使用本人账号",
             RegexOptions.Compiled | RegexOptions.IgnoreCase);
         private static readonly Regex RedemptionCodeQuestion = new Regex(
             @"兑换码在哪里|兑换码怎么查看|兑换码如何查看|兑换码",
@@ -545,7 +545,7 @@ namespace Bot.Knowledge
             foreach (var productId in ExtractProductIds(value))
                 result.Add("product:" + productId);
             foreach (Match match in Regex.Matches(value,
-                @"会员时间|会员时长|使用期限|使用时长|有效期|自动续费|自动扣费|二维码|兑换码|兑换|物流状态|发货状态|快递|运单|标价|截图|超级会员|豪华会员|电视机|电视|TV|大屏|车机|手机|电脑|平板|账号|会员|K歌|充值|支付|付款|验证码|订单|退款|发货|物流|支付宝|微信|APP|软件|TCL|海信|创维|小米|华为",
+                @"会员时间|会员时长|使用期限|使用时长|有效期|自动续费|自动扣费|二维码|兑换码|兑换|物流状态|发货状态|快递|运单|标价|截图|超级会员|豪华会员|电视机|电视|TV|大屏|车机|手机|电脑|平板|自己号|账号|会员|K歌|充值|支付|付款|验证码|订单|退款|发货|物流|支付宝|微信|APP|软件|TCL|海信|创维|小米|华为",
                 RegexOptions.IgnoreCase))
             {
                 result.Add(NormalizeEntity(match.Value));
@@ -3084,6 +3084,7 @@ namespace Bot.Knowledge
         private static string NormalizeEntity(string value)
         {
             if (string.Equals(value, "电视机", StringComparison.OrdinalIgnoreCase)) return "电视";
+            if (string.Equals(value, "自己号", StringComparison.OrdinalIgnoreCase)) return "账号";
             if (string.Equals(value, "tv", StringComparison.OrdinalIgnoreCase)) return "TV";
             return (value ?? string.Empty).Trim();
         }

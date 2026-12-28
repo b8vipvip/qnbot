@@ -81,7 +81,7 @@ def test_first_inquiry_requires_substantive_actual_problem_and_keeps_buxing_mean
     assert "ConversationContextStore.IsWithdrawalNotice(message, messageText)" in classifier
     assert "GreetingOnlyTexts.Contains(semantic)" in classifier
     assert "MeaninglessOnlyTexts.Contains(semantic)" in classifier
-    assert "return IsActualProblemText(rawText);" in classifier
+    assert "return ParallelReplyRelevanceGate.IsGreetingOnly(rawText) || IsActualProblemText(rawText);" in classifier
 
     greeting_block = service[service.index("GreetingOnlyTexts"):service.index("MeaninglessOnlyTexts")]
     noise_block = service[service.index("MeaninglessOnlyTexts"):service.index("private sealed class PendingReply")]
@@ -103,6 +103,7 @@ def test_fresh_actual_problem_can_prepare_fixed_reply_with_full_message_metadata
     assert "public static bool TryPrepare(" in service
     assert 'decision.MessageLabel, "历史消息"' in service
     assert "FirstInquiryFixedReplyService.TryPrepare(" in router
+    assert "ParallelReplyRelevanceGate.IsGreetingOnly(firstQuestion)" in router
     prepare = router.index("FirstInquiryFixedReplyService.TryPrepare(")
     ordinary_text = router.index("if (safetyDecision.ShouldCallAi)", prepare)
     image_route = router.index('if (!string.Equals(safetyDecision.MessageLabel, "[图片]"', ordinary_text)
@@ -114,7 +115,10 @@ def test_fresh_actual_problem_can_prepare_fixed_reply_with_full_message_metadata
     assert "shopKey" in prepare_call
     assert "IncomingMessageSafety.GetDisplayText(message, text)" in router
     assert "Kind = VisionDecisionKind.Text" in router[prepare:ordinary_text]
-    assert "随后同一实际问题继续进入正常文本回复处理" in router
+    assert "纯问候命中首条咨询固定回复；实质性问题不发送固定欢迎语。" in router
+    actual_problem = service[service.index("internal static bool IsActualProblemMessage"):service.index("internal static bool IsActualProblemText")]
+    assert "ParallelReplyRelevanceGate.IsGreetingOnly(currentQuestion)" in actual_problem
+    assert "return ParallelReplyRelevanceGate.IsGreetingOnly(rawText) || IsActualProblemText(rawText);" in actual_problem
     assert "首条咨询固定回复已预留" in service
     assert "actualProblem=true" in service
 
@@ -151,7 +155,7 @@ def test_first_reply_is_premerge_prelude_and_same_problem_continues_normal_reply
     mark = deterministic.index("FirstInquiryFixedReplyService.MarkDelivered(", invoke_send)
     normal_continue = deterministic.index("return true;", mark)
     assert manual < local_short < local_resolve < resolve < invoke_send < mark < normal_continue
-    assert "随后同一实际问题继续进入正常文本回复处理" in router
+    assert "纯问候命中首条咨询固定回复；实质性问题不发送固定欢迎语。" in router
     assert "StreamingBuyerAnswerService.GetAnswerAsync(" in streaming
 
 
@@ -390,7 +394,7 @@ def test_shadowed_first_inquiry_releases_only_unclaimed_reservation():
     start = canonical.index("if (ShopReceptionPolicy.TryWaitForEvidence(")
     end = canonical.index("var firstReply = string.Empty;", start)
     priority_rules = canonical[start:end]
-    assert priority_rules.count("onlyUnclaimed: true") == 6
+    assert priority_rules.count("onlyUnclaimed: true") == 7
     assert legacy.count("onlyUnclaimed: true") >= 3
 
 
@@ -407,3 +411,18 @@ def test_first_inquiry_prelude_keeps_one_progress_trace_until_substantive_answer
     assert "skipFirstInquiryGreeting" not in send
     assert "SuppressDeliveryExpectationKeepTurn(" not in send
 
+
+
+def test_substantive_first_question_skips_greeting_prelude_and_reaches_knowledge_pipeline():
+    canonical = read("src/Bot/ChromeNs/BuyerMessageBurstCoordinator.cs")
+    legacy = read("src/Bot/ChromeNs/DeterministicAutoReplyService.cs")
+    for source in (canonical, legacy):
+        assert "ParallelReplyRelevanceGate.IsGreetingOnly(question)" in source
+        assert "实质性买家问题优先进入Knowledge V2/AI问答" in source
+    canonical_gate = canonical.split("var isGreetingOnly =", 1)[1].split("if (firstReserved)", 1)[0]
+    legacy_gate = legacy.split("var isGreetingOnly =", 1)[1].split("if (firstReserved)", 1)[0]
+    assert "&& isGreetingOnly" in canonical_gate
+    assert "isGreetingOnly && FirstInquiryFixedReplyService.TryResolve" in legacy_gate
+    streaming = read("src/Bot/ChromeNs/BuyerStreamingReplyPipeline.cs")
+    assert "KnowledgeEngineV2RuntimeBridge.TryHandleWithContextAsync(qn, lease)" in streaming
+    assert "StreamingBuyerAnswerService.GetAnswerAsync(" in streaming

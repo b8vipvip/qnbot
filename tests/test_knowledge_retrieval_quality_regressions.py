@@ -265,7 +265,8 @@ def test_legacy_invalid_image_hit_info_cannot_poison_cloud_sync_batch():
 
 def test_account_redemption_and_greeting_phrasing_is_classified_safely():
     semantics = read("src/Bot/Knowledge/KnowledgeEngineV2.Semantics.cs")
-    assert '用你们的号还是我的|自己的号|我的号|你们的号' in semantics
+    assert '用你们的号还是我的|自己号|自己的号|自己账号|自己的账号' in semantics
+    assert '账号.{0,6}扫码|扫码.{0,6}账号|扫码登录' in semantics
     assert '兑换码在哪里|兑换码怎么查看|兑换码如何查看|兑换码' in semantics
     assert 'Regex.IsMatch(text ?? string.Empty, @"\\b(?:hello|hi)\\b"' in semantics
     assert '@"在吗|有人吗|你好|您好|哈喽"' in semantics

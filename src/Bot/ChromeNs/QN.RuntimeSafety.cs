@@ -249,7 +249,8 @@ namespace Bot.ChromeNs
             {
                 if (!IsEligibleTrigger(decision)) return false;
                 var isImage = string.Equals(decision.MessageLabel, "[图片]", StringComparison.Ordinal);
-                if (!decision.ShouldCallAi && !isImage) return false;
+                var isGreetingOnly = ParallelReplyRelevanceGate.IsGreetingOnly(currentQuestion);
+                if (!decision.ShouldCallAi && !isImage && !isGreetingOnly) return false;
             }
 
             var rawText = currentQuestion ?? string.Empty;
@@ -261,7 +262,10 @@ namespace Bot.ChromeNs
                 if (ConversationContextStore.IsWithdrawalNotice(message, messageText)) return false;
             }
 
-            return IsActualProblemText(rawText);
+            // The configured first-inquiry response is permitted only for a pure greeting.
+            // Substantive questions are handled by Knowledge V2 / AI and must never be replaced
+            // by this fixed text, even when they are the first message in a conversation.
+            return ParallelReplyRelevanceGate.IsGreetingOnly(rawText) || IsActualProblemText(rawText);
         }
 
         internal static bool IsActualProblemText(string value)
