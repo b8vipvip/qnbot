@@ -276,3 +276,23 @@ def test_live_timeline_getter_retries_when_maintenance_removed_lookup_candidate(
     assert get_state.index("!ReferenceEquals(current, state)") < get_state.index("continue;")
     assert get_state.index("continue;") < get_state.index("state.LastTouchedUtc = DateTime.UtcNow;")
     assert get_state.index("state.LastTouchedUtc = DateTime.UtcNow;") < get_state.index("return state;")
+
+
+def test_windows_memory_pressure_state_machine_uses_hysteresis_and_never_forces_gc():
+    monitor = source("src/Bot/ChromeNs/QnRuntimeSafetyMonitor.cs")
+    assert "CriticalAvailablePhysicalBytes = 128L * 1024L * 1024L" in monitor
+    assert "ElevatedAvailablePhysicalBytes = 256L * 1024L * 1024L" in monitor
+    assert "RecoveryAvailablePhysicalBytes = 384L * 1024L * 1024L" in monitor
+    assert "CriticalMemoryLoadPercent = 95" in monitor
+    assert "ElevatedMemoryLoadPercent = 90" in monitor
+    assert "RecoveryMemoryLoadPercent = 85" in monitor
+    assert "CriticalEnterSamples = 2" in monitor
+    assert "ElevatedEnterSamples = 3" in monitor
+    assert "RecoverySamples = 3" in monitor
+    assert "UpdateMemoryPressureState(" in monitor
+    assert "processPrivateBytes" in monitor
+    assert "processWorkingSetBytes" in monitor
+    assert "managedHeapBytes" in monitor
+    assert "action=observe_only" in monitor
+    assert "GC.Collect(" not in monitor
+    assert "Process.Kill(" not in monitor
