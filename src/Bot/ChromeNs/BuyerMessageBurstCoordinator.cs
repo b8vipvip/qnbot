@@ -529,9 +529,23 @@ namespace Bot.ChromeNs
                 }
             }
 
+            // The first-inquiry text is a greeting prelude, never an answer to a substantive
+            // buyer question. A real question must reach Knowledge V2 / AI without this
+            // pre-merge send claiming the turn or becoming the candidate answer for learning.
+            var isGreetingOnly = ParallelReplyRelevanceGate.IsGreetingOnly(question);
+            if (!manualRuleMatched && !isGreetingOnly)
+            {
+                FirstInquiryFixedReplyService.ReleaseReservation(
+                    item.SellerNick, item.BuyerNick,
+                    "实质性买家问题优先进入Knowledge V2/AI问答，跳过首条咨询欢迎语",
+                    item.ShopKey, onlyUnclaimed: true);
+                Log.Info("首条咨询固定回复跳过实质性问题，继续正常知识检索与AI答复: seller="
+                    + item.SellerNick + ", buyer=" + item.BuyerNick);
+            }
             var firstReply = string.Empty;
-            var firstReserved = !manualRuleMatched && FirstInquiryFixedReplyService.TryResolve(
-                item.SellerNick, item.BuyerNick, question, out firstReply, item.ShopKey);
+            var firstReserved = !manualRuleMatched && isGreetingOnly
+                && FirstInquiryFixedReplyService.TryResolve(
+                    item.SellerNick, item.BuyerNick, question, out firstReply, item.ShopKey);
             if (firstReserved)
             {
                 var firstOutcome = await SendFixedAsync(
