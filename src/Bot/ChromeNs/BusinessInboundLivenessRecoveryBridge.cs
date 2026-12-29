@@ -438,7 +438,14 @@ try {
                 if (!ReferenceEquals(CDP, client)
                     || !server.IsAuthoritativeShopSession(shop.ShopKey, client.SessionId)) return;
                 var current = first == null ? null : first.Result;
-                if (current == null || string.IsNullOrWhiteSpace(current.Nick)) return;
+                if (current == null || string.IsNullOrWhiteSpace(current.Nick))
+                {
+                    Log.Info("business-inbound-probe-skipped: shopRef="
+                        + MyWebSocketServer.DiagnosticRef("shop", shop.ShopKey)
+                        + ", sessionRef=" + MyWebSocketServer.DiagnosticRef("session", client.SessionId)
+                        + ", reason=conversation_identity_unavailable");
+                    return;
+                }
 
                 string nonBuyerReason;
                 if (NonBuyerConversationGuard.ShouldBlockConversation(Seller, current, out nonBuyerReason)) return;
@@ -467,7 +474,14 @@ try {
                 }
 
                 var ccode = (current.Ccode ?? string.Empty).Trim();
-                if (ccode.Length == 0) return;
+                if (ccode.Length == 0)
+                {
+                    Log.Info("business-inbound-probe-skipped: shopRef="
+                        + MyWebSocketServer.DiagnosticRef("shop", shop.ShopKey)
+                        + ", sessionRef=" + MyWebSocketServer.DiagnosticRef("session", client.SessionId)
+                        + ", reason=conversation_ccode_unavailable");
+                    return;
+                }
 
                 // Normal probes intentionally keep a short two-minute window. If the runtime or
                 // scheduler did not complete a history probe for longer than that, resume from the
@@ -511,11 +525,46 @@ try {
                     msgid = "-1",
                     msgtime = "-1"
                 }).ConfigureAwait(false);
-                if (history == null || !ReferenceEquals(CDP, client)
+                if (!ReferenceEquals(CDP, client)
                     || !server.IsAuthoritativeShopSession(shop.ShopKey, client.SessionId)) return;
+                if (history == null)
+                {
+                    Log.Info("business-inbound-history-response-rejected: shopRef="
+                        + MyWebSocketServer.DiagnosticRef("shop", shop.ShopKey)
+                        + ", sessionRef=" + MyWebSocketServer.DiagnosticRef("session", client.SessionId)
+                        + ", reason=response_null, checkpoint=held");
+                    return;
+                }
 
-                var messages = history["result"]?["msgs"]?.ToObject<List<QNChatMessage>>()
-                    ?? new List<QNChatMessage>();
+                // Do not interpret a missing/malformed response envelope as a legitimate
+                // empty conversation. Advancing the durable checkpoint on a transient API
+                // shape change would make messages in that interval unrecoverable.
+                var historyResult = history["result"] as JObject;
+                var historyMessages = historyResult == null ? null : historyResult["msgs"] as JArray;
+                if (historyResult == null || historyMessages == null)
+                {
+                    Log.Info("business-inbound-history-response-rejected: shopRef="
+                        + MyWebSocketServer.DiagnosticRef("shop", shop.ShopKey)
+                        + ", sessionRef=" + MyWebSocketServer.DiagnosticRef("session", client.SessionId)
+                        + ", reason=invalid_result_or_msgs_shape, checkpoint=held");
+                    return;
+                }
+                var messages = historyMessages.ToObject<List<QNChatMessage>>() ?? new List<QNChatMessage>();
+                if (messages.Count == 0)
+                {
+                    // An explicit empty array is not sufficient evidence that the remote
+                    // history window was hydrated. Hold the checkpoint and retry on the next
+                    // scheduled probe rather than permanently skipping a delayed history page.
+                    Log.Info("business-inbound-history-empty: shopRef="
+                        + MyWebSocketServer.DiagnosticRef("shop", shop.ShopKey)
+                        + ", sessionRef=" + MyWebSocketServer.DiagnosticRef("session", client.SessionId)
+                        + ", checkpoint=held, retry=scheduled");
+                    return;
+                }
+                Log.Info("business-inbound-history-loaded: shopRef="
+                    + MyWebSocketServer.DiagnosticRef("shop", shop.ShopKey)
+                    + ", sessionRef=" + MyWebSocketServer.DiagnosticRef("session", client.SessionId)
+                    + ", count=" + messages.Count);
                 // A persisted checkpoint is stronger than the process-start guard: it proves
                 // where the previous successful history scan stopped. On a fresh installation,
                 // keep the original startup safety window to avoid replaying old unread history.
