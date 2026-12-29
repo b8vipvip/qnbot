@@ -397,11 +397,11 @@ namespace Bot.AssistWindow.Widget.Robot
                     || scvBody.ScrollableHeight - scvBody.VerticalOffset < 48;
                 try
                 {
-                    if (force || identityChanged
-                        || !TryAppendBuyerMessages(seller, buyerLabel, turns, keepBottom))
-                    {
+                    var appended = false;
+                    if (!force && !identityChanged)
+                        appended = TryAppendBuyerMessages(seller, buyerLabel, turns, keepBottom);
+                    if (!appended)
                         RenderMessageMirror(seller, buyerLabel, buyer, turns, keepBottom);
-                    }
                 }
                 catch
                 {
