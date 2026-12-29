@@ -419,3 +419,16 @@ def test_mirror_ui_surfaces_remote_history_result_instead_of_waiting_indefinitel
     assert "history-result-complete" in request
     assert "history-result-incomplete" in request
     assert "history-result-missing" in request
+
+
+def test_mirror_history_status_distinguishes_in_flight_and_throttled_from_errors():
+    mirror = read("src/Bot/AssistWindow/Widget/Robot/CtlRobot.MessageMirror.cs")
+    request = mirror.split("private async void RequestMessageMirrorHistory(", 1)[1].split(
+        "private void RefreshMessageMirror(", 1
+    )[0]
+    assert 'historyResult.StopReason, "already_in_flight"' in request
+    assert 'historyResult.StopReason, "throttled"' in request
+    assert "已有千牛历史读取请求正在进行" in request
+    assert "历史接口刚刚查询过" in request
+    assert "history-result-in-flight" in request
+    assert "history-result-throttled" in request
