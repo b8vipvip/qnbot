@@ -219,7 +219,8 @@ def test_active_shop_identity_probe_runs_on_each_qn_physical_cdp_page():
     )[1].split("private static void LogProbeDiagnostic", 1)[0]
 
     assert "allowRetiredIdentityRead: true" in method
-    assert "SendExecuteAndWaitAsync(" in method
+    assert "SendExecuteAndWaitCoreAsync(" in method
+    assert "failFastWhenGateBusy: true" in method
     assert "ResolvePreferredRuntimeClient" not in method
     assert "EvaluatePhysicalPageIdentityExpressionAsync(expression, \"ActiveShopWebViewProbe\")" in probe
     assert "seller_identity_mismatch" in probe

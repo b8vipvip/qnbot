@@ -356,8 +356,14 @@ namespace Bot.ChromeNs
         {
             var cdp = qn == null ? null : qn.CDP;
             if (cdp == null) return;
-            var raw = await EvaluateExpressionCompatAsync(cdp, ConversationMapProbeExpression, "IngressConversationMapProbe")
-                .ConfigureAwait(false);
+            var raw = await cdp.EvaluateExpressionOpportunisticAsync(
+                ConversationMapProbeExpression, "IngressConversationMapProbe").ConfigureAwait(false);
+            if (string.Equals(raw, CDPClient.OpportunisticProbeGateBusy, StringComparison.Ordinal))
+            {
+                Log.Info("千牛业务入站会话地图探测因CDP命令通道忙而延期，保留本轮状态等待下次核对: shopRef="
+                    + MyWebSocketServer.DiagnosticRef("shop", cdp.ShopId));
+                return;
+            }
             var result = ParseObject(raw);
             if (result == null) return;
 
@@ -421,7 +427,11 @@ namespace Bot.ChromeNs
 
             // Prefer unread canonical data. This is the same SDK call already used by inject.js
             // after im.singlemsg.onReceiveNewMsg, so the fallback does not invent a second parser.
-            var unread = await cdp.Invoke<JObject>("im.singlemsg.GetNewMsg", new { ccode = ccode }).ConfigureAwait(false);
+            var unreadRaw = await cdp.InvokeOpportunisticRawAsync(
+                "im.singlemsg.GetNewMsg", new { ccode = ccode }).ConfigureAwait(false);
+            if (string.Equals(unreadRaw, CDPClient.OpportunisticProbeGateBusy, StringComparison.Ordinal))
+                return false;
+            var unread = ParseObject(unreadRaw);
             if (HasDispatchableResult(unread))
             {
                 var unreadMessages = unread["result"] as JArray;
@@ -448,7 +458,7 @@ namespace Bot.ChromeNs
             // history window; unknown-time records fail closed and are never replayed.
             // This is a missed-inbound recovery path. The normal burst coordinator
             // accepts 40 source messages; do not let a 20-row history read drop its head.
-            var history = await cdp.Invoke<JObject>("im.singlemsg.GetRemoteHisMsg", new
+            var historyRaw = await cdp.InvokeOpportunisticRawAsync("im.singlemsg.GetRemoteHisMsg", new
             {
                 cid = new { ccode = ccode, type = 1 },
                 count = 100,
@@ -456,6 +466,9 @@ namespace Bot.ChromeNs
                 msgid = "-1",
                 msgtime = "-1"
             }).ConfigureAwait(false);
+            if (string.Equals(historyRaw, CDPClient.OpportunisticProbeGateBusy, StringComparison.Ordinal))
+                return false;
+            var history = ParseObject(historyRaw);
             if (history == null) return false;
             var messages = history["result"]?["msgs"] as JArray;
             if (messages == null || messages.Count < 1) return true;

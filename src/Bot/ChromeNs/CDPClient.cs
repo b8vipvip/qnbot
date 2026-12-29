@@ -62,6 +62,7 @@ namespace Bot.ChromeNs
         // History reads are asynchronous and user-visible. Let them wait behind one
         // in-flight CDP command; all ordinary probes/sends keep the short fail-fast gate.
         private const int HistoryGateWaitTimeoutMs = 10000;
+        internal const string OpportunisticProbeGateBusy = "__QNBOT_CDP_PROBE_GATE_BUSY__";
         private int _sessionInvalidated;
         private string _shopId = string.Empty;
         private int _shopIdentityRetired;
@@ -472,7 +473,8 @@ namespace Bot.ChromeNs
             string cmd, string desc, bool allowRetiredIdentityRead = false,
             int gateWaitTimeoutMs = ExecuteGateWaitTimeoutMs,
             int responseTimeoutMs = InvokeTimeoutMs,
-            Func<Action, bool> dispatchFence = null)
+            Func<Action, bool> dispatchFence = null,
+            bool failFastWhenGateBusy = false)
         {
             var gateAcquired = false;
             var effectiveGateWaitTimeoutMs = Math.Max(
@@ -481,10 +483,22 @@ namespace Bot.ChromeNs
             var gateWaitStartedUtc = DateTime.UtcNow;
             try
             {
-                gateAcquired = await _executeGate.WaitAsync(effectiveGateWaitTimeoutMs).ConfigureAwait(false);
+                // Focus discovery is opportunistic telemetry, not a prerequisite for
+                // ingress, history, or a physical send. Never let it queue ahead of
+                // useful CDP work on this single-flight WebSocket lane.
+                gateAcquired = failFastWhenGateBusy
+                    ? await _executeGate.WaitAsync(0).ConfigureAwait(false)
+                    : await _executeGate.WaitAsync(effectiveGateWaitTimeoutMs).ConfigureAwait(false);
                 if (!gateAcquired)
                 {
                     var gateWaitedMs = Math.Max(0L, (long)(DateTime.UtcNow - gateWaitStartedUtc).TotalMilliseconds);
+                    if (failFastWhenGateBusy)
+                    {
+                        Log.Info("CDP只读活动WebView探测因串行门忙而跳过，不排队阻塞业务命令: shopRef="
+                            + MyWebSocketServer.DiagnosticRef("shop", ShopId)
+                            + ", sessionRef=" + MyWebSocketServer.DiagnosticRef("session", SessionId));
+                        return OpportunisticProbeGateBusy;
+                    }
                     Log.ErrorWithMaxCount(
                         "CDP调用等待串行门超时，已快速失败避免排队放大: desc=" + desc
                         + ", timeoutMs=" + effectiveGateWaitTimeoutMs
@@ -625,11 +639,37 @@ namespace Bot.ChromeNs
         internal Task<string> EvaluatePhysicalPageIdentityExpressionAsync(string expression, string description)
         {
             if (string.IsNullOrWhiteSpace(expression)) return Task.FromResult(string.Empty);
-            return SendExecuteAndWaitAsync(
+            // This probe only refreshes short-lived focus evidence. If the
+            // physical page is already executing a command, skip this cycle instead
+            // of entering the shared queue and delaying inbound/history/send work.
+            return SendExecuteAndWaitCoreAsync(
                 expression,
                 string.IsNullOrWhiteSpace(description) ? "PhysicalPageIdentityProbe" : description,
                 allowRetiredIdentityRead: true,
-                responseTimeoutMs: InvokeTimeoutMs);
+                responseTimeoutMs: InvokeTimeoutMs,
+                failFastWhenGateBusy: true);
+        }
+
+        // Background diagnostics/recovery must not queue ahead of live ingress or sends.
+        // The caller owns retry semantics when this returns OpportunisticProbeGateBusy.
+        internal Task<string> EvaluateExpressionOpportunisticAsync(string expression, string description)
+        {
+            if (string.IsNullOrWhiteSpace(expression)) return Task.FromResult(string.Empty);
+            return SendExecuteAndWaitCoreAsync(
+                expression,
+                string.IsNullOrWhiteSpace(description) ? "OpportunisticProbe" : description,
+                failFastWhenGateBusy: true);
+        }
+
+        internal Task<string> InvokeOpportunisticRawAsync(string apiName, object param = null)
+        {
+            if (string.IsNullOrWhiteSpace(apiName)) return Task.FromResult(string.Empty);
+            param = param ?? new object();
+            var cmd = $@"imsdk.invoke('{apiName}',{JsonConvert.SerializeObject(param)})";
+            return SendExecuteAndWaitCoreAsync(
+                cmd,
+                "InvokeOpportunistic:" + apiName,
+                failFastWhenGateBusy: true);
         }
 
         internal Task<string> EvaluateExpressionAsync(
