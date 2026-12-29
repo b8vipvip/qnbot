@@ -35,7 +35,7 @@ def test_remote_history_fallback_reenters_single_normal_business_pipeline():
     assert "_messageSafetyStartedAt.AddSeconds(-8).Ticks" in text
     assert "catchupFloor.Ticks" in text
     assert "_businessInboundHistoryProbeLedger.TryAccept(messageKey)" in text
-    assert "processingTask = ProcessIncomingMessageAsync(message)" in text
+    assert "processingTask = ProcessIncomingMessageAsync(message, out acceptedByPipeline)" in text
     assert "await processingTask.ConfigureAwait(false)" in text
     assert "business-event-gap-confirmed" in text
     assert "unseen-buyer-message-detected" in text
@@ -275,7 +275,8 @@ def test_normal_pipeline_marks_acceptance_only_after_dedupe_or_explicit_disposit
     )[1].split("private async Task ProcessBuyerBurstAsync", 1)[0]
 
     assert method.index("acceptedByPipeline = false;") < method.index("NonBuyerConversationGuard.ShouldBlockMessage")
-    assert method.index("if (!_handledBuyerMessageDeduplicator.TryAccept(businessMessageKey))") < method.index("acceptedByPipeline = true;")
+    dedupe = method.index("if (!_handledBuyerMessageDeduplicator.TryAccept(businessMessageKey))")
+    assert dedupe < method.index("acceptedByPipeline = true;", dedupe)
     assert "acceptedByPipeline = true;" in method[method.index("var orderTask = ProcessOrderPlacedReplyAsync(orderPlan)"):]
     assert "acceptedByPipeline = true;" in method[method.index("if (!Params.Robot.CanUseRobotReal)"):]
     assert "acceptedByPipeline = true;" in method[method.index("if (visionDecision.Kind == VisionDecisionKind.Skip"):]
