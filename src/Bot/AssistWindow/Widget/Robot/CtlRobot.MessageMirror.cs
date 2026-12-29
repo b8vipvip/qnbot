@@ -309,6 +309,16 @@ namespace Bot.AssistWindow.Widget.Robot
                             "fetched=" + historyResult.MessagesFetched + ", merged=" + historyResult.MessagesInWindow
                                 + ", stopReason=" + historyResult.StopReason);
                     }
+                    else if (string.Equals(historyResult.StopReason, "already_in_flight", StringComparison.Ordinal))
+                    {
+                        SetMessageMirrorHistoryStatus(viewGeneration, "已有千牛历史读取请求正在进行，等待其完成");
+                        LogMessageMirrorStage(shop.ShopId, seller, internalBuyer, "history-result-in-flight", "requestAlreadyRunning=true");
+                    }
+                    else if (string.Equals(historyResult.StopReason, "throttled", StringComparison.Ordinal))
+                    {
+                        SetMessageMirrorHistoryStatus(viewGeneration, "历史接口刚刚查询过，等待下一次核对");
+                        LogMessageMirrorStage(shop.ShopId, seller, internalBuyer, "history-result-throttled", "retryDeferred=true");
+                    }
                     else
                     {
                         var historyStatus = "千牛历史同步未完成：" + (historyResult.StopReason ?? "unknown")
