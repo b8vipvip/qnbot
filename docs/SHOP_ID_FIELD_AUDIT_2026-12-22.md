@@ -253,3 +253,12 @@ The internal `VisionReplyTask` now exposes canonical `ShopId` as its stored scop
 - Knowledge V2 runtime warm-up/current-decision checks and Vision request sandbox/final-send checks now use `ResolveRuntimeByShopId` / `ShopContext.ShopId`. Buyer burst and method compatibility inputs remain unchanged and carry ShopId. See PR #812.
 - `VisionMessageDecision` and `VisionWithdrawalAwarePipeline` now use the canonical ShopId resolver/property at their runtime boundaries. Cache/message compatibility keys and send gates are unchanged. See PR #813.
 - These changes are source-semantic migrations only. They do not rename historical SQL columns, serialized entity properties, event DTO fields, attachment paths, cache keys, or public `shopKey` parameters. No stored records or production data are rewritten.
+
+
+## 2026-12-29 runtime verification hardening
+
+- A Windows-side ShopAccessKey verification is not considered successful solely because the endpoint returns HTTP 200. The response must include the exact canonical `shop_id`, or the documented legacy `shop_key` alias, and it must match the local profile's ShopId before authorization status is marked successful.
+- Message-mirror history refreshes are pinned to the original authoritative CDP client/session across asynchronous identity reads. If the physical session is replaced or loses read-only UI authority before dispatch, the stale history request is cancelled.
+- CDP serial-gate timeout logs include bounded wait duration and redacted shop/session references, without exposing credentials or raw identities.
+- Under sustained elevated/critical system memory pressure, only the reconstructible Knowledge V2 cloud-sync baseline cache is eligible for staged LRU shedding (elevated: 8 states / 25k records / 16 MiB; critical: 4 states / 10k records / 8 MiB). Durable baseline/revision data remains on disk; active sync leases defer eviction until idle. Conversation timelines, durable messages/checkpoints, active sends and shop identity state are excluded.
+- CI and static regression coverage do not replace real Windows, server-credential, live Qianniu, or 4GB sustained-load acceptance.
