@@ -723,6 +723,19 @@ def test_learning_history_uses_connected_cdp_wrapper_for_exact_shopkey():
     assert "string.Equals(resolved.ShopId, shop.ShopId, StringComparison.Ordinal)" in find_qn
     assert "foreach (var qn in qns)" not in find_qn
 
+    learning = context.split(
+        "internal static async Task<ConversationHistoryRefreshResult> RefreshLearningHistoryCompleteAsync", 1
+    )[1].split("private static", 1)[0]
+    assert "FindConnectedQnByShopId(shop.ShopId)" in learning
+    assert "var expectedClient = initialQn == null ? null : initialQn.CDP;" in learning
+    assert "var expectedSessionId = expectedClient == null ? string.Empty : expectedClient.SessionId;" in learning
+    assert "FindQn(shop, seller, expectedClient, expectedSessionId)" in learning
+    assert 'expectedClient.InvokeForHistory<JObject>("im.singlemsg.GetRemoteHisMsg"' in learning
+    assert "source_session_changed_before_page" in learning
+    assert "source_session_changed_during_page" in learning
+    assert "source_session_changed_during_merge" in learning
+    assert "IsExpectedHistorySessionCurrent(qn, expectedClient, expectedSessionId, shop.ShopId)" in learning
+
 
 def test_pending_learning_resume_covers_full_retention_and_audits_expired_rows():
     service = read("src/Bot/ChromeNs/ConversationSessionLearningService.cs")
