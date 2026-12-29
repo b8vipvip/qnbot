@@ -1,0 +1,45 @@
+from pathlib import Path
+
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def read(path):
+    return (ROOT / path).read_text(encoding="utf-8-sig")
+
+
+def test_focus_probe_is_fail_fast_and_never_queues_behind_business_cdp_work():
+    source = read("src/Bot/ChromeNs/CDPClient.cs")
+    probe = source.split(
+        "internal Task<string> EvaluatePhysicalPageIdentityExpressionAsync(",
+        1,
+    )[1].split(
+        "internal Task<string> EvaluateExpressionAsync(",
+        1,
+    )[0]
+    core = source.split(
+        "private async Task<string> SendExecuteAndWaitCoreAsync(",
+        1,
+    )[1].split(
+        "// Physical sends must remain pinned",
+        1,
+    )[0]
+
+    assert "failFastWhenGateBusy: true" in probe
+    assert "OpportunisticProbeGateBusy" in source
+    assert "failFastWhenGateBusy" in core
+    assert "_executeGate.WaitAsync(0)" in core
+    assert core.index("if (failFastWhenGateBusy)") < core.index("TaskCompletionSource<string> requestCompletion")
+    assert "return OpportunisticProbeGateBusy;" in core
+
+
+def test_active_shop_coordinator_treats_busy_focus_probe_as_deferred_not_identity_failure():
+    source = read("src/Bot/ChromeNs/MultiShopRuntimeSessionCoordinator.cs")
+    probe = source.split(
+        "private static async Task<ActiveShopProbe> ProbeOneAsync(",
+        1,
+    )[1]
+    assert "CDPClient.OpportunisticProbeGateBusy" in probe
+    assert '"probe_deferred_gate_busy"' in probe
+    assert "businessLaneUnblocked=true" in probe
+    assert probe.index("probe_deferred_gate_busy") < probe.index("empty_probe_result")
