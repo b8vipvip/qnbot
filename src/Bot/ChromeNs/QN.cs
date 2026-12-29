@@ -1547,6 +1547,16 @@ namespace Bot.ChromeNs
 
         private Task ProcessIncomingMessageAsync(QNChatMessage message)
         {
+            bool acceptedByPipeline;
+            return ProcessIncomingMessageAsync(message, out acceptedByPipeline);
+        }
+
+        // Recovery needs to distinguish a message accepted by the normal business pipeline
+        // from a completed no-op (for example, an identity/scope guard rejecting a stale
+        // history frame). A completed Task alone is not proof that ingress was accepted.
+        private Task ProcessIncomingMessageAsync(QNChatMessage message, out bool acceptedByPipeline)
+        {
+            acceptedByPipeline = false;
             if (message == null) return Task.CompletedTask;
             var messageText = GetMessageText(message);
             string nonBuyerReason;
@@ -1594,6 +1604,7 @@ namespace Bot.ChromeNs
                         messageText,
                         IncomingMessageSafety.GetSortValue(message),
                         hasSourceMessageLatestTime ? (DateTime?)sourceMessageLatestTime : null);
+                    acceptedByPipeline = true;
                     return Task.CompletedTask;
                 }
                 catch (Exception ex)
@@ -1668,6 +1679,7 @@ namespace Bot.ChromeNs
                     Log.Info("已由本店其他入站路径处理的买家消息不再重复入队: shopRef="
                         + MyWebSocketServer.DiagnosticRef("shop", shopKey)
                         + ", key=" + businessMessageKey);
+                    acceptedByPipeline = true;
                     return Task.CompletedTask;
                 }
                 businessClaimed = true;
@@ -1687,9 +1699,10 @@ namespace Bot.ChromeNs
                 {
                     if (orderPlan != null && orderPlan.IsBuyerFollowUp)
                         ResponseProgressTracker.ObserveNewBuyerTurn(sellerNick, buyerNick, shopKey);
-                    return orderPlan == null
-                        ? Task.CompletedTask
-                        : ProcessOrderPlacedReplyAsync(orderPlan);
+                    if (orderPlan == null) return Task.CompletedTask;
+                    var orderTask = ProcessOrderPlacedReplyAsync(orderPlan);
+                    acceptedByPipeline = true;
+                    return orderTask;
                 }
 
                 var decision = IncomingMessageSafety.Evaluate(message, messageText, _messageSafetyStartedAt, shopKey, CDP);
@@ -1709,6 +1722,7 @@ namespace Bot.ChromeNs
                 if (!Params.Robot.CanUseRobotReal)
                 {
                     AddSkippedConversation(sellerNick, buyerNick, displayQuestion, "Bot已停用，未调用AI，也未发送给买家。");
+                    acceptedByPipeline = true;
                     return Task.CompletedTask;
                 }
 
@@ -1717,6 +1731,7 @@ namespace Bot.ChromeNs
                 {
                     AddSkippedConversation(sellerNick, buyerNick, visionDecision.QuestionLabel, visionDecision.Note);
                     Log.Info("买家消息安全跳过: buyer=" + buyerNick + ", reason=" + visionDecision.Note);
+                    acceptedByPipeline = true;
                     return Task.CompletedTask;
                 }
 
@@ -1742,6 +1757,7 @@ namespace Bot.ChromeNs
                     SortValue = IncomingMessageSafety.GetSortValue(message),
                     ReceivedAt = detectedAt
                 });
+                acceptedByPipeline = true;
                 return Task.CompletedTask;
             }
             catch (Exception ex)
