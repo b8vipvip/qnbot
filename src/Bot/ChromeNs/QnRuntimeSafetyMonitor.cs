@@ -427,8 +427,17 @@ namespace Bot.ChromeNs
                 }
 
                 if (!IsCurrentShopAuthority(qn, expectedShopKey, sourceClient, sourceSessionId)) return;
-                var first = await qn.GetCurrentConversationID();
+                var firstRaw = await sourceClient.InvokeOpportunisticRawAsync(
+                    "im.uiutil.GetCurrentConversationID").ConfigureAwait(false);
+                if (string.Equals(firstRaw, CDPClient.OpportunisticProbeGateBusy, StringComparison.Ordinal))
+                {
+                    Log.Info("当前买家会话探测因CDP业务通道忙而延期，本轮不占用命令队列: shopRef="
+                        + MyWebSocketServer.DiagnosticRef("shop", expectedShopKey));
+                    return;
+                }
                 if (!IsCurrentShopAuthority(qn, expectedShopKey, sourceClient, sourceSessionId)) return;
+                var first = string.IsNullOrWhiteSpace(firstRaw)
+                    ? null : JsonConvert.DeserializeObject<ConversationResponse>(firstRaw);
                 var firstNick = ReadConversationNick(first);
                 if (firstNick.Length == 0)
                 {
@@ -446,8 +455,17 @@ namespace Bot.ChromeNs
 
                 await Task.Delay(220);
                 if (!IsCurrentShopAuthority(qn, expectedShopKey, sourceClient, sourceSessionId)) return;
-                var second = await qn.GetCurrentConversationID();
+                var secondRaw = await sourceClient.InvokeOpportunisticRawAsync(
+                    "im.uiutil.GetCurrentConversationID").ConfigureAwait(false);
+                if (string.Equals(secondRaw, CDPClient.OpportunisticProbeGateBusy, StringComparison.Ordinal))
+                {
+                    Log.Info("当前买家会话稳定性复核因CDP业务通道忙而延期，本轮不占用命令队列: shopRef="
+                        + MyWebSocketServer.DiagnosticRef("shop", expectedShopKey));
+                    return;
+                }
                 if (!IsCurrentShopAuthority(qn, expectedShopKey, sourceClient, sourceSessionId)) return;
+                var second = string.IsNullOrWhiteSpace(secondRaw)
+                    ? null : JsonConvert.DeserializeObject<ConversationResponse>(secondRaw);
                 var secondNick = ReadConversationNick(second);
                 if (secondNick.Length == 0)
                 {
