@@ -2800,6 +2800,24 @@ $policyDefault = $policyType.GetMethod('GeneralDefault', $flags)
 $policyDeserialize = $policyJsonType.GetMethod('Deserialize', $flags)
 $policySerialize = $policyJsonType.GetMethod('Serialize', $flags)
 $scorePolicyReject = $policyType.GetMethod('ScoreRejectionReason', $flags)
+
+$configurationWarnings = $policyType.GetMethod('GetConfigurationWarnings', $flags)
+$configurationRecord = [Activator]::CreateInstance($recordType)
+$configurationPolicy = $policyDefault.Invoke($null,@())
+Assert-Equal (($configurationWarnings.Invoke($null,@($configurationRecord,$configurationPolicy))).Count) 0 'general policy has no mandatory configuration'
+$configurationPolicy.RequireProductMatch = $true
+$configurationPolicy.RequireConditions = $true
+$configurationPolicy.RequireImageEvidence = $true
+$configurationPolicy.RequireOrderMatch = $true
+Assert-Equal (($configurationWarnings.Invoke($null,@($configurationRecord,$configurationPolicy))).Count) 3 'preflight counts each missing configuration but does not require order product binding'
+$configurationRecord.ProductIds.Add('12345678')
+$configurationRecord.Conditions.Add('synthetic condition')
+$configurationRecord.EvidenceImageKnowledgeIds.Add('synthetic-image')
+Assert-Equal (($configurationWarnings.Invoke($null,@($configurationRecord,$configurationPolicy))).Count) 0 'configured dependencies satisfy administrative preflight'
+$configurationRecord.EvidenceImageKnowledgeIds.Clear()
+$configurationPolicy.RequiredImageKnowledgeIds = [System.Collections.Generic.List[string]]@('explicit-image')
+Assert-Equal (($configurationWarnings.Invoke($null,@($configurationRecord,$configurationPolicy))).Count) 0 'explicit policy image ID satisfies administrative preflight'
+
 $scorePolicyFixture = $policyDefault.Invoke($null,@())
 Assert-Equal ($scorePolicyReject.Invoke($null,@($scorePolicyFixture, [double]0.5, [double]0.5))) '' 'default policy does not impose extra score floors'
 $scorePolicyFixture.MinSemanticScore = [double]0.8

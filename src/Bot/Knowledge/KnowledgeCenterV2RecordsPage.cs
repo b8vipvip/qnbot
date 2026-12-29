@@ -1529,6 +1529,11 @@ namespace Bot.Knowledge
                 return;
             }
             record.Policy = _recordPolicy.Read(false);
+            var configurationWarnings = KnowledgeV2RecordPolicy.GetConfigurationWarnings(record, record.Policy);
+            if (configurationWarnings.Count > 0 && MessageBox.Show(_owner,
+                "以下策略缺少必要配置，保存后本知识不能通过对应的自动适用范围校验：\n" + string.Join("\n", configurationWarnings)
+                + "\n仍要保存吗？", "知识策略配置提醒", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
+                return;
             record.RiskLevel = GetComboRawValue(_risk);
             double confidence;
             double authority;
@@ -1713,12 +1718,21 @@ namespace Bot.Knowledge
                     MessageBox.Show(dialog, policyError, "批量知识策略", MessageBoxButton.OK, MessageBoxImage.Warning);
                     return;
                 }
+                var nextPolicy = action == "policy" ? bulkPolicy.Read(true) : null;
+                var confirmation = string.Empty;
+                if (action == "policy")
+                {
+                    var warningsByRecord = targetRecords.Select(x => KnowledgeV2RecordPolicy.GetConfigurationWarnings(x, nextPolicy))
+                        .Where(x => x.Count > 0).ToList();
+                    if (warningsByRecord.Count > 0)
+                        confirmation = "\n\n注意：" + warningsByRecord.Count + " 条知识缺少所选策略的必要配置，将不能通过相应的自动适用范围校验。\n"
+                            + string.Join("\n", warningsByRecord.SelectMany(x => x).GroupBy(x => x, StringComparer.Ordinal)
+                                .OrderByDescending(x => x.Count()).Select(x => x.Key + "：" + x.Count() + " 条"));
+                }
                 var actionLabel = action == "enable" ? "启用" : action == "disable" ? "停用"
                     : action == "delete" ? "删除" : action == "policy" ? "替换策略" : "修改";
-                if (MessageBox.Show(dialog, "确认对" + scopeLabel + "中的 " + expected.Count + " 条知识执行“" + actionLabel + "”？",
+                if (MessageBox.Show(dialog, "确认对" + scopeLabel + "中的 " + expected.Count + " 条知识执行“" + actionLabel + "”？" + confirmation,
                     "批量操作确认", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
-
-                var nextPolicy = action == "policy" ? bulkPolicy.Read(true) : null;
 
                 // Do not discard the editor until the final batch confirmation.
                 DiscardEditorChanges();

@@ -101,6 +101,36 @@ namespace Bot.Knowledge
             return true;
         }
 
+        // Administrative preflight only: these are missing configuration
+        // dependencies, not evidence that a live buyer query satisfies a policy.
+        internal static List<string> GetConfigurationWarnings(KnowledgeV2Record record, KnowledgeV2RecordPolicy policy)
+        {
+            var warnings = new List<string>();
+            if (record == null || policy == null) return warnings;
+            if (!policy.IsValid())
+            {
+                warnings.Add("策略格式或版本无效");
+                return warnings;
+            }
+
+            if (policy.RequireProductMatch == true
+                && KnowledgeEngineV2Semantics.NormalizeProductIds(record.ProductIds).Count == 0)
+                warnings.Add("要求商品匹配，但未绑定商品ID");
+
+            if (policy.RequireConditions == true && !(record.Conditions ?? new List<string>())
+                .Concat(record.RequiredContext ?? new List<string>()).Any(x => !string.IsNullOrWhiteSpace(x)))
+                warnings.Add("要求适用条件，但未填写条件或必要上下文");
+
+            if (policy.RequireImageEvidence == true)
+            {
+                var imageIds = policy.RequiredImageKnowledgeIds != null && policy.RequiredImageKnowledgeIds.Count > 0
+                    ? policy.RequiredImageKnowledgeIds : record.EvidenceImageKnowledgeIds;
+                if (imageIds == null || !imageIds.Any(x => !string.IsNullOrWhiteSpace(x)))
+                    warnings.Add("要求图片核验，但未关联图片知识ID");
+            }
+            return warnings;
+        }
+
         internal static string ScoreRejectionReason(KnowledgeV2RecordPolicy policy, double score, double confidence)
         {
             if (policy == null) return string.Empty;
