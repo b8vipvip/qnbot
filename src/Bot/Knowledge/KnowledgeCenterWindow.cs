@@ -1188,11 +1188,25 @@ namespace Bot.ChromeNs
             try
             {
                 var seller = qn.Seller == null ? string.Empty : (qn.Seller.Nick ?? string.Empty).Trim();
-                var response = await qn.GetCurrentConversationID().ConfigureAwait(false);
-                var current = response == null ? null : response.Result;
-                if (seller.Length == 0 || current == null || string.IsNullOrWhiteSpace(current.Nick)) return;
-                var buyer = BuyerIdentityAliasService.ResolveInternalNick(seller, current.Nick);
-                if (string.IsNullOrWhiteSpace(buyer)) buyer = current.Nick.Trim();
+                var client = qn.CDP;
+                if (seller.Length == 0 || client == null || client.IsInvalidated || client.IsShopIdentityRetired) return;
+                var currentRaw = await client.InvokeOpportunisticRawAsync(
+                    "im.uiutil.GetCurrentConversationID").ConfigureAwait(false);
+                if (string.Equals(currentRaw, CDPClient.OpportunisticProbeGateBusy, StringComparison.Ordinal))
+                {
+                    Log.Info("业务入站主动核对因CDP业务命令通道忙而延期，本轮不排队等待: seller="
+                        + MyWebSocketServer.DiagnosticRef("seller", seller));
+                    return;
+                }
+                JObject currentEnvelope;
+                try { currentEnvelope = string.IsNullOrWhiteSpace(currentRaw) ? null : JObject.Parse(currentRaw); }
+                catch { return; }
+                var current = currentEnvelope == null ? null : currentEnvelope["result"] as JObject;
+                var currentNick = current == null || current["nick"] == null
+                    ? string.Empty : current["nick"].ToString().Trim();
+                if (currentNick.Length == 0) return;
+                var buyer = BuyerIdentityAliasService.ResolveInternalNick(seller, currentNick);
+                if (string.IsNullOrWhiteSpace(buyer)) buyer = currentNick;
                 var recovered = await qn.ReconcileActiveConversationIngressAsync(seller, buyer, 90).ConfigureAwait(false);
                 if (recovered > 0)
                 {

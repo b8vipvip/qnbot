@@ -85,3 +85,20 @@ def test_passive_conversation_reconciliation_does_not_wait_behind_cdp_business_t
     assert "GetCurrentConversationID()" not in method
     assert "im.singlemsg.GetRemoteHisMsg" in method
     assert method.count("OpportunisticProbeGateBusy") == 2
+
+
+def test_passive_ingress_watchdog_current_buyer_probe_yields_when_cdp_is_busy():
+    source = read("src/Bot/Knowledge/KnowledgeCenterWindow.cs")
+    probe = source.split(
+        "private static async Task ProbeAsync(QN qn)",
+        1,
+    )[1].split(
+        "public partial class QN",
+        1,
+    )[0]
+    assert "InvokeOpportunisticRawAsync" in probe
+    assert "im.uiutil.GetCurrentConversationID" in probe
+    assert "OpportunisticProbeGateBusy" in probe
+    assert "qn.GetCurrentConversationID()" not in probe
+    assert "业务入站主动核对因CDP业务命令通道忙而延期" in probe
+    assert "ReconcileActiveConversationIngressAsync" in probe
