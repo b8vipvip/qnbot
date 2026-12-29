@@ -2,6 +2,7 @@ using Bot.AssistWindow.Widget.Robot;
 using Bot.Automation.ChatDeskNs;
 using Bot.Options;
 using Bot.ShopScope;
+using Newtonsoft.Json.Linq;
 using BotLib;
 using System;
 using System.Collections.Concurrent;
@@ -319,6 +320,8 @@ namespace Bot.ChromeNs
             }
 
             var current = await TryGetCurrentBuyerAsync();
+            if (string.Equals(current, CDPClient.OpportunisticProbeGateBusy, StringComparison.Ordinal))
+                return Denied("CDP业务命令通道忙，延后新订单自动切换探测");
             if (!IsOrderAttentionSourceCurrent(item)) return Denied("读取当前买家期间订单来源CDP会话发生变化");
             ObserveVisibleBuyer(snapshot.ShopKey, snapshot.Seller, current);
             if (!BotActivityCoordinator.IsSafeToAutoFocus(snapshot.Seller, out reason, snapshot.ShopKey)) return Denied(reason);
@@ -368,6 +371,12 @@ namespace Bot.ChromeNs
                     }
 
                     var current = await TryGetCurrentBuyerAsync();
+                    if (string.Equals(current, CDPClient.OpportunisticProbeGateBusy, StringComparison.Ordinal))
+                    {
+                        Log.Info("新订单自动切换因CDP业务命令通道忙而延期，不启动后台openChat: buyerRef="
+                            + MyWebSocketServer.DiagnosticRef("buyer", snapshot.Buyer));
+                        return false;
+                    }
                     if (!IsOrderAttentionSourceCurrent(item)) return false;
                     if (string.Equals(current, snapshot.Buyer, StringComparison.Ordinal))
                     {
@@ -389,6 +398,8 @@ namespace Bot.ChromeNs
                         await Task.Delay(250);
                         if (!IsOrderAttentionSourceCurrent(item)) return false;
                         current = await TryGetCurrentBuyerAsync();
+                        if (string.Equals(current, CDPClient.OpportunisticProbeGateBusy, StringComparison.Ordinal))
+                            return false;
                         if (!IsOrderAttentionSourceCurrent(item)) return false;
                         if (string.Equals(current, snapshot.Buyer, StringComparison.Ordinal))
                         {
@@ -477,13 +488,16 @@ namespace Bot.ChromeNs
         {
             try
             {
-                var task = GetCurrentConversationID();
-                var completed = await Task.WhenAny(task, Task.Delay(1200));
-                if (completed != task) return string.Empty;
-                var response = await task;
-                return response == null || response.Result == null
-                    ? string.Empty
-                    : (response.Result.Nick ?? string.Empty).Trim();
+                var client = cdp;
+                if (client == null) return string.Empty;
+                var raw = await client.InvokeOpportunisticRawAsync(
+                    "im.uiutil.GetCurrentConversationID").ConfigureAwait(false);
+                if (string.Equals(raw, CDPClient.OpportunisticProbeGateBusy, StringComparison.Ordinal))
+                    return CDPClient.OpportunisticProbeGateBusy;
+                if (string.IsNullOrWhiteSpace(raw)) return string.Empty;
+                var envelope = JObject.Parse(raw);
+                var result = envelope["result"] as JObject;
+                return result == null ? string.Empty : (result["nick"] == null ? string.Empty : result["nick"].ToString().Trim());
             }
             catch { return string.Empty; }
         }
