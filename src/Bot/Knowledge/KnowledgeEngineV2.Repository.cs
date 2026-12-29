@@ -987,7 +987,19 @@ namespace Bot.Knowledge
         // exact fingerprint displayed in the editor; revisions and fact projections share
         // the same transaction so no partially edited selection can become visible.
         internal static bool TryUpdateEditorRecords(string seller, IDictionary<string, string> expected,
-            string type, string riskLevel, string status = null, KnowledgeV2RecordPolicy policy = null)
+            string type, string riskLevel, string status = null)
+        {
+            return TryUpdateEditorRecordsCore(seller, expected, type, riskLevel, status, null);
+        }
+
+        internal static bool TryUpdateEditorRecordPolicies(string seller, IDictionary<string, string> expected,
+            KnowledgeV2RecordPolicy policy)
+        {
+            return policy != null && TryUpdateEditorRecordsCore(seller, expected, "", "", null, policy);
+        }
+
+        private static bool TryUpdateEditorRecordsCore(string seller, IDictionary<string, string> expected,
+            string type, string riskLevel, string status, KnowledgeV2RecordPolicy policy)
         {
             if (expected == null || expected.Count == 0) return false;
             type = (type ?? string.Empty).Trim();

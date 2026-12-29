@@ -1723,7 +1723,7 @@ namespace Bot.Knowledge
                         if (action == "delete")
                             return KnowledgeEngineV2Repository.TryDeleteEditorRecords(_seller, expected);
                         if (action == "policy")
-                            return KnowledgeEngineV2Repository.TryUpdateEditorRecords(_seller, expected, "", "", null, nextPolicy);
+                            return KnowledgeEngineV2Repository.TryUpdateEditorRecordPolicies(_seller, expected, nextPolicy);
                         return KnowledgeEngineV2Repository.TryUpdateEditorRecords(_seller, expected, nextType, nextRisk, nextStatus);
                     }));
                     _recordSaving = false;
