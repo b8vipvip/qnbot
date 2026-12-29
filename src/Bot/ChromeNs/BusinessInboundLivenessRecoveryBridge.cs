@@ -385,9 +385,14 @@ try {
                 || !string.Equals(shop.SellerNick, seller, StringComparison.Ordinal)
                 || !string.Equals(client.ShopKey, shop.ShopKey, StringComparison.Ordinal)
                 || server == null || !server.IsAuthoritativeShopSession(shop.ShopKey, client.SessionId)) return;
-            var result = await client.EvaluateExpressionAsync(
+            var result = await client.EvaluateExpressionOpportunisticAsync(
                 BusinessInboundHookRepairScript,
                 "BusinessInboundLivenessHookRepair").ConfigureAwait(false);
+            if (string.Equals(result, CDPClient.OpportunisticProbeGateBusy, StringComparison.Ordinal))
+            {
+                Log.Info("business-inbound-hook-repair-deferred: CDP command lane busy; retry scheduled");
+                return;
+            }
             if (!ReferenceEquals(CDP, client) || client.IsInvalidated || client.IsShopIdentityRetired
                 || !string.Equals(client.ShopKey, shop.ShopKey, StringComparison.Ordinal)
                 || !server.IsAuthoritativeShopSession(shop.ShopKey, client.SessionId)) return;
@@ -434,9 +439,17 @@ try {
                 if (!ReferenceEquals(CDP, client)
                     || !server.IsAuthoritativeShopSession(shop.ShopKey, client.SessionId)) return;
                 var probeStartedAt = DateTime.Now;
-                var first = await GetCurrentConversationID().ConfigureAwait(false);
+                var firstRaw = await client.InvokeOpportunisticRawAsync(
+                    "im.uiutil.GetCurrentConversationID").ConfigureAwait(false);
+                if (string.Equals(firstRaw, CDPClient.OpportunisticProbeGateBusy, StringComparison.Ordinal))
+                {
+                    Log.Info("business-inbound-probe-deferred: CDP command lane busy; checkpoint=held");
+                    return;
+                }
                 if (!ReferenceEquals(CDP, client)
                     || !server.IsAuthoritativeShopSession(shop.ShopKey, client.SessionId)) return;
+                var first = string.IsNullOrWhiteSpace(firstRaw)
+                    ? null : JsonConvert.DeserializeObject<ConversationResponse>(firstRaw);
                 var current = first == null ? null : first.Result;
                 if (current == null || string.IsNullOrWhiteSpace(current.Nick))
                 {
@@ -459,9 +472,17 @@ try {
                 if (!BuyerIdentityAliasService.AreEquivalent(seller, cachedBuyer, buyer))
                 {
                     await Task.Delay(180).ConfigureAwait(false);
-                    var second = await GetCurrentConversationID().ConfigureAwait(false);
+                    var secondRaw = await client.InvokeOpportunisticRawAsync(
+                        "im.uiutil.GetCurrentConversationID").ConfigureAwait(false);
+                    if (string.Equals(secondRaw, CDPClient.OpportunisticProbeGateBusy, StringComparison.Ordinal))
+                    {
+                        Log.Info("business-inbound-stability-probe-deferred: CDP command lane busy; checkpoint=held");
+                        return;
+                    }
                     if (!ReferenceEquals(CDP, client)
                         || !server.IsAuthoritativeShopSession(shop.ShopKey, client.SessionId)) return;
+                    var second = string.IsNullOrWhiteSpace(secondRaw)
+                        ? null : JsonConvert.DeserializeObject<ConversationResponse>(secondRaw);
                     var stable = second == null ? null : second.Result;
                     if (stable == null || string.IsNullOrWhiteSpace(stable.Nick)
                         || !BuyerIdentityAliasService.AreEquivalent(seller, stable.Nick, buyer))
@@ -517,7 +538,7 @@ try {
                 // Use the same 100-row window for normal and catch-up probes.
                 if (IsReliableSendBusy) return; // defer without advancing the durable checkpoint
                 var historyCount = 100;
-                var history = await client.Invoke<JObject>("im.singlemsg.GetRemoteHisMsg", new
+                var historyRaw = await client.InvokeOpportunisticRawAsync("im.singlemsg.GetRemoteHisMsg", new
                 {
                     cid = new { ccode = ccode, type = 1 },
                     count = historyCount,
@@ -525,8 +546,16 @@ try {
                     msgid = "-1",
                     msgtime = "-1"
                 }).ConfigureAwait(false);
+                if (string.Equals(historyRaw, CDPClient.OpportunisticProbeGateBusy, StringComparison.Ordinal))
+                {
+                    Log.Info("business-inbound-history-deferred: CDP command lane busy; checkpoint=held");
+                    return;
+                }
                 if (!ReferenceEquals(CDP, client)
                     || !server.IsAuthoritativeShopSession(shop.ShopKey, client.SessionId)) return;
+                JObject history;
+                try { history = string.IsNullOrWhiteSpace(historyRaw) ? null : JObject.Parse(historyRaw); }
+                catch { history = null; }
                 if (history == null)
                 {
                     Log.Info("business-inbound-history-response-rejected: shopRef="
