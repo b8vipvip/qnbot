@@ -137,7 +137,7 @@ def test_business_inbound_history_recovery_is_scoped_and_revalidates_source_sess
     assert method.count("ReferenceEquals(CDP, client)") >= 4
     assert "BuyerIdentityAliasService.ResolveInternalNick(seller, current.Nick)" in method
     assert "BuyerIdentityAliasService.AreEquivalent(seller, cachedBuyer, buyer)" in method
-    assert "client.Invoke<JObject>(\"im.singlemsg.GetRemoteHisMsg\"" in method
+    assert "client.InvokeOpportunisticRawAsync(\"im.singlemsg.GetRemoteHisMsg\"" in method
 
 
 def test_native_window_shop_identity_resolution_uses_canonical_shop_id_api():
