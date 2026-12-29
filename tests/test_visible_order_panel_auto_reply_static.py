@@ -41,7 +41,9 @@ def test_visible_panel_publish_is_fail_closed_on_seller_and_buyer_identity():
     method = code[code.index("TryRecoverVisibleOrderPanelAsync"):]
     method = method[: method.index("private static string ExtractVisibleOrderPanelText")]
     assert "DirectOrderIdentityResolver.IdentityEquals(runtimeSeller, sellerHint)" in method
-    assert method.count("GetCurrentConversationID()") >= 2
+    assert method.count("InvokeOpportunisticRawAsync") >= 2
+    assert "EvaluateExpressionOpportunisticAsync" in method
+    assert method.count("OpportunisticProbeGateBusy") >= 3
     assert "BuyerIdentityAliasService.AreEquivalent(runtimeSeller, before.Nick, buyerHint)" in method
     assert "BuyerIdentityAliasService.AreEquivalent(runtimeSeller, after.Nick, verifiedBuyer)" in method
     assert "DOM读取期间当前买家发生变化" in method
