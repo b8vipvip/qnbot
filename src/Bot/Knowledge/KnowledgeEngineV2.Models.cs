@@ -16,7 +16,7 @@ namespace Bot.Knowledge
 {
     internal static class KnowledgeEngineV2Constants
     {
-        public const int SchemaVersion = 2;
+        public const int SchemaVersion = 3;
         public const string ModeProduction = "production";
         public const string ModeShadow = "shadow";
         public const string SettingsEnabled = "knowledge.engine_v2.enabled";
@@ -48,6 +48,7 @@ namespace Bot.Knowledge
         public string EvidenceImageKnowledgeIdsJson { get; set; }
         public string EvidenceImageMessageRefsJson { get; set; }
         public string EvidenceOrderRefsJson { get; set; }
+        public string PolicyJson { get; set; }
         public string RiskLevel { get; set; }
         public string SourceType { get; set; }
         public string SourceId { get; set; }
@@ -127,6 +128,8 @@ namespace Bot.Knowledge
         public List<string> EvidenceImageKnowledgeIds { get; set; }
         public List<string> EvidenceImageMessageRefs { get; set; }
         public List<string> EvidenceOrderRefs { get; set; }
+        // Optional operator policy. Null/empty means general knowledge with no extra business scope gates.
+        public KnowledgeV2RecordPolicy Policy { get; set; }
         public string RiskLevel { get; set; }
         public string SourceType { get; set; }
         public string SourceId { get; set; }
@@ -161,6 +164,7 @@ namespace Bot.Knowledge
             EvidenceImageKnowledgeIds = new List<string>();
             EvidenceImageMessageRefs = new List<string>();
             EvidenceOrderRefs = new List<string>();
+            Policy = KnowledgeV2RecordPolicy.GeneralDefault();
             ImportEvidenceTokens = new List<string>();
         }
 
