@@ -783,7 +783,12 @@ return JSON.stringify({ok:!!best,text:best});
             DbEntity.Conversation before;
             try
             {
-                var current = await GetCurrentConversationID().ConfigureAwait(false);
+                var beforeRaw = await cdp.InvokeOpportunisticRawAsync(
+                    "im.uiutil.GetCurrentConversationID").ConfigureAwait(false);
+                if (string.Equals(beforeRaw, CDPClient.OpportunisticProbeGateBusy, StringComparison.Ordinal))
+                    return false;
+                var current = string.IsNullOrWhiteSpace(beforeRaw)
+                    ? null : JObject.Parse(beforeRaw).ToObject<DbEntity.ConversationResponse>();
                 before = current == null ? null : current.Result;
             }
             catch (Exception ex)
@@ -825,7 +830,12 @@ return JSON.stringify({ok:!!best,text:best});
             DbEntity.Conversation after;
             try
             {
-                var current = await GetCurrentConversationID().ConfigureAwait(false);
+                var afterRaw = await cdp.InvokeOpportunisticRawAsync(
+                    "im.uiutil.GetCurrentConversationID").ConfigureAwait(false);
+                if (string.Equals(afterRaw, CDPClient.OpportunisticProbeGateBusy, StringComparison.Ordinal))
+                    return false;
+                var current = string.IsNullOrWhiteSpace(afterRaw)
+                    ? null : JObject.Parse(afterRaw).ToObject<DbEntity.ConversationResponse>();
                 after = current == null ? null : current.Result;
             }
             catch
