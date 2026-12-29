@@ -319,6 +319,12 @@ namespace Bot.AssistWindow.Widget.Robot
                         SetMessageMirrorHistoryStatus(viewGeneration, "历史接口刚刚查询过，等待下一次核对");
                         LogMessageMirrorStage(shop.ShopId, seller, internalBuyer, "history-result-throttled", "retryDeferred=true");
                     }
+                    else if (string.Equals(historyResult.StopReason, "cdp_busy_deferred", StringComparison.Ordinal))
+                    {
+                        SetMessageMirrorHistoryStatus(viewGeneration, "千牛正在处理实时消息，历史补抓已让路，稍后自动重试");
+                        LogMessageMirrorStage(shop.ShopId, seller, internalBuyer, "history-result-cdp-busy",
+                            "retryDeferred=true, liveIngressPriority=preserved");
+                    }
                     else
                     {
                         var historyStatus = "千牛历史同步未完成：" + (historyResult.StopReason ?? "unknown")
