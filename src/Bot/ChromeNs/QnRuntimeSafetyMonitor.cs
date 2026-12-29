@@ -238,8 +238,8 @@ namespace Bot.ChromeNs
                 + ", attributionHint=" + attributionHint
                 + ", action=bounded_optional_work_shedding"
                 + ", degradation=" + (next == 0 ? "none" : next >= 2
-                    ? "trim_reconstructible_cloud_sync_and_completed_image_records_skip_ocr_prewarm"
-                    : "trim_reconstructible_cloud_sync_and_completed_image_records_skip_ocr_prewarm"));
+                    ? "critical_trim_cloud_and_completed_image_records_target_64_skip_ocr_prewarm"
+                    : "elevated_trim_cloud_and_completed_image_records_target_256_skip_ocr_prewarm"));
             if (next > 0)
             {
                 try
