@@ -1223,21 +1223,28 @@ namespace Bot.ChromeNs
             var lookback = Math.Max(30, Math.Min(180, lookbackSeconds));
             if (HasBuyerMessageAfter(seller, buyer, DateTime.Now.AddSeconds(-lookback))) return 0;
 
+            var currentRaw = await cdp.InvokeOpportunisticRawAsync("im.uiutil.GetCurrentConversationID").ConfigureAwait(false);
+            if (string.Equals(currentRaw, CDPClient.OpportunisticProbeGateBusy, StringComparison.Ordinal)
+                || string.IsNullOrWhiteSpace(currentRaw)) return 0;
             DbEntity.Conversation current;
-            try { var response = await GetCurrentConversationID().ConfigureAwait(false); current = response == null ? null : response.Result; }
+            try
+            {
+                var response = JsonConvert.DeserializeObject<ConversationResponse>(currentRaw);
+                current = response == null ? null : response.Result;
+            }
             catch { return 0; }
             if (current == null || string.IsNullOrWhiteSpace(current.Nick)
                 || !BuyerIdentityAliasService.AreEquivalent(seller, current.Nick, buyer)
                 || string.IsNullOrWhiteSpace(current.Ccode)) return 0;
 
-            JObject history;
-            try
+            var historyRaw = await cdp.InvokeOpportunisticRawAsync("im.singlemsg.GetRemoteHisMsg", new
             {
-                history = await cdp.Invoke<JObject>("im.singlemsg.GetRemoteHisMsg", new
-                {
-                    cid = new { ccode = current.Ccode, type = 1 }, count = 30, gohistory = 1, msgid = "-1", msgtime = "-1"
-                }).ConfigureAwait(false);
-            }
+                cid = new { ccode = current.Ccode, type = 1 }, count = 30, gohistory = 1, msgid = "-1", msgtime = "-1"
+            }).ConfigureAwait(false);
+            if (string.Equals(historyRaw, CDPClient.OpportunisticProbeGateBusy, StringComparison.Ordinal)
+                || string.IsNullOrWhiteSpace(historyRaw)) return 0;
+            JObject history;
+            try { history = JObject.Parse(historyRaw); }
             catch { return 0; }
             if (history == null) return 0;
 
