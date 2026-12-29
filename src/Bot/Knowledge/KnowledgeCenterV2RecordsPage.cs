@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using System.Collections.ObjectModel;
 using System.Linq;
+using System.Globalization;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
@@ -1521,6 +1522,12 @@ namespace Bot.Knowledge
             record.Exclusions = Split(_exclusions.Text);
             record.RequiredContext = Split(_required.Text);
             record.ProductIds = Split(_products.Text);
+            string policyError;
+            if (!_recordPolicy.ValidateInputs(false, out policyError))
+            {
+                MessageBox.Show(_owner, policyError, "知识策略", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
             record.Policy = _recordPolicy.Read(false);
             record.RiskLevel = GetComboRawValue(_risk);
             double confidence;
@@ -1700,6 +1707,12 @@ namespace Bot.Knowledge
                     MessageBox.Show(dialog, "至少选择一个需要修改的字段。", "批量修改", MessageBoxButton.OK, MessageBoxImage.Information);
                     return;
                 }
+                string policyError;
+                if (action == "policy" && !bulkPolicy.ValidateInputs(true, out policyError))
+                {
+                    MessageBox.Show(dialog, policyError, "批量知识策略", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    return;
+                }
                 var actionLabel = action == "enable" ? "启用" : action == "disable" ? "停用"
                     : action == "delete" ? "删除" : action == "policy" ? "替换策略" : "修改";
                 if (MessageBox.Show(dialog, "确认对" + scopeLabel + "中的 " + expected.Count + " 条知识执行“" + actionLabel + "”？",
@@ -1759,7 +1772,7 @@ namespace Bot.Knowledge
         private sealed class RecordPolicyEditor
         {
             private readonly CheckBox _manual, _exact, _noContext, _product, _conditions, _order, _image;
-            private readonly TextBox _imageIds;
+            private readonly TextBox _imageIds, _minSemantic, _minConfidence;
             private KnowledgeV2RecordPolicy _original;
             private bool _changed, _loading;
             private readonly Action _onChange;
@@ -1779,6 +1792,50 @@ namespace Bot.Knowledge
                     VerticalScrollBarVisibility = ScrollBarVisibility.Auto, TextWrapping = TextWrapping.Wrap };
                 _imageIds.TextChanged += delegate { if (!_loading) { _changed = true; _onChange(); } };
                 panel.Children.Add(_imageIds);
+                _minSemantic = AddScore(panel, "最低语义匹配分数（0～1，留空使用默认策略）", "KnowledgeV2.Policy.MinSemanticScore");
+                _minConfidence = AddScore(panel, "最低候选置信度（0～1，留空使用默认策略）", "KnowledgeV2.Policy.MinConfidence");
+            }
+
+            private TextBox AddScore(Panel panel, string label, string automationId)
+            {
+                panel.Children.Add(new TextBlock { Text = label, TextWrapping = TextWrapping.Wrap });
+                var box = new TextBox { MinHeight = 28, Margin = new Thickness(0, 2, 0, 5) };
+                System.Windows.Automation.AutomationProperties.SetAutomationId(box, automationId);
+                box.TextChanged += delegate { if (!_loading) { _changed = true; _onChange(); } };
+                panel.Children.Add(box);
+                return box;
+            }
+
+            private static bool TryScore(TextBox box, out double? value)
+            {
+                value = null;
+                var text = (box.Text ?? string.Empty).Trim();
+                if (text.Length == 0) return true;
+                double score;
+                if ((!double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out score)
+                    && !double.TryParse(text, NumberStyles.Float, CultureInfo.CurrentCulture, out score))
+                    || double.IsNaN(score) || score < 0 || score > 1) return false;
+                value = score;
+                return true;
+            }
+
+            internal bool ValidateInputs(bool replace, out string reason)
+            {
+                reason = string.Empty;
+                if (!replace && !_changed) return true;
+                double? score;
+                if (!TryScore(_minSemantic, out score) || !TryScore(_minConfidence, out score))
+                { reason = "最低语义匹配分数与最低候选置信度必须为 0～1 的数字，或者留空。"; return false; }
+                var ids = ReadImageIds();
+                if (ids.Count > 32 || ids.Any(x => x.Length > 160))
+                { reason = "适用图片知识ID最多可设置32个，每个ID最多160个字符。"; return false; }
+                return true;
+            }
+
+            private List<string> ReadImageIds()
+            {
+                return (_imageIds.Text ?? "").Split(new[] { '\r', '\n', ',', '，', ';', '；' }, StringSplitOptions.RemoveEmptyEntries)
+                    .Select(x => x.Trim()).Where(x => x.Length > 0).Distinct(StringComparer.Ordinal).ToList();
             }
 
             private CheckBox Add(Panel panel, string label)
@@ -1810,6 +1867,8 @@ namespace Bot.Knowledge
                     _order.IsChecked = value.RequireOrderMatch == true;
                     _image.IsChecked = value.RequireImageEvidence == true;
                     _imageIds.Text = string.Join(Environment.NewLine, value.RequiredImageKnowledgeIds ?? new List<string>());
+                    _minSemantic.Text = value.MinSemanticScore.HasValue ? value.MinSemanticScore.Value.ToString("R", CultureInfo.InvariantCulture) : string.Empty;
+                    _minConfidence.Text = value.MinConfidence.HasValue ? value.MinConfidence.Value.ToString("R", CultureInfo.InvariantCulture) : string.Empty;
                     _changed = false;
                 }
                 finally { _loading = false; }
@@ -1828,9 +1887,13 @@ namespace Bot.Knowledge
                 value.RequireConditions = _conditions.IsChecked == true;
                 value.RequireOrderMatch = _order.IsChecked == true;
                 value.RequireImageEvidence = _image.IsChecked == true;
-                var imageIds = (_imageIds.Text ?? "").Split(new[] { '\r', '\n', ',', '，', ';', '；' }, StringSplitOptions.RemoveEmptyEntries)
-                    .Select(x => x.Trim()).Where(x => x.Length > 0).Distinct(StringComparer.Ordinal).ToList();
+                var imageIds = ReadImageIds();
                 value.RequiredImageKnowledgeIds = imageIds.Count == 0 ? null : imageIds;
+                double? score;
+                if (!TryScore(_minSemantic, out score)) throw new InvalidOperationException("Invalid semantic score");
+                value.MinSemanticScore = score;
+                if (!TryScore(_minConfidence, out score)) throw new InvalidOperationException("Invalid confidence score");
+                value.MinConfidence = score;
                 return value;
             }
         }
