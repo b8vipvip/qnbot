@@ -103,3 +103,16 @@ def test_runtime_watchdogs_never_probe_or_repair_a_retired_or_non_authoritative_
     assert "client.IsShopIdentityRetired" in repair
     assert "server.IsAuthoritativeShopSession(shop.ShopKey, client.SessionId)" in repair
     assert "ReferenceEquals(CDP, client)" in repair
+
+
+def test_cdp_serial_gate_timeout_reports_wait_duration_and_session_authority():
+    source = text("src/Bot/ChromeNs/CDPClient.cs")
+    gate = source[source.index("var gateWaitStartedUtc = DateTime.UtcNow;"):source.index(
+        "if (IsInvalidated || _webSocketSession == null)", source.index("var gateWaitStartedUtc = DateTime.UtcNow;")
+    )]
+    assert "waitedMs=" in gate
+    assert "gateBusy=true" in gate
+    assert "sessionInvalidated=" in gate
+    assert 'DiagnosticRef("shop", ShopId)' in gate
+    assert 'DiagnosticRef("session", SessionId)' in gate
+    assert "return string.Empty;" in gate

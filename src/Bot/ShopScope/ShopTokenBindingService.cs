@@ -486,6 +486,25 @@ namespace Bot.ShopScope
 
                     var root = string.IsNullOrWhiteSpace(body) ? new JObject() : JObject.Parse(body);
                     var shopPayload = root["shop"] as JObject;
+                    // HTTP 200 proves that the Bearer credential was accepted, but it
+                    // does not by itself prove that the response belongs to this local
+                    // ShopId. Require the canonical identity (or the documented legacy
+                    // alias) before marking this shop as authorized.
+                    var verifiedShopId = shopPayload == null
+                        ? string.Empty
+                        : (shopPayload.Value<string>("shop_id") ?? string.Empty).Trim();
+                    if (verifiedShopId.Length == 0 && shopPayload != null)
+                        verifiedShopId = (shopPayload.Value<string>("shop_key") ?? string.Empty).Trim();
+                    if (!string.Equals(verifiedShopId, shopId, StringComparison.Ordinal))
+                    {
+                        var identityError = "服务端验证响应中的 ShopId 缺失或与当前店铺不匹配";
+                        ReportFailure(shop, identityError);
+                        return new ShopTokenBindingClaimResult
+                        {
+                            Success = false,
+                            Error = identityError
+                        };
+                    }
                     var authMode = shopPayload == null
                         ? string.Empty
                         : (shopPayload.Value<string>("auth_mode") ?? string.Empty);

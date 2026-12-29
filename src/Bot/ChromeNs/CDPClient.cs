@@ -478,15 +478,21 @@ namespace Bot.ChromeNs
             var effectiveGateWaitTimeoutMs = Math.Max(
                 ExecuteGateWaitTimeoutMs,
                 Math.Min(HistoryGateWaitTimeoutMs, gateWaitTimeoutMs));
+            var gateWaitStartedUtc = DateTime.UtcNow;
             try
             {
                 gateAcquired = await _executeGate.WaitAsync(effectiveGateWaitTimeoutMs).ConfigureAwait(false);
                 if (!gateAcquired)
                 {
+                    var gateWaitedMs = Math.Max(0L, (long)(DateTime.UtcNow - gateWaitStartedUtc).TotalMilliseconds);
                     Log.ErrorWithMaxCount(
                         "CDP调用等待串行门超时，已快速失败避免排队放大: desc=" + desc
                         + ", timeoutMs=" + effectiveGateWaitTimeoutMs
-                        + ", session=" + SessionId,
+                        + ", waitedMs=" + gateWaitedMs
+                        + ", gateBusy=true"
+                        + ", sessionInvalidated=" + IsInvalidated
+                        + ", shopRef=" + MyWebSocketServer.DiagnosticRef("shop", ShopId)
+                        + ", sessionRef=" + MyWebSocketServer.DiagnosticRef("session", SessionId),
                         100);
                     return string.Empty;
                 }

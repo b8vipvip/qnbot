@@ -356,3 +356,20 @@ def test_mirror_render_failure_invalidates_append_prefix_and_commits_signature_o
     assert "_messageMirrorRenderedTurns = null;" in failure
     assert "throw;" in failure
     assert render.index("_messageMirrorSignature = signature;") < render.index('SetMessageMirrorStatus("已同步 "')
+
+
+def test_message_mirror_history_request_is_pinned_to_the_same_authoritative_cdp_session():
+    mirror = read("src/Bot/AssistWindow/Widget/Robot/CtlRobot.MessageMirror.cs")
+    request = mirror.split(
+        "private async void RequestMessageMirrorHistory(", 1
+    )[1].split("private void RefreshMessageMirror(", 1)[0]
+    assert "var sourceClient = qn.CDP;" in request
+    assert "var sourceSessionId = sourceClient == null ? string.Empty : sourceClient.SessionId;" in request
+    assert "ActiveShopSessionRegistry.IsCurrentSessionForReadOnlyUi(qn)" in request
+    assert "ReferenceEquals(qn.CDP, sourceClient)" in request
+    assert "sourceClient.IsInvalidated || sourceClient.IsShopIdentityRetired" in request
+    assert "history-source-session-changed" in request
+    assert "history-dispatch-authority-mismatch" in request
+    dispatch = request.index("ConversationContextStore.RequestMirrorRemoteRefresh")
+    assert request.index("ReferenceEquals(activeQn.CDP, sourceClient)") < dispatch
+    assert request.index("ActiveShopSessionRegistry.IsCurrentSessionForReadOnlyUi(activeQn)") < dispatch

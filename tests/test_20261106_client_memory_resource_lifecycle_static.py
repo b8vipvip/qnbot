@@ -296,3 +296,21 @@ def test_windows_memory_pressure_state_machine_uses_hysteresis_and_never_forces_
     assert "action=observe_only" in monitor
     assert "GC.Collect(" not in monitor
     assert "Process.Kill(" not in monitor
+
+
+def test_memory_pressure_sheds_only_reconstructible_cloud_sync_baseline_cache():
+    monitor = source("src/Bot/ChromeNs/QnRuntimeSafetyMonitor.cs")
+    cloud = source("src/Bot/Knowledge/KnowledgeV2CloudSyncService.cs")
+    transition = monitor.split("if (next > 0)", 1)[1].split("private static string MemoryPressureLevelName", 1)[0]
+    trim = cloud.split("internal static int TrimStateCacheForMemoryPressure", 1)[1].split(
+        "internal static int TrimStateCacheForTesting", 1
+    )[0]
+    assert "Bot.Knowledge.KnowledgeV2CloudSyncService.TrimStateCacheForMemoryPressure(next)" in transition
+    assert "pressureLevel >= 2 ? 4 : 8" in trim
+    assert "pressureLevel >= 2 ? 10000 : 25000" in trim
+    assert "pressureLevel >= 2 ? 8L * 1024 * 1024 : 16L * 1024 * 1024" in trim
+    assert "activeSync=evict_when_idle" in trim
+    assert "durableData=preserved" in trim
+    assert "GC.Collect(" not in transition
+    assert "ConversationContextStore" not in transition
+    assert "BotConversationHistoryStore" not in transition
