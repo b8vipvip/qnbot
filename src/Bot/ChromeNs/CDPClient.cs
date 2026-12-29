@@ -650,6 +650,28 @@ namespace Bot.ChromeNs
                 failFastWhenGateBusy: true);
         }
 
+        // Background diagnostics/recovery must not queue ahead of live ingress or sends.
+        // The caller owns retry semantics when this returns OpportunisticProbeGateBusy.
+        internal Task<string> EvaluateExpressionOpportunisticAsync(string expression, string description)
+        {
+            if (string.IsNullOrWhiteSpace(expression)) return Task.FromResult(string.Empty);
+            return SendExecuteAndWaitCoreAsync(
+                expression,
+                string.IsNullOrWhiteSpace(description) ? "OpportunisticProbe" : description,
+                failFastWhenGateBusy: true);
+        }
+
+        internal Task<string> InvokeOpportunisticRawAsync(string apiName, object param = null)
+        {
+            if (string.IsNullOrWhiteSpace(apiName)) return Task.FromResult(string.Empty);
+            param = param ?? new object();
+            var cmd = $@"imsdk.invoke('{apiName}',{JsonConvert.SerializeObject(param)})";
+            return SendExecuteAndWaitCoreAsync(
+                cmd,
+                "InvokeOpportunistic:" + apiName,
+                failFastWhenGateBusy: true);
+        }
+
         internal Task<string> EvaluateExpressionAsync(
             string expression,
             string description,
