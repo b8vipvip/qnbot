@@ -4179,8 +4179,8 @@ internal static int DisableKnowledgeByWithdrawnImageEvidence(
 
         internal static string ComputeCloudSyncFingerprint(IEnumerable<KnowledgeV2Record> records)
         {
-            var projection=(records??Enumerable.Empty<KnowledgeV2Record>())
-                .Where(x=>x!=null)
+            var source=(records??Enumerable.Empty<KnowledgeV2Record>()).Where(x=>x!=null).ToList();
+            var projection=source
                 .Select(x=>new
                 {
                     Id=x.Id??string.Empty,
@@ -4210,14 +4210,19 @@ internal static int DisableKnowledgeByWithdrawnImageEvidence(
                     Status=x.Status??string.Empty,
                     CreatedAtTicks=x.CreatedAt.Ticks,
                     UpdatedAtTicks=x.UpdatedAt.Ticks,
-                    LastVerifiedAtTicks=x.LastVerifiedAt.Ticks,
-                    Policy=x.Policy
+                    LastVerifiedAtTicks=x.LastVerifiedAt.Ticks
                 })
                 .OrderBy(x=>x.Id,StringComparer.Ordinal);
             // The FAQ content hash intentionally removes punctuation, whitespace and case.
             // CAS must compare lossless persisted data, including IDs, conditions and exact answers.
-            var json = JsonConvert.SerializeObject(projection, Formatting.None,
-                new JsonSerializerSettings { NullValueHandling = NullValueHandling.Ignore });
+            var json = JsonConvert.SerializeObject(projection, Formatting.None);
+            // Preserve the exact legacy hash for records without a configured
+            // policy. Include a deterministic, ID-bound sidecar only when needed.
+            var policies = source.Where(x => x.Policy != null)
+                .OrderBy(x => x.Id ?? string.Empty, StringComparer.Ordinal)
+                .Select(x => new { Id = x.Id ?? string.Empty, Policy = x.Policy }).ToList();
+            if (policies.Count != 0)
+                json += "\n" + JsonConvert.SerializeObject(policies, Formatting.None);
             using (var sha = SHA256.Create())
             {
                 return BitConverter.ToString(sha.ComputeHash(Encoding.UTF8.GetBytes(json)))

@@ -717,6 +717,23 @@ namespace Bot.Knowledge
                     : (rankedMatches.Count > 0
                         ? "检索到相关候选，但没有候选通过生产授权、数字一致性或自动适用性校验，继续 AI 链路"
                         : "结构化索引没有找到足够相关的候选知识");
+                // Report policy rejections separately from semantic misses.
+                // Do not log customer text or record contents here.
+                var blockedPolicies = new List<string>();
+                foreach (var ordinal in candidates)
+                {
+                    var candidate = snapshot.Records[ordinal];
+                    string policyReason;
+                    if (candidate != null && KnowledgeV2AuthorityPolicy.IsProductionApproved(candidate)
+                        && !KnowledgeV2RecordPolicy.AllowsAutomaticUse(candidate, query, out policyReason))
+                        blockedPolicies.Add(policyReason);
+                }
+                if (blockedPolicies.Count > 0)
+                {
+                    decision.SafetyGateReason = "知识策略拒绝候选：" + string.Join("；", blockedPolicies.GroupBy(x => x)
+                        .OrderByDescending(x => x.Count()).Take(4).Select(x => x.Key + " (" + x.Count() + ")"));
+                    decision.Reason += "；" + decision.SafetyGateReason;
+                }
                 Finish(decision, total, decideSw);
                 return decision;
             }

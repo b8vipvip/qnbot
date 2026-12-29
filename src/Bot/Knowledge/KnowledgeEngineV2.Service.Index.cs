@@ -695,7 +695,7 @@ namespace Bot.Knowledge
                     if (atoms == null || !atoms.TryGetValue(lookupKey, out values)
                         || values.All(claim.Value.Contains)) continue;
                     string reason;
-                    if (!KnowledgeEngineV2Semantics.IsApplicable(record, query, out reason)
+                    if (!KnowledgeEngineV2Semantics.IsApplicableForConflict(record, query, out reason)
                         || !UnboundTopicCompatible(claim.Key, record, selected, query)) continue;
                     if (selected != null && KnowledgeEngineV2Semantics.AreConditionScopesProvablyDisjoint(selected, record))
                         continue;
