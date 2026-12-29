@@ -69,8 +69,8 @@ namespace Bot.ChromeNs
         private static bool _hasSystemCpuBaseline;
         private const int SystemSamplePeriodMs = 10000;
 
-        // Memory pressure is telemetry-only in this tranche. Do not trigger GC,
-        // clear user data, or evict active conversation/send state from this monitor.
+        // Memory pressure may shed only reconstructible, completed optional work.
+        // Never force GC, delete durable files, or evict active conversation/send state.
         private const long CriticalAvailablePhysicalBytes = 128L * 1024L * 1024L;
         private const long ElevatedAvailablePhysicalBytes = 256L * 1024L * 1024L;
         private const long RecoveryAvailablePhysicalBytes = 384L * 1024L * 1024L;
@@ -84,6 +84,11 @@ namespace Bot.ChromeNs
         private static int _memoryPressureCriticalSamples;
         private static int _memoryPressureElevatedSamples;
         private static int _memoryPressureRecoverySamples;
+
+        internal static int MemoryPressureLevel
+        {
+            get { return Volatile.Read(ref _memoryPressureLevel); }
+        }
 
         [StructLayout(LayoutKind.Sequential)]
         private struct MemoryStatus
@@ -211,15 +216,30 @@ namespace Bot.ChromeNs
             _memoryPressureCriticalSamples = 0;
             _memoryPressureElevatedSamples = 0;
             _memoryPressureRecoverySamples = 0;
+            var processPrivateSharePercent = processPrivateBytes > 0 && totalPhysicalBytes > 0
+                ? (long)Math.Round(100.0 * processPrivateBytes / totalPhysicalBytes) : -1L;
+            var managedHeapShareOfPrivatePercent = managedHeapBytes >= 0 && processPrivateBytes > 0
+                ? (long)Math.Round(100.0 * managedHeapBytes / processPrivateBytes) : -1L;
+            var attributionHint = processPrivateBytes < 0
+                ? "process_metrics_unavailable"
+                : processPrivateSharePercent >= 35
+                    ? "qnbot_process_private_share_material"
+                    : "qnbot_process_not_dominant_child_processes_not_measured";
             Log.Info("Windows内存压力状态变化: previous=" + MemoryPressureLevelName(current)
                 + ", current=" + MemoryPressureLevelName(next)
                 + ", memoryLoadPercent=" + memoryLoadPercent
                 + ", availablePhysicalMiB=" + (availablePhysicalBytes / 1048576)
                 + ", totalPhysicalMiB=" + (totalPhysicalBytes / 1048576)
                 + ", processPrivateMiB=" + (processPrivateBytes / 1048576)
+                + ", processPrivateSharePercent=" + processPrivateSharePercent
                 + ", processWorkingSetMiB=" + (processWorkingSetBytes / 1048576)
                 + ", managedHeapMiB=" + (managedHeapBytes / 1048576)
-                + ", action=observe_only, degradation=" + (next == 0 ? "none" : "trim_reconstructible_cloud_sync_cache"));
+                + ", managedHeapShareOfPrivatePercent=" + managedHeapShareOfPrivatePercent
+                + ", attributionHint=" + attributionHint
+                + ", action=bounded_optional_work_shedding"
+                + ", degradation=" + (next == 0 ? "none" : next >= 2
+                    ? "trim_reconstructible_cloud_sync_and_completed_image_records_skip_ocr_prewarm"
+                    : "trim_reconstructible_cloud_sync_and_completed_image_records_skip_ocr_prewarm"));
             if (next > 0)
             {
                 try
@@ -227,7 +247,12 @@ namespace Bot.ChromeNs
                     // Only shed reconstructible Knowledge V2 cloud-sync baseline
                     // cache. Conversation timelines, durable message/checkpoint
                     // data, active sends and shop identity state are never touched.
-                    Bot.Knowledge.KnowledgeV2CloudSyncService.TrimStateCacheForMemoryPressure(next);
+                    var cloudStates = Bot.Knowledge.KnowledgeV2CloudSyncService.TrimStateCacheForMemoryPressure(next);
+                    var imageRecords = VisionImageCacheService.TrimCompletedRecordsForMemoryPressure(next);
+                    Log.Info("内存压力可重建缓存降级完成: level=" + MemoryPressureLevelName(next)
+                        + ", cloudSyncStates=" + cloudStates
+                        + ", completedImageRecords=" + imageRecords
+                        + ", activeImageTasks=preserved, durableImageFiles=preserved, activeTimelines=preserved");
                 }
                 catch (Exception trimError)
                 {
