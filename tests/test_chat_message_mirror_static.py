@@ -310,3 +310,49 @@ def test_message_mirror_status_is_visible_and_distinguishes_recovery_states():
         "当前权威会话暂不可用",
     ):
         assert state in mirror
+
+
+def test_history_status_survives_throttled_polls_and_ignores_obsolete_view_updates():
+    mirror = read("src/Bot/AssistWindow/Widget/Robot/CtlRobot.MessageMirror.cs")
+    status = mirror.split("private void SetMessageMirrorStatus(string status)", 1)[1].split(
+        "private void SetMessageMirrorHistoryStatus(", 1
+    )[0]
+    history_status = mirror.split("private void SetMessageMirrorHistoryStatus(", 1)[1].split(
+        "private static void LogMessageMirrorStage(", 1
+    )[0]
+    request = mirror.split("private async void RequestMessageMirrorHistory(", 1)[1].split(
+        "private void RefreshMessageMirror(", 1
+    )[0]
+    refresh = mirror.split("private void RefreshMessageMirror(bool force)", 1)[1].split(
+        "private static bool SameDisplayedTurn(", 1
+    )[0]
+    empty = mirror.split("private void RenderEmptyMessageMirror()", 1)[1].split(
+        "private void RenderMessageMirror(", 1
+    )[0]
+
+    assert status.index("string.Equals(_messageMirrorStatus, status") < status.index("DateTime.Now")
+    assert history_status.index("viewGeneration != _messageMirrorViewGeneration") < history_status.index("_messageMirrorHistoryStatus = status")
+    assert "if (_messageMirrorShowHistoryStatus && IsVisible)" in history_status
+    assert "SetMessageMirrorStatus(" not in request
+    assert request.index("_messageMirrorHistoryRequests.TryAdd") < request.index("SetMessageMirrorHistoryStatus(viewGeneration,")
+    assert "var viewGeneration = _messageMirrorViewGeneration;" in request
+    assert "_messageMirrorShowHistoryStatus = turns.Count == 0;" in refresh
+    assert "? \"本地暂无消息，正在尝试从千牛补抓历史\"" in refresh
+    assert ": _messageMirrorHistoryStatus);" in refresh
+    assert "_messageMirrorViewGeneration++;" in refresh.split("if (identityChanged)", 1)[1]
+    assert "_messageMirrorViewGeneration++;" in empty
+    assert "_messageMirrorHistoryStatus = string.Empty;" in empty
+
+
+def test_mirror_render_failure_invalidates_append_prefix_and_commits_signature_only_on_success():
+    mirror = read("src/Bot/AssistWindow/Widget/Robot/CtlRobot.MessageMirror.cs")
+    refresh = mirror.split("private void RefreshMessageMirror(bool force)", 1)[1].split(
+        "private static bool SameDisplayedTurn(", 1
+    )[0]
+    render = refresh.split("var keepBottom = force || identityChanged", 1)[1]
+    assert render.index("RenderMessageMirror(seller, buyerLabel, buyer, turns, keepBottom);") < render.index("_messageMirrorSignature = signature;")
+    failure = render.split("catch", 1)[1].split("_messageMirrorSignature = signature;", 1)[0]
+    assert "_messageMirrorSignature = string.Empty;" in failure
+    assert "_messageMirrorRenderedTurns = null;" in failure
+    assert "throw;" in failure
+    assert render.index("_messageMirrorSignature = signature;") < render.index('SetMessageMirrorStatus("已同步 "')
