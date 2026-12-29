@@ -30,7 +30,7 @@ def test_runtime_hook_repairs_replaced_imsdk_object_without_stacking_same_target
 
 def test_remote_history_fallback_reenters_single_normal_business_pipeline():
     text = source()
-    assert 'Invoke<JObject>("im.singlemsg.GetRemoteHisMsg"' in text
+    assert 'InvokeOpportunisticRawAsync("im.singlemsg.GetRemoteHisMsg"' in text
     assert "IsRecoveredBuyerMessageForTarget" in text
     assert "_messageSafetyStartedAt.AddSeconds(-8).Ticks" in text
     assert "catchupFloor.Ticks" in text
@@ -285,3 +285,27 @@ def test_normal_pipeline_marks_acceptance_only_after_dedupe_or_explicit_disposit
     assert method.index("_buyerMessageBurstCoordinator.Enqueue(") < method.rindex("acceptedByPipeline = true;")
     assert "if (businessClaimed)" in method
     assert "TryRelease(businessMessageKey)" in method
+
+
+def test_timer_driven_business_inbound_recovery_yields_to_live_cdp_traffic():
+    text = source()
+    repair = text.split(
+        "internal async Task RepairBusinessInboundHookAsync",
+        1,
+    )[1].split(
+        "internal async Task ProbeActiveConversationForMissedInboundAsync",
+        1,
+    )[0]
+    probe = text.split(
+        "internal async Task ProbeActiveConversationForMissedInboundAsync",
+        1,
+    )[1]
+    assert "EvaluateExpressionOpportunisticAsync" in repair
+    assert "OpportunisticProbeGateBusy" in repair
+    assert probe.count("InvokeOpportunisticRawAsync") == 3
+    assert "im.uiutil.GetCurrentConversationID" in probe
+    assert "im.singlemsg.GetRemoteHisMsg" in probe
+    assert probe.count("OpportunisticProbeGateBusy") >= 3
+    assert "business-inbound-probe-deferred" in probe
+    assert "business-inbound-history-deferred" in probe
+    assert "checkpoint=held" in probe
