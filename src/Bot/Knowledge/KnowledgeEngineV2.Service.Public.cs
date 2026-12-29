@@ -1169,12 +1169,37 @@ namespace Bot.Knowledge
                 || HasResolvedContextScope(query);
         }
 
+        private static bool HasSafeIndependentQuestionForSimilarDirect(
+            KnowledgeV2Query query, KnowledgeV2Record record)
+        {
+            // An unsuccessful memory expansion is not actual dependence on an
+            // earlier question. Apply the same standalone re-evaluation used
+            // by the final direct gate, without borrowing any inherited evidence.
+            if (query == null || record == null
+                || string.IsNullOrWhiteSpace(query.WorkingMemoryReason)
+                || query.ProductEvidenceConflict || query.ObjectEvidenceConflict || query.RecallBudgetAmbiguous
+                || HasResolvedContextScope(query))
+                return false;
+
+            // Do not fall back to expanded retrieval text when the buyer's own
+            // question is unavailable.
+            if (string.IsNullOrWhiteSpace(query.UserOriginal)) return false;
+            var buyerMessage = GetBuyerAuthoredQuestion(query, query.UserOriginal);
+            if (KnowledgeEngineV2Semantics.IsContextDependent(buyerMessage)) return false;
+            var standalone = KnowledgeEngineV2Semantics.Parse(buyerMessage, null);
+            string applicabilityReason;
+            return standalone != null
+                && KnowledgeEngineV2Semantics.IsApplicable(record, standalone, out applicabilityReason)
+                && IsSafeUnscopedSemanticAnswer(standalone, buyerMessage, record);
+        }
+
         private static bool IsStrongManualReviewedSimilarMatch(
             KnowledgeV2Match match,
             KnowledgeV2Query query)
         {
             if (match == null || match.Record == null || query == null
-                || !HasSafeResolvedScopeForSimilarDirect(query))
+                || (!HasSafeResolvedScopeForSimilarDirect(query)
+                    && !HasSafeIndependentQuestionForSimilarDirect(query, match.Record)))
                 return false;
             if (!string.Equals((match.Record.SourceType ?? string.Empty).Trim(),
                     "manual_reviewed_direct", StringComparison.OrdinalIgnoreCase))
@@ -1197,7 +1222,8 @@ namespace Bot.Knowledge
             KnowledgeV2Query query)
         {
             if (match == null || match.Record == null || query == null
-                || !HasSafeResolvedScopeForSimilarDirect(query))
+                || (!HasSafeResolvedScopeForSimilarDirect(query)
+                    && !HasSafeIndependentQuestionForSimilarDirect(query, match.Record)))
                 return false;
 
             var sourceType = (match.Record.SourceType ?? string.Empty).Trim();
@@ -1226,7 +1252,8 @@ namespace Bot.Knowledge
             KnowledgeV2Query query)
         {
             if (match == null || match.Record == null || query == null
-                || !HasSafeResolvedScopeForSimilarDirect(query))
+                || (!HasSafeResolvedScopeForSimilarDirect(query)
+                    && !HasSafeIndependentQuestionForSimilarDirect(query, match.Record)))
                 return false;
             if (!KnowledgeV2AuthorityPolicy.IsAutoPublishedHumanEvidenceSource(match.Record.SourceType))
                 return false;

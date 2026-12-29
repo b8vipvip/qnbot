@@ -353,6 +353,45 @@ $safeDirect = $service.GetMethod('IsSafeStandaloneLocalDirect', $flags)
 $strongAutoSimilar = $service.GetMethod('IsStrongAutoPublishedHumanEvidenceSimilarMatch', $flags)
 $strongExplicitHumanSimilar = $service.GetMethod('IsStrongExplicitHumanConfirmationSimilarMatch', $flags)
 
+# An attempted but unresolved working-memory expansion must not suppress
+# independently grounded semantic FAQ paraphrases.
+$independentSimilar = $service.GetMethod('HasSafeIndependentQuestionForSimilarDirect', $flags)
+$unscopedRecord.Entities = [System.Collections.Generic.List[string]]@('会员')
+$unscopedQuery.Entities.Clear()
+$unscopedQuery.WorkingMemoryReason = 'synthetic unresolved memory'
+$unscopedQuery.ContextDependent = $true
+Assert-Equal ($independentSimilar.Invoke($null,@($unscopedQuery,$unscopedRecord))) $true 'unresolved memory does not block standalone semantic FAQ'
+
+$manualSemanticMatch = [Activator]::CreateInstance($matchType, $true)
+$manualSemanticMatch.Record = $unscopedRecord
+$manualSemanticMatch.Score = 0.90
+$manualSemanticMatch.AliasScore = 0.85
+$manualSemanticMatch.PredicateScore = 1.0
+$manualSemanticMatch.IntentScore = 1.0
+$manualSemanticMatch.EntityScore = 0.85
+$manualSemanticMatch.ConfidenceScore = 0.99
+$strongManualSimilar = $service.GetMethod('IsStrongManualReviewedSimilarMatch', $flags)
+Assert-Equal ($strongManualSimilar.Invoke($null,@($manualSemanticMatch,$unscopedQuery))) $true 'strong reviewed paraphrase survives unsuccessful memory expansion'
+$manualSemanticMatch.AliasScore = 0.4
+Assert-Equal ($strongManualSimilar.Invoke($null,@($manualSemanticMatch,$unscopedQuery))) $false 'independent fallback does not lower semantic score floors'
+$manualSemanticMatch.AliasScore = 0.85
+
+$unscopedQuery.UserOriginal = '这个呢'
+Assert-Equal ($independentSimilar.Invoke($null,@($unscopedQuery,$unscopedRecord))) $false 'ambiguous pronoun cannot masquerade as standalone FAQ'
+$unscopedQuery.UserOriginal = '多少钱'
+$unscopedQuery.ProductEvidenceConflict = $true
+Assert-Equal ($independentSimilar.Invoke($null,@($unscopedQuery,$unscopedRecord))) $false 'conflicting product scope never gets independent fallback'
+$unscopedQuery.ProductEvidenceConflict = $false
+$unscopedRecord.ProductIds.Add('12345678')
+Assert-Equal ($independentSimilar.Invoke($null,@($unscopedQuery,$unscopedRecord))) $false 'product-bound FAQ cannot borrow an independent unscoped question'
+$unscopedRecord.ProductIds.Clear()
+$unscopedRecord.Entities = [System.Collections.Generic.List[string]]@('电视','会员')
+Assert-Equal ($independentSimilar.Invoke($null,@($unscopedQuery,$unscopedRecord))) $false 'device-specific fact cannot answer a generic standalone question'
+$unscopedRecord.Entities = [System.Collections.Generic.List[string]]@('会员')
+$unscopedQuery.UserOriginal = ''
+Assert-Equal ($independentSimilar.Invoke($null,@($unscopedQuery,$unscopedRecord))) $false 'missing buyer-authored question does not use expanded history'
+
+
 # The exact active history-scanned price FAQ from the 2026-12-07 export must
 # remain eligible for a standalone "多少钱" question, even if retrieval text
 # also contains an older order/refund topic.

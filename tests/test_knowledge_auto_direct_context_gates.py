@@ -87,3 +87,25 @@ def test_safety_checks_use_the_current_buyer_turn_not_context_expansion():
     assert "GetBuyerAuthoredMessage(query, query.Original)" in service
     assert "KnowledgeEngineV2Semantics.IsHighRisk(GetBuyerAuthoredMessage(parent, parent.Original))" in service
     assert "KnowledgeEngineV2Semantics.IsHighRisk(\n                    GetBuyerAuthoredMessage(query, message))" in service
+
+
+def test_unresolved_memory_keeps_independently_grounded_semantic_paraphrases():
+    service = read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Public.cs")
+    helper = service[
+        service.index("private static bool HasSafeIndependentQuestionForSimilarDirect"):
+        service.index("private static bool IsStrongManualReviewedSimilarMatch")
+    ]
+    for token in (
+        "string.IsNullOrWhiteSpace(query.WorkingMemoryReason)",
+        "query.ProductEvidenceConflict",
+        "query.ObjectEvidenceConflict",
+        "query.RecallBudgetAmbiguous",
+        "HasResolvedContextScope(query)",
+        "string.IsNullOrWhiteSpace(query.UserOriginal)",
+        "IsContextDependent(buyerMessage)",
+        "KnowledgeEngineV2Semantics.Parse(buyerMessage, null)",
+        "IsApplicable(record, standalone, out applicabilityReason)",
+        "IsSafeUnscopedSemanticAnswer(standalone, buyerMessage, record)",
+    ):
+        assert token in helper
+    assert service.count("&& !HasSafeIndependentQuestionForSimilarDirect(query, match.Record)") == 3
