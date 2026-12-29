@@ -860,7 +860,7 @@ namespace Bot.ChromeNs
                     result.ErrorCode = "session_mismatch";
                     return result;
                 }
-                var response = expectedClient.InvokeForHistory<JObject>("im.singlemsg.GetRemoteHisMsg", new
+                var historyRaw = expectedClient.InvokeOpportunisticRawAsync("im.singlemsg.GetRemoteHisMsg", new
                 {
                     cid = new { ccode = ccode, type = 1 },
                     count = Math.Max(20, Math.Min(100, requestedCount)),
@@ -868,6 +868,29 @@ namespace Bot.ChromeNs
                     msgid = "-1",
                     msgtime = "-1"
                 }).GetAwaiter().GetResult();
+
+                if (string.Equals(historyRaw, CDPClient.OpportunisticProbeGateBusy, StringComparison.Ordinal))
+                {
+                    lock (state.Sync)
+                    {
+                        // A busy lane is a deferral, not a failed history read. Allow the next
+                        // UI refresh/live ingress cycle to retry instead of applying the 30s throttle.
+                        state.LastRemoteRefresh = DateTime.MinValue;
+                    }
+                    result.StopReason = "cdp_busy_deferred";
+                    result.ErrorCode = "cdp_command_lane_busy";
+                    Log.Info("千牛镜像历史补抓因实时CDP业务通道忙而延期: shopRef="
+                        + MyWebSocketServer.DiagnosticRef("shop", shop.ShopId)
+                        + ", sessionRef=" + MyWebSocketServer.DiagnosticRef("session", expectedSessionId));
+                    return result;
+                }
+
+                JObject response;
+                try { response = string.IsNullOrWhiteSpace(historyRaw) ? null : JObject.Parse(historyRaw); }
+                catch
+                {
+                    response = null;
+                }
 
                 if (!IsExpectedHistorySessionCurrent(qn, expectedClient, expectedSessionId, shop.ShopId))
                 {
