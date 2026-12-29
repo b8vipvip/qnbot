@@ -136,7 +136,7 @@ def test_message_mirror_history_reads_survive_cdp_contention_and_are_coalesced()
     context = read("src/Bot/ChromeNs/ConversationContextStore.cs")
     mirror = read("src/Bot/AssistWindow/Widget/Robot/CtlRobot.MessageMirror.cs")
 
-    assert "HistoryGateWaitTimeoutMs = 10000" in cdp
+    assert "HistoryGateWaitTimeoutMs = 10000" in cdp  # retained for explicit user-initiated full-history scans
     assert "InvokeForHistory<T>" in cdp
     assert "await _executeGate.WaitAsync(effectiveGateWaitTimeoutMs).ConfigureAwait(false)" in cdp
     assert "GetCurrentConversationIDForHistory" in cdp
@@ -144,7 +144,9 @@ def test_message_mirror_history_reads_survive_cdp_contention_and_are_coalesced()
     assert "RemoteHistoryLoaded" in context
     assert "TimeSpan.FromSeconds(5)" in context
     assert "TimeSpan.FromSeconds(30)" in context
-    assert 'InvokeForHistory<JObject>("im.singlemsg.GetRemoteHisMsg"' in context
+    assert 'InvokeOpportunisticRawAsync("im.singlemsg.GetRemoteHisMsg"' in context
+    assert "OpportunisticProbeGateBusy" in context
+    assert "state.LastRemoteRefresh = DateTime.MinValue;" in context
     assert "千牛镜像历史同步完成" in context
     assert "qn.Buyer.Ccode" in mirror
 
@@ -398,7 +400,9 @@ def test_remote_history_refresh_returns_structured_outcome_and_is_bound_to_exact
     assert 'messages.Count == 0 ? "empty_history" : "completed"' in refresh
     assert "MessagesFetched = messages.Count" in refresh
     assert "MessagesInWindow = merged" in refresh
-    assert "expectedClient.InvokeForHistory<JObject>" in refresh
+    assert "expectedClient.InvokeOpportunisticRawAsync" in refresh
+    assert "OpportunisticProbeGateBusy" in refresh
+    assert "cdp_busy_deferred" in refresh
     assert "IsExpectedHistorySessionCurrent(qn, expectedClient, expectedSessionId, shop.ShopId)" in refresh
     assert "ReferenceEquals(qn.CDP, expectedClient)" in guard
     assert "expectedClient.IsInvalidated" in guard
@@ -432,3 +436,36 @@ def test_mirror_history_status_distinguishes_in_flight_and_throttled_from_errors
     assert "历史接口刚刚查询过" in request
     assert "history-result-in-flight" in request
     assert "history-result-throttled" in request
+    assert "history-result-cdp-busy" in request
+    assert "cdp_busy_deferred" in request
+
+
+def test_mirror_history_defers_to_live_ingress_without_applying_failure_throttle():
+    context = read("src/Bot/ChromeNs/ConversationContextStore.cs")
+    refresh = context.split(
+        "private static ConversationHistoryRefreshResult RefreshRemoteHistory(",
+        1,
+    )[1].split(
+        "private static bool IsExpectedHistorySessionCurrent",
+        1,
+    )[0]
+    busy = refresh.split("OpportunisticProbeGateBusy", 1)[1].split(
+        "if (!IsExpectedHistorySessionCurrent",
+        1,
+    )[0]
+    assert "InvokeOpportunisticRawAsync" in refresh
+    assert 'StopReason = "cdp_busy_deferred"' in busy
+    assert 'ErrorCode = "cdp_command_lane_busy"' in busy
+    assert "state.LastRemoteRefresh = DateTime.MinValue;" in busy
+    assert "实时CDP业务通道忙而延期" in busy
+
+    mirror = read("src/Bot/AssistWindow/Widget/Robot/CtlRobot.MessageMirror.cs")
+    request = mirror.split(
+        "private async void RequestMessageMirrorHistory(",
+        1,
+    )[1].split(
+        "private void RefreshMessageMirror(",
+        1,
+    )[0]
+    assert 'historyResult.StopReason, "cdp_busy_deferred"' in request
+    assert "千牛正在处理实时消息，历史补抓已让路，稍后自动重试" in request
