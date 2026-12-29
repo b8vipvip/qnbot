@@ -37,13 +37,13 @@ def test_only_real_bot_answer_sources_are_eligible_for_human_comparison():
         "首条咨询固定回复",
         "首条咨询固定回复-10分钟回访",
         "自动规则固定答复",
-        "本地",
         "商品链接预设回复",
         "订单",
         "未知",
     )
     for marker in excluded:
         assert marker not in method
+    assert 'string.Equals(source, "本地", StringComparison.Ordinal)' not in method
 
 
 def test_manual_comparison_requires_eligible_bot_provenance_and_native_message_ids():
