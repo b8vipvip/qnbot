@@ -1559,7 +1559,6 @@ namespace Bot.ChromeNs
                 Log.Info("非买家普通入站消息已丢弃，未进入订单/首问/商品链接/AI链: reason=" + nonBuyerReason);
                 return Task.CompletedTask;
             }
-            BuyerIdentityAliasService.ObserveMessage(_seller == null ? string.Empty : _seller.Nick, message);
             var messageKey = IncomingMessageSafety.BuildMessageKey(message, messageText);
 
             // Classify before consuming any transport dedupe key. A duplicate/partially hydrated CDP
@@ -1568,6 +1567,18 @@ namespace Bot.ChromeNs
             // the transport ledger, while valid buyer messages use the handled-business ledger below.
             if (IsSellerMessage(message))
             {
+                // Only learn aliases from a classified seller echo with both endpoint
+                // identities present; partially hydrated CDP frames are not identity evidence.
+                if (string.IsNullOrWhiteSpace(message.fromid.nick)
+                    || string.IsNullOrWhiteSpace(message.toid.nick))
+                {
+                    LogInboundStage(CDP == null ? string.Empty : CDP.ShopId,
+                        _seller == null ? string.Empty : _seller.Nick,
+                        message.toid == null ? string.Empty : message.toid.nick,
+                        "seller-echo-identity-incomplete", "endpointNickPresent=false");
+                    return Task.CompletedTask;
+                }
+                BuyerIdentityAliasService.ObserveMessage(_seller == null ? string.Empty : _seller.Nick, message);
                 if (!_incomingMessageDeduplicator.TryAccept(messageKey))
                 {
                     Log.Info("重复卖家回显已跳过: key=" + messageKey);
@@ -1601,8 +1612,21 @@ namespace Bot.ChromeNs
                 return Task.CompletedTask;
             }
 
-            var sellerNick = message.toid.nick;
-            var buyerNick = message.fromid.nick;
+            var sellerNick = (message.toid.nick ?? string.Empty).Trim();
+            var buyerNick = (message.fromid.nick ?? string.Empty).Trim();
+            if (sellerNick.Length == 0 || buyerNick.Length == 0)
+            {
+                // IsBuyerMessage validates the seller endpoint but historically allowed
+                // an empty buyer nickname. Such a frame cannot be safely keyed, mirrored,
+                // deduplicated, or routed; reject before any timeline or alias mutation.
+                LogInboundStage(CDP == null ? string.Empty : CDP.ShopId,
+                    sellerNick.Length == 0 ? (_seller == null ? string.Empty : _seller.Nick) : sellerNick,
+                    buyerNick, "buyer-identity-incomplete",
+                    "sellerNickPresent=" + (sellerNick.Length > 0)
+                        + ", buyerNickPresent=" + (buyerNick.Length > 0));
+                return Task.CompletedTask;
+            }
+            BuyerIdentityAliasService.ObserveMessage(_seller == null ? string.Empty : _seller.Nick, message);
             DateTime detectedAt;
             if (!IncomingMessageSafety.TryGetMessageTime(message, out detectedAt)
                 || detectedAt == DateTime.MinValue)

@@ -334,3 +334,42 @@ def test_raw_message_observer_exception_cannot_abort_core_ingress():
     assert "已隔离并继续核心入站处理" in receive
     assert "observerError.GetType().Name" in receive
     assert "observerError.Message" not in receive
+
+
+def test_incomplete_buyer_identity_is_rejected_before_alias_timeline_or_reply_claims():
+    source = read("src/Bot/ChromeNs/QN.cs")
+    method = source[
+        source.index("private Task ProcessIncomingMessageAsync"):
+        source.index("private async Task ProcessBuyerBurstAsync")
+    ]
+
+    buyer = method[
+        method.index("if (!IsBuyerMessage(message))"):
+        method.index("DateTime detectedAt;")
+    ]
+    assert "var sellerNick = (message.toid.nick ?? string.Empty).Trim();" in buyer
+    assert "var buyerNick = (message.fromid.nick ?? string.Empty).Trim();" in buyer
+    assert '"buyer-identity-incomplete"' in buyer
+    assert "return Task.CompletedTask;" in buyer
+    assert buyer.index("buyer-identity-incomplete") < buyer.index("BuyerIdentityAliasService.ObserveMessage")
+    buyer_alias = method.index(
+        "BuyerIdentityAliasService.ObserveMessage",
+        method.index("if (!IsBuyerMessage(message))")
+    )
+    timeline = method.index("ConversationContextStore.RefreshAndRecordForIngress")
+    assert buyer_alias < timeline
+    assert "string.IsNullOrWhiteSpace(message.fromid.nick)" in method
+    assert '"seller-echo-identity-incomplete"' in method
+
+    recovery = read("src/Bot/ChromeNs/QN.MessageRecovery.cs")
+    recovered = recovery[
+        recovery.index("private Task ProcessRecoveredBuyerMessageAfterMissAsync"):
+        recovery.index("private static bool IsPotentialRecoveredOrderCard")
+    ]
+    assert "var senderBuyer = message.fromid == null" in recovered
+    assert "senderBuyer.Length == 0" in recovered
+    assert "AreBuyerAliasesEquivalentInShop(normalizedSeller, senderBuyer, normalizedBuyer)" in recovered
+    assert "后台补偿买家消息身份不完整或不匹配" in recovered
+    assert recovered.index("senderBuyer.Length == 0") < recovered.index(
+        "ConversationContextStore.RefreshAndRecordForIngress"
+    )

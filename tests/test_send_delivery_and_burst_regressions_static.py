@@ -835,10 +835,12 @@ def test_live_and_recovered_buyer_ingress_share_one_shop_scoped_canonical_identi
     assert "canonicalMessageKey = RecordMessage" in helper
     assert "if (!fromHistory && !string.IsNullOrWhiteSpace(ccode))" in helper
 
-    live = qn[qn.index("var sellerNick = message.toid.nick;"):
-              qn.index("private async Task ProcessBuyerBurstAsync")]
+    live = qn[
+        qn.index("private Task ProcessIncomingMessageAsync"):
+        qn.index("private async Task ProcessBuyerBurstAsync")
+    ]
     recovered = recovery[
-        recovery.index("var messageKey = IncomingMessageSafety.BuildMessageKey(message, messageText);"):
+        recovery.index("private Task ProcessRecoveredBuyerMessageAfterMissAsync"):
         recovery.index("private static bool IsPotentialRecoveredOrderCard")
     ]
     assert "RefreshAndRecordForIngress(" in live and "shopKey, false" in live
