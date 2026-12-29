@@ -686,39 +686,69 @@ namespace Bot.ChromeNs
             }
         }
 
-        public static void RequestMirrorRemoteRefresh(
+        public static async Task<ConversationHistoryRefreshResult> RequestMirrorRemoteRefresh(
             string seller,
             string buyer,
-            string ccode)
+            string ccode,
+            CDPClient expectedClient,
+            string expectedSessionId)
         {
             seller = (seller ?? string.Empty).Trim();
             buyer = (buyer ?? string.Empty).Trim();
             ccode = (ccode ?? string.Empty).Trim();
-            if (seller.Length == 0 || buyer.Length == 0 || ccode.Length == 0) return;
+            expectedSessionId = (expectedSessionId ?? string.Empty).Trim();
+            var result = new ConversationHistoryRefreshResult
+            {
+                IsComplete = false,
+                StopReason = "invalid_request",
+                ErrorCode = "invalid_request"
+            };
+            if (seller.Length == 0 || buyer.Length == 0 || ccode.Length == 0
+                || expectedClient == null || expectedSessionId.Length == 0)
+                return result;
 
-            var shop = ResolveShop(seller);
+            ShopContext shop;
+            try { shop = ResolveShop(seller); }
+            catch (Exception ex)
+            {
+                result.StopReason = "shop_resolution_failed";
+                result.ErrorCode = ex.GetType().Name;
+                return result;
+            }
+            if (shop == null)
+            {
+                result.StopReason = "shop_unavailable";
+                result.ErrorCode = "shop_unavailable";
+                return result;
+            }
+
             var state = GetState(seller, buyer);
-            Task.Run(() =>
+            return await Task.Run(() =>
             {
                 IDisposable scope = null;
                 try
                 {
-                    if (shop != null) scope = ShopSettingsScope.Enter(shop);
-                    RefreshRemoteHistory(state, shop, seller, buyer, ccode, 100);
+                    scope = ShopSettingsScope.Enter(shop);
+                    return RefreshRemoteHistory(
+                        state, shop, seller, buyer, ccode, 100, expectedClient, expectedSessionId);
                 }
                 catch (Exception ex)
                 {
-                    Log.Info("镜像聊天记录同步失败: seller=" + seller
-                        + ", buyer=" + buyer + ", error=" + SafeLog(ex.Message));
+                    return new ConversationHistoryRefreshResult
+                    {
+                        IsComplete = false,
+                        StopReason = "history_task_failed",
+                        ErrorCode = ex.GetType().Name
+                    };
                 }
                 finally
                 {
                     if (scope != null) scope.Dispose();
                 }
-            });
+            }).ConfigureAwait(false);
         }
 
-        public static bool TryGetLatestBuyerQuestion(
+                public static bool TryGetLatestBuyerQuestion(
             string seller,
             string buyer,
             out string question,
@@ -773,33 +803,64 @@ namespace Bot.ChromeNs
             }
         }
 
+        // Live buyer ingress also performs a background history reconciliation.
+        // Capture its current physical CDP session at dispatch and use the same
+        // fail-closed session fence as the UI mirror path.
         private static void RefreshRemoteHistory(
+            TimelineState state, ShopContext shop, string seller, string buyer, string ccode,
+            int requestedCount = 40)
+        {
+            var qn = shop == null ? null : ShopContextLocator.FindConnectedQnByShopId(shop.ShopId);
+            var client = qn == null ? null : qn.CDP;
+            if (qn == null || client == null) return;
+            RefreshRemoteHistory(state, shop, seller, buyer, ccode, requestedCount, client, client.SessionId);
+        }
+
+        private static ConversationHistoryRefreshResult RefreshRemoteHistory(
             TimelineState state,
             ShopContext shop,
             string seller,
             string buyer,
             string ccode,
-            int requestedCount = 40)
+            int requestedCount,
+            CDPClient expectedClient,
+            string expectedSessionId)
         {
+            var result = new ConversationHistoryRefreshResult
+            {
+                IsComplete = false,
+                StopReason = "not_started",
+                ErrorCode = string.Empty
+            };
             lock (state.Sync)
             {
-                if (state.RemoteHistoryInFlight) return;
-                // A failed first fetch retries after five seconds. Once the API has
-                // returned a valid message array, live events maintain the timeline and
-                // a slower 30-second reconciliation is sufficient.
+                if (state.RemoteHistoryInFlight)
+                {
+                    result.StopReason = "already_in_flight";
+                    return result;
+                }
                 var minimumInterval = state.RemoteHistoryLoaded
                     ? TimeSpan.FromSeconds(30)
                     : TimeSpan.FromSeconds(5);
-                if (DateTime.Now - state.LastRemoteRefresh < minimumInterval) return;
+                if (DateTime.Now - state.LastRemoteRefresh < minimumInterval)
+                {
+                    result.StopReason = "throttled";
+                    return result;
+                }
                 state.LastRemoteRefresh = DateTime.Now;
                 state.RemoteHistoryInFlight = true;
             }
 
             try
             {
-                var qn = FindQn(shop, seller);
-                if (qn == null || qn.CDP == null) return;
-                var response = qn.CDP.InvokeForHistory<JObject>("im.singlemsg.GetRemoteHisMsg", new
+                var qn = FindQn(shop, seller, expectedClient, expectedSessionId);
+                if (qn == null)
+                {
+                    result.StopReason = "source_session_not_current";
+                    result.ErrorCode = "session_mismatch";
+                    return result;
+                }
+                var response = expectedClient.InvokeForHistory<JObject>("im.singlemsg.GetRemoteHisMsg", new
                 {
                     cid = new { ccode = ccode, type = 1 },
                     count = Math.Max(20, Math.Min(100, requestedCount)),
@@ -807,33 +868,68 @@ namespace Bot.ChromeNs
                     msgid = "-1",
                     msgtime = "-1"
                 }).GetAwaiter().GetResult();
-                var messages = response == null
-                    ? null
-                    : response["result"]?["msgs"]?.ToObject<List<QNChatMessage>>();
+
+                if (!IsExpectedHistorySessionCurrent(qn, expectedClient, expectedSessionId, shop.ShopId))
+                {
+                    result.StopReason = "source_session_changed_during_request";
+                    result.ErrorCode = "session_replaced";
+                    return result;
+                }
+
+                var messagesToken = response == null ? null : response["result"]?["msgs"];
+                var messages = messagesToken is JArray
+                    ? messagesToken.ToObject<List<QNChatMessage>>()
+                    : null;
                 if (messages == null)
                 {
-                    Log.Info("千牛镜像历史读取未返回有效消息列表: shop="
-                        + (shop == null ? "unknown" : shop.ShopKey));
-                    return;
+                    result.StopReason = "invalid_history_response";
+                    result.ErrorCode = "messages_array_missing";
+                    Log.Info("千牛镜像历史读取未返回有效消息数组: shopRef="
+                        + MyWebSocketServer.DiagnosticRef("shop", shop.ShopId)
+                        + ", sessionRef=" + MyWebSocketServer.DiagnosticRef("session", expectedSessionId));
+                    return result;
                 }
 
                 var merged = 0;
+                var filtered = 0;
                 foreach (var item in messages.Where(m => m != null).OrderBy(GetSortValue))
                 {
+                    if (!IsExpectedHistorySessionCurrent(qn, expectedClient, expectedSessionId, shop.ShopId))
+                    {
+                        result.StopReason = "source_session_changed_during_merge";
+                        result.ErrorCode = "session_replaced";
+                        return result;
+                    }
                     var recordedKey = RecordMessage(state, seller, buyer, item, ExtractMessageText(item), true);
                     if (!string.IsNullOrWhiteSpace(recordedKey)) merged++;
+                    else filtered++;
                 }
                 lock (state.Sync) state.RemoteHistoryLoaded = true;
-                Log.Info("千牛镜像历史同步完成: shop="
-                    + (shop == null ? "unknown" : shop.ShopKey)
+                result.IsComplete = true;
+                result.PagesFetched = 1;
+                result.MessagesFetched = messages.Count;
+                result.MessagesInWindow = merged;
+                result.StopReason = messages.Count == 0 ? "empty_history" : "completed";
+                result.ErrorCode = string.Empty;
+                Log.Info("千牛镜像历史同步完成: shopRef="
+                    + MyWebSocketServer.DiagnosticRef("shop", shop.ShopId)
+                    + ", sessionRef=" + MyWebSocketServer.DiagnosticRef("session", expectedSessionId)
                     + ", fetched=" + messages.Count
                     + ", merged=" + merged
-                    + ", filtered=" + Math.Max(0, messages.Count - merged));
+                    + ", filtered=" + filtered
+                    + ", stopReason=" + result.StopReason);
+                return result;
             }
             catch (Exception ex)
             {
-                Log.Info("读取本店会话上下文失败: shop=" + (shop == null ? "unknown" : shop.ShopKey)
-                    + ", seller=" + seller + ", buyer=" + buyer + ", error=" + SafeLog(ex.Message));
+                result.StopReason = "history_request_failed";
+                result.ErrorCode = ex.GetType().Name;
+                Log.Info("读取本店会话上下文失败: shopRef="
+                    + MyWebSocketServer.DiagnosticRef("shop", shop == null ? string.Empty : shop.ShopId)
+                    + ", sellerRef=" + MyWebSocketServer.DiagnosticRef("seller", seller)
+                    + ", buyerRef=" + MyWebSocketServer.DiagnosticRef("buyer", buyer)
+                    + ", error=" + ex.GetType().Name);
+                return result;
             }
             finally
             {
@@ -841,26 +937,36 @@ namespace Bot.ChromeNs
             }
         }
 
-        private static QN FindQn(ShopContext shop, string seller)
+        private static bool IsExpectedHistorySessionCurrent(
+            QN qn, CDPClient expectedClient, string expectedSessionId, string shopId)
         {
-            if (shop == null) return null;
+            if (qn == null || expectedClient == null || string.IsNullOrWhiteSpace(shopId)) return false;
+            return ReferenceEquals(qn.CDP, expectedClient)
+                && !expectedClient.IsInvalidated
+                && !expectedClient.IsShopIdentityRetired
+                && string.Equals(expectedClient.SessionId, expectedSessionId, StringComparison.Ordinal)
+                && ActiveShopSessionRegistry.IsCurrentSessionForReadOnlyUi(qn)
+                && ReferenceEquals(ShopContextLocator.FindConnectedQnByShopId(shopId, expectedSessionId), qn);
+        }
+
+        private static QN FindQn(
+            ShopContext shop, string seller, CDPClient expectedClient, string expectedSessionId)
+        {
+            if (shop == null || expectedClient == null) return null;
             seller = (seller ?? string.Empty).Trim();
             if (seller.Length == 0) return null;
 
-            // QNSet can temporarily contain the previous wrapper while Qianniu
-            // replaces an injected WebSocket. Select through the shared ShopKey
-            // router so an invalidated/stale CDP wrapper cannot win by list order.
-            var qn = ShopContextLocator.FindConnectedQnByShopId(shop.ShopId);
-            if (qn == null || qn.Seller == null || qn.CDP == null) return null;
-            if (!string.Equals((qn.Seller.Nick ?? string.Empty).Trim(),
-                seller, StringComparison.Ordinal)) return null;
+            var qn = ShopContextLocator.FindConnectedQnByShopId(shop.ShopId, expectedSessionId);
+            if (qn == null || qn.Seller == null || !ReferenceEquals(qn.CDP, expectedClient)
+                || !IsExpectedHistorySessionCurrent(qn, expectedClient, expectedSessionId, shop.ShopId))
+                return null;
+            if (!string.Equals((qn.Seller.Nick ?? string.Empty).Trim(), seller, StringComparison.Ordinal))
+                return null;
 
             try
             {
                 var resolved = ShopIdentityResolver.Resolve(qn.Seller);
-                return string.Equals(resolved.ShopId, shop.ShopId, StringComparison.Ordinal)
-                    ? qn
-                    : null;
+                return string.Equals(resolved.ShopId, shop.ShopId, StringComparison.Ordinal) ? qn : null;
             }
             catch
             {
@@ -868,7 +974,7 @@ namespace Bot.ChromeNs
             }
         }
 
-        private static string RecordMessage(
+                private static string RecordMessage(
             TimelineState state,
             string seller,
             string buyer,
@@ -1243,10 +1349,17 @@ namespace Bot.ChromeNs
                     // Recreate the canonical ShopKey#Seller#Buyer state after a process
                     // restart instead of requiring an in-memory state to already exist.
                     var state = GetState(seller, buyer);
-                    var qn = FindQn(shop, seller);
-                    if (qn == null || qn.CDP == null)
+                    // Capture the currently connected physical CDP session once.
+                    // All history pages and timeline merges must remain on this exact
+                    // session; a replacement worker/session invalidates this refresh.
+                    var initialQn = ShopContextLocator.FindConnectedQnByShopId(shop.ShopId);
+                    var expectedClient = initialQn == null ? null : initialQn.CDP;
+                    var expectedSessionId = expectedClient == null ? string.Empty : expectedClient.SessionId;
+                    var qn = FindQn(shop, seller, expectedClient, expectedSessionId);
+                    if (qn == null || expectedClient == null)
                     {
                         result.ErrorCode = "shop_cdp_unavailable";
+                        result.StopReason = "source_session_not_current";
                         return result;
                     }
 
@@ -1260,13 +1373,19 @@ namespace Bot.ChromeNs
                     for (var page = 0; page < LearningHistoryMaxPages; page++)
                     {
                         cancellationToken.ThrowIfCancellationRequested();
+                        if (!IsExpectedHistorySessionCurrent(qn, expectedClient, expectedSessionId, shop.ShopId))
+                        {
+                            result.ErrorCode = "session_replaced";
+                            result.StopReason = "source_session_changed_before_page";
+                            return result;
+                        }
                         JObject response = null;
                         for (var retry = 0; retry < LearningHistoryPageRetries; retry++)
                         {
                             cancellationToken.ThrowIfCancellationRequested();
                             try
                             {
-                                response = await qn.CDP.Invoke<JObject>("im.singlemsg.GetRemoteHisMsg", new
+                                response = await expectedClient.InvokeForHistory<JObject>("im.singlemsg.GetRemoteHisMsg", new
                                 {
                                     cid = new { ccode = ccode, type = 1 },
                                     count = LearningHistoryPageSize,
@@ -1274,6 +1393,12 @@ namespace Bot.ChromeNs
                                     msgid = cursorId,
                                     msgtime = cursorTime
                                 }).ConfigureAwait(false);
+                                if (!IsExpectedHistorySessionCurrent(qn, expectedClient, expectedSessionId, shop.ShopId))
+                                {
+                                    result.ErrorCode = "session_replaced";
+                                    result.StopReason = "source_session_changed_during_page";
+                                    return result;
+                                }
                                 if (response != null) break;
                             }
                             catch (OperationCanceledException) { throw; }
@@ -1347,6 +1472,12 @@ namespace Bot.ChromeNs
 
                         foreach (var item in messages.OrderBy(GetSortValue))
                         {
+                            if (!IsExpectedHistorySessionCurrent(qn, expectedClient, expectedSessionId, shop.ShopId))
+                            {
+                                result.ErrorCode = "session_replaced";
+                                result.StopReason = "source_session_changed_during_merge";
+                                return result;
+                            }
                             var text = ExtractMessageText(item);
                             var messageKey = IncomingMessageSafety.BuildMessageKey(item, text);
                             if (!string.IsNullOrWhiteSpace(messageKey) && !seen.Add(messageKey)) continue;

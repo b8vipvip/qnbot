@@ -290,9 +290,45 @@ namespace Bot.AssistWindow.Widget.Robot
 
                     internalBuyer = BuyerIdentityAliasService.ResolveInternalNick(seller, current.Nick);
                     if (string.IsNullOrWhiteSpace(internalBuyer)) internalBuyer = buyer;
-                    ConversationContextStore.RequestMirrorRemoteRefresh(seller, internalBuyer, ccode);
-                    SetMessageMirrorHistoryStatus(viewGeneration, "已请求千牛历史消息，等待同步结果");
-                    LogMessageMirrorStage(shop.ShopId, seller, internalBuyer, "history-request-dispatched", "ccodeAvailable=true");
+                    LogMessageMirrorStage(shop.ShopId, seller, internalBuyer, "history-request-dispatched",
+                        "ccodeAvailable=true, sessionRef=" + MyWebSocketServer.DiagnosticRef("session", sourceSessionId));
+                    var historyResult = await ConversationContextStore.RequestMirrorRemoteRefresh(
+                        seller, internalBuyer, ccode, sourceClient, sourceSessionId);
+                    if (historyResult == null)
+                    {
+                        SetMessageMirrorHistoryStatus(viewGeneration, "千牛历史同步未返回结果，稍后重试");
+                        LogMessageMirrorStage(shop.ShopId, seller, internalBuyer, "history-result-missing", "resultPresent=false");
+                    }
+                    else if (historyResult.IsComplete)
+                    {
+                        var historyStatus = historyResult.MessagesFetched == 0
+                            ? "千牛历史接口返回 0 条消息；等待实时消息或再次核对会话"
+                            : "千牛历史已读取 " + historyResult.MessagesFetched + " 条，成功归并 " + historyResult.MessagesInWindow + " 条";
+                        SetMessageMirrorHistoryStatus(viewGeneration, historyStatus);
+                        LogMessageMirrorStage(shop.ShopId, seller, internalBuyer, "history-result-complete",
+                            "fetched=" + historyResult.MessagesFetched + ", merged=" + historyResult.MessagesInWindow
+                                + ", stopReason=" + historyResult.StopReason);
+                    }
+                    else if (string.Equals(historyResult.StopReason, "already_in_flight", StringComparison.Ordinal))
+                    {
+                        SetMessageMirrorHistoryStatus(viewGeneration, "已有千牛历史读取请求正在进行，等待其完成");
+                        LogMessageMirrorStage(shop.ShopId, seller, internalBuyer, "history-result-in-flight", "requestAlreadyRunning=true");
+                    }
+                    else if (string.Equals(historyResult.StopReason, "throttled", StringComparison.Ordinal))
+                    {
+                        SetMessageMirrorHistoryStatus(viewGeneration, "历史接口刚刚查询过，等待下一次核对");
+                        LogMessageMirrorStage(shop.ShopId, seller, internalBuyer, "history-result-throttled", "retryDeferred=true");
+                    }
+                    else
+                    {
+                        var historyStatus = "千牛历史同步未完成：" + (historyResult.StopReason ?? "unknown")
+                            + (string.IsNullOrWhiteSpace(historyResult.ErrorCode) ? string.Empty : "（" + historyResult.ErrorCode + "）")
+                            + "，稍后重试";
+                        SetMessageMirrorHistoryStatus(viewGeneration, historyStatus);
+                        LogMessageMirrorStage(shop.ShopId, seller, internalBuyer, "history-result-incomplete",
+                            "stopReason=" + (historyResult.StopReason ?? string.Empty)
+                                + ", errorCode=" + (historyResult.ErrorCode ?? string.Empty));
+                    }
                 }
             }
             catch (Exception ex)

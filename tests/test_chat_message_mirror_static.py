@@ -44,7 +44,7 @@ def test_mirror_uses_real_buyer_and_seller_chat_events_and_remote_history():
     assert "RequestMirrorRemoteRefresh(" in context
     assert "requestedCount = 40" in context
     assert "Math.Min(100, requestedCount)" in context
-    assert "RefreshRemoteHistory(state, shop, seller, buyer, ccode, 100);" in context
+    assert "state, shop, seller, buyer, ccode, 100, expectedClient, expectedSessionId);" in context
     assert ".ThenBy(t => t.MessageKey" not in context
 
 
@@ -107,7 +107,8 @@ def test_message_mirror_resolves_live_ccode_and_canonical_buyer_identity():
     assert "var current = qn.Buyer;" in request
     assert "current.Ccode" in request
     assert "BuyerIdentityAliasService.AreEquivalent(seller, current.Nick, buyer)" in request
-    assert "ConversationContextStore.RequestMirrorRemoteRefresh(seller, internalBuyer, ccode)" in request
+    assert "await ConversationContextStore.RequestMirrorRemoteRefresh(" in request
+    assert "seller, internalBuyer, ccode, sourceClient, sourceSessionId" in request
     assert "_messageMirrorHistoryRequests.TryAdd(requestKey, 0)" in request
 
     # Raw chat events are keyed by the internal buyer nick; the panel may show
@@ -301,7 +302,9 @@ def test_message_mirror_status_is_visible_and_distinguishes_recovery_states():
         "等待千牛 CDP 通道就绪",
         "无法读取当前买家会话身份",
         "尚未提供历史记录标识 CCode",
-        "已请求千牛历史消息",
+        "千牛历史接口返回 0 条消息",
+        "千牛历史已读取 ",
+        "千牛历史同步未完成：",
         "已同步 ",
         "千牛历史读取失败",
         "读取消息失败",
@@ -373,3 +376,59 @@ def test_message_mirror_history_request_is_pinned_to_the_same_authoritative_cdp_
     dispatch = request.index("ConversationContextStore.RequestMirrorRemoteRefresh")
     assert request.index("ReferenceEquals(activeQn.CDP, sourceClient)") < dispatch
     assert request.index("ActiveShopSessionRegistry.IsCurrentSessionForReadOnlyUi(activeQn)") < dispatch
+
+
+def test_remote_history_refresh_returns_structured_outcome_and_is_bound_to_exact_cdp_session():
+    context = read("src/Bot/ChromeNs/ConversationContextStore.cs")
+    request = context.split("public static async Task<ConversationHistoryRefreshResult> RequestMirrorRemoteRefresh", 1)[1].split(
+        "public static bool TryGetLatestBuyerQuestion", 1
+    )[0]
+    refresh = context.split("private static ConversationHistoryRefreshResult RefreshRemoteHistory", 1)[1].split(
+        "private static bool IsExpectedHistorySessionCurrent", 1
+    )[0]
+    guard = context.split("private static bool IsExpectedHistorySessionCurrent", 1)[1].split(
+        "private static QN FindQn", 1
+    )[0]
+    assert "CDPClient expectedClient" in request
+    assert "string expectedSessionId" in request
+    assert "await Task.Run" in request
+    assert "StopReason = \"already_in_flight\"" in refresh
+    assert "StopReason = \"throttled\"" in refresh
+    assert "StopReason = \"invalid_history_response\"" in refresh
+    assert 'messages.Count == 0 ? "empty_history" : "completed"' in refresh
+    assert "MessagesFetched = messages.Count" in refresh
+    assert "MessagesInWindow = merged" in refresh
+    assert "expectedClient.InvokeForHistory<JObject>" in refresh
+    assert "IsExpectedHistorySessionCurrent(qn, expectedClient, expectedSessionId, shop.ShopId)" in refresh
+    assert "ReferenceEquals(qn.CDP, expectedClient)" in guard
+    assert "expectedClient.IsInvalidated" in guard
+    assert "expectedClient.IsShopIdentityRetired" in guard
+    assert "FindConnectedQnByShopId(shopId, expectedSessionId)" in context
+    assert "ActiveShopSessionRegistry.IsCurrentSessionForReadOnlyUi(qn)" in guard
+
+
+def test_mirror_ui_surfaces_remote_history_result_instead_of_waiting_indefinitely():
+    mirror = read("src/Bot/AssistWindow/Widget/Robot/CtlRobot.MessageMirror.cs")
+    request = mirror.split("private async void RequestMessageMirrorHistory(", 1)[1].split(
+        "private void RefreshMessageMirror(", 1
+    )[0]
+    assert "var historyResult = await ConversationContextStore.RequestMirrorRemoteRefresh(" in request
+    assert "historyResult.MessagesFetched == 0" in request
+    assert "historyResult.MessagesInWindow" in request
+    assert "historyResult.StopReason" in request
+    assert "history-result-complete" in request
+    assert "history-result-incomplete" in request
+    assert "history-result-missing" in request
+
+
+def test_mirror_history_status_distinguishes_in_flight_and_throttled_from_errors():
+    mirror = read("src/Bot/AssistWindow/Widget/Robot/CtlRobot.MessageMirror.cs")
+    request = mirror.split("private async void RequestMessageMirrorHistory(", 1)[1].split(
+        "private void RefreshMessageMirror(", 1
+    )[0]
+    assert 'historyResult.StopReason, "already_in_flight"' in request
+    assert 'historyResult.StopReason, "throttled"' in request
+    assert "已有千牛历史读取请求正在进行" in request
+    assert "历史接口刚刚查询过" in request
+    assert "history-result-in-flight" in request
+    assert "history-result-throttled" in request
