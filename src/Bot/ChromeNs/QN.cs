@@ -1554,6 +1554,8 @@ namespace Bot.ChromeNs
         // Recovery needs to distinguish a message accepted by the normal business pipeline
         // from a completed no-op (for example, an identity/scope guard rejecting a stale
         // history frame). A completed Task alone is not proof that ingress was accepted.
+        // "Accepted" means the normal pipeline owns the turn or has deliberately disposed of it;
+        // it does not mean AI generation or physical delivery has already completed.
         private Task ProcessIncomingMessageAsync(QNChatMessage message, out bool acceptedByPipeline)
         {
             acceptedByPipeline = false;
