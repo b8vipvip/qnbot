@@ -334,15 +334,15 @@ namespace Bot.ChromeNs
         {
             var cdp = qn == null ? null : qn.CDP;
             if (cdp == null) return false;
-            var currentRaw = await cdp.InvokeOpportunisticRawAsync(
+            var initialCurrentRaw = await cdp.InvokeOpportunisticRawAsync(
                 "im.uiutil.GetCurrentConversationID").ConfigureAwait(false);
-            if (string.Equals(currentRaw, CDPClient.OpportunisticProbeGateBusy, StringComparison.Ordinal))
+            if (string.Equals(initialCurrentRaw, CDPClient.OpportunisticProbeGateBusy, StringComparison.Ordinal))
                 return false;
             DbEntity.Conversation current = null;
             try
             {
-                var response = string.IsNullOrWhiteSpace(currentRaw)
-                    ? null : JsonConvert.DeserializeObject<DbEntity.ConversationResponse>(currentRaw);
+                var response = string.IsNullOrWhiteSpace(initialCurrentRaw)
+                    ? null : JsonConvert.DeserializeObject<DbEntity.ConversationResponse>(initialCurrentRaw);
                 current = response == null ? null : response.Result;
             }
             catch { return false; }
