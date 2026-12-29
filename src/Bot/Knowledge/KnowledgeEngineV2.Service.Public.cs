@@ -810,7 +810,8 @@ namespace Bot.Knowledge
             var threshold = settings.DirectThreshold;
             var minConfidence = settings.MinConfidence;
             decision.EffectiveRecordPolicy = best.Record.Policy == null ? "legacy-general" : "record-v" + best.Record.Policy.Version;
-            var queryRisk = KnowledgeEngineV2Semantics.IsHighRisk(GetBuyerAuthoredMessage(query, message));
+            var queryRisk = KnowledgeEngineV2Semantics.IsHighRisk(
+                    GetBuyerAuthoredMessage(query, message));
             var answerRisk = KnowledgeEngineV2Semantics.IsHighRisk(best.Record.Answer);
             var recordRisk = string.Equals(best.Record.RiskLevel, "high", StringComparison.OrdinalIgnoreCase)
                 || string.Equals(best.Record.RiskLevel, "critical", StringComparison.OrdinalIgnoreCase);
