@@ -70,3 +70,18 @@ def test_business_ingress_recovery_yields_when_cdp_lane_is_busy_and_requeues():
     )[0]
     assert "pending.Queue.Enqueue(ccode);" in drain
     assert "if (completed)" in drain
+
+
+def test_passive_conversation_reconciliation_does_not_wait_behind_cdp_business_traffic():
+    source = read("src/Bot/Knowledge/KnowledgeCenterWindow.cs")
+    method = source.split(
+        "internal async Task<int> ReconcileActiveConversationIngressAsync(",
+        1,
+    )[1].split(
+        "internal static class RuntimeLogNoiseFilterBootstrap",
+        1,
+    )[0]
+    assert method.count("InvokeOpportunisticRawAsync") == 2
+    assert "GetCurrentConversationID()" not in method
+    assert "im.singlemsg.GetRemoteHisMsg" in method
+    assert method.count("OpportunisticProbeGateBusy") == 2
