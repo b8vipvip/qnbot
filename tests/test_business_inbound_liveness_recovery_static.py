@@ -277,7 +277,9 @@ def test_normal_pipeline_marks_acceptance_only_after_dedupe_or_explicit_disposit
     assert method.index("acceptedByPipeline = false;") < method.index("NonBuyerConversationGuard.ShouldBlockMessage")
     dedupe = method.index("if (!_handledBuyerMessageDeduplicator.TryAccept(businessMessageKey))")
     assert dedupe < method.index("acceptedByPipeline = true;", dedupe)
-    assert "acceptedByPipeline = true;" in method[method.index("var orderTask = ProcessOrderPlacedReplyAsync(orderPlan)"):]
+    order_block = method.split("if (OrderPlacedAutoReplyService.TryCreatePlan", 1)[1].split("var decision", 1)[0]
+    assert "if (orderPlan != null) acceptedByPipeline = true;" in order_block
+    assert "return orderPlan == null" in order_block
     assert "acceptedByPipeline = true;" in method[method.index("if (!Params.Robot.CanUseRobotReal)"):]
     assert "acceptedByPipeline = true;" in method[method.index("if (visionDecision.Kind == VisionDecisionKind.Skip"):]
     assert method.index("_buyerMessageBurstCoordinator.Enqueue(") < method.rindex("acceptedByPipeline = true;")
