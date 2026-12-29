@@ -352,8 +352,11 @@ def test_incomplete_buyer_identity_is_rejected_before_alias_timeline_or_reply_cl
     assert '"buyer-identity-incomplete"' in buyer
     assert "return Task.CompletedTask;" in buyer
     assert buyer.index("buyer-identity-incomplete") < buyer.index("BuyerIdentityAliasService.ObserveMessage")
-    assert buyer.index("BuyerIdentityAliasService.ObserveMessage") < method.index(
-        "ConversationContextStore.RefreshAndRecordForIngress"
+    buyer_alias = method.index(
+        "BuyerIdentityAliasService.ObserveMessage",
+        method.index("if (!IsBuyerMessage(message))")
     )
+    timeline = method.index("ConversationContextStore.RefreshAndRecordForIngress")
+    assert buyer_alias < timeline
     assert "string.IsNullOrWhiteSpace(message.fromid.nick)" in method
     assert '"seller-echo-identity-incomplete"' in method
