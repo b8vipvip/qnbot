@@ -248,3 +248,37 @@ def test_inbound_history_probe_logs_missing_live_conversation_identity_and_ccode
     assert "reason=conversation_ccode_unavailable" in method
     assert "DiagnosticRef(\"shop\", shop.ShopKey)" in method
     assert "DiagnosticRef(\"session\", client.SessionId)" in method
+
+
+def test_recovery_requires_explicit_normal_pipeline_acceptance_before_consuming_probe_claim():
+    bridge = source()
+    qn = (ROOT / "src" / "Bot" / "ChromeNs" / "QN.cs").read_text(encoding="utf-8-sig")
+    replay = bridge.split(
+        "var replayFailed = false;", 1
+    )[1].split("if (unanswered.Count == 0 && !replayFailed)", 1)[0]
+
+    assert "ProcessIncomingMessageAsync(message, out acceptedByPipeline)" in replay
+    assert "if (!acceptedByPipeline)" in replay
+    assert "_businessInboundHistoryProbeLedger.TryRelease(messageKey);" in replay
+    assert "replayFailed = true;" in replay
+    assert "reason=normal_pipeline_did_not_accept, checkpoint=held" in replay
+    assert "private Task ProcessIncomingMessageAsync(QNChatMessage message, out bool acceptedByPipeline)" in qn
+    assert "return ProcessIncomingMessageAsync(message, out acceptedByPipeline);" in qn
+    assert "acceptedByPipeline = true;" in qn
+    assert "acceptedByPipeline = false;" in qn
+
+
+def test_normal_pipeline_marks_acceptance_only_after_dedupe_or_explicit_disposition():
+    qn = (ROOT / "src" / "Bot" / "ChromeNs" / "QN.cs").read_text(encoding="utf-8-sig")
+    method = qn.split(
+        "private Task ProcessIncomingMessageAsync(QNChatMessage message, out bool acceptedByPipeline)", 1
+    )[1].split("private async Task ProcessBuyerBurstAsync", 1)[0]
+
+    assert method.index("acceptedByPipeline = false;") < method.index("NonBuyerConversationGuard.ShouldBlockMessage")
+    assert method.index("if (!_handledBuyerMessageDeduplicator.TryAccept(businessMessageKey))") < method.index("acceptedByPipeline = true;")
+    assert "acceptedByPipeline = true;" in method[method.index("var orderTask = ProcessOrderPlacedReplyAsync(orderPlan)"):]
+    assert "acceptedByPipeline = true;" in method[method.index("if (!Params.Robot.CanUseRobotReal)"):]
+    assert "acceptedByPipeline = true;" in method[method.index("if (visionDecision.Kind == VisionDecisionKind.Skip"):]
+    assert method.index("_buyerMessageBurstCoordinator.Enqueue(") < method.rindex("acceptedByPipeline = true;")
+    assert "if (businessClaimed)" in method
+    assert "TryRelease(businessMessageKey)" in method
