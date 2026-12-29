@@ -2,6 +2,7 @@ using Bot.ChatRecord;
 using BotLib;
 using Bot.ShopScope;
 using DbEntity;
+using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using System;
 using System.Collections.Concurrent;
