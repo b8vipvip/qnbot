@@ -1349,10 +1349,17 @@ namespace Bot.ChromeNs
                     // Recreate the canonical ShopKey#Seller#Buyer state after a process
                     // restart instead of requiring an in-memory state to already exist.
                     var state = GetState(seller, buyer);
-                    var qn = FindQn(shop, seller);
-                    if (qn == null || qn.CDP == null)
+                    // Capture the currently connected physical CDP session once.
+                    // All history pages and timeline merges must remain on this exact
+                    // session; a replacement worker/session invalidates this refresh.
+                    var initialQn = ShopContextLocator.FindConnectedQnByShopId(shop.ShopId);
+                    var expectedClient = initialQn == null ? null : initialQn.CDP;
+                    var expectedSessionId = expectedClient == null ? string.Empty : expectedClient.SessionId;
+                    var qn = FindQn(shop, seller, expectedClient, expectedSessionId);
+                    if (qn == null || expectedClient == null)
                     {
                         result.ErrorCode = "shop_cdp_unavailable";
+                        result.StopReason = "source_session_not_current";
                         return result;
                     }
 
@@ -1366,13 +1373,19 @@ namespace Bot.ChromeNs
                     for (var page = 0; page < LearningHistoryMaxPages; page++)
                     {
                         cancellationToken.ThrowIfCancellationRequested();
+                        if (!IsExpectedHistorySessionCurrent(qn, expectedClient, expectedSessionId, shop.ShopId))
+                        {
+                            result.ErrorCode = "session_replaced";
+                            result.StopReason = "source_session_changed_before_page";
+                            return result;
+                        }
                         JObject response = null;
                         for (var retry = 0; retry < LearningHistoryPageRetries; retry++)
                         {
                             cancellationToken.ThrowIfCancellationRequested();
                             try
                             {
-                                response = await qn.CDP.Invoke<JObject>("im.singlemsg.GetRemoteHisMsg", new
+                                response = await expectedClient.InvokeForHistory<JObject>("im.singlemsg.GetRemoteHisMsg", new
                                 {
                                     cid = new { ccode = ccode, type = 1 },
                                     count = LearningHistoryPageSize,
@@ -1380,6 +1393,12 @@ namespace Bot.ChromeNs
                                     msgid = cursorId,
                                     msgtime = cursorTime
                                 }).ConfigureAwait(false);
+                                if (!IsExpectedHistorySessionCurrent(qn, expectedClient, expectedSessionId, shop.ShopId))
+                                {
+                                    result.ErrorCode = "session_replaced";
+                                    result.StopReason = "source_session_changed_during_page";
+                                    return result;
+                                }
                                 if (response != null) break;
                             }
                             catch (OperationCanceledException) { throw; }
@@ -1453,6 +1472,12 @@ namespace Bot.ChromeNs
 
                         foreach (var item in messages.OrderBy(GetSortValue))
                         {
+                            if (!IsExpectedHistorySessionCurrent(qn, expectedClient, expectedSessionId, shop.ShopId))
+                            {
+                                result.ErrorCode = "session_replaced";
+                                result.StopReason = "source_session_changed_during_merge";
+                                return result;
+                            }
                             var text = ExtractMessageText(item);
                             var messageKey = IncomingMessageSafety.BuildMessageKey(item, text);
                             if (!string.IsNullOrWhiteSpace(messageKey) && !seen.Add(messageKey)) continue;
