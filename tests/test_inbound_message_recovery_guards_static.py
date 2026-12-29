@@ -334,3 +334,26 @@ def test_raw_message_observer_exception_cannot_abort_core_ingress():
     assert "已隔离并继续核心入站处理" in receive
     assert "observerError.GetType().Name" in receive
     assert "observerError.Message" not in receive
+
+
+def test_incomplete_buyer_identity_is_rejected_before_alias_timeline_or_reply_claims():
+    source = read("src/Bot/ChromeNs/QN.cs")
+    method = source[
+        source.index("private Task ProcessIncomingMessageAsync"):
+        source.index("private async Task ProcessBuyerBurstAsync")
+    ]
+
+    buyer = method[
+        method.index("if (!IsBuyerMessage(message))"):
+        method.index("DateTime detectedAt;")
+    ]
+    assert "var sellerNick = (message.toid.nick ?? string.Empty).Trim();" in buyer
+    assert "var buyerNick = (message.fromid.nick ?? string.Empty).Trim();" in buyer
+    assert '"buyer-identity-incomplete"' in buyer
+    assert "return Task.CompletedTask;" in buyer
+    assert buyer.index("buyer-identity-incomplete") < buyer.index("BuyerIdentityAliasService.ObserveMessage")
+    assert buyer.index("BuyerIdentityAliasService.ObserveMessage") < method.index(
+        "ConversationContextStore.RefreshAndRecordForIngress"
+    )
+    assert "string.IsNullOrWhiteSpace(message.fromid.nick)" in method
+    assert '"seller-echo-identity-incomplete"' in method
