@@ -111,6 +111,35 @@ namespace Bot.ChromeNs
         private static readonly ConcurrentDictionary<string, CacheRecord> Records =
             new ConcurrentDictionary<string, CacheRecord>(StringComparer.Ordinal);
         internal static int CachedRecordCount { get { return Records.Count; } }
+
+        // CacheRecord objects only retain reconstructible metadata and completed task
+        // handles. Image bytes/attachments remain on disk; active downloads and OCR
+        // prewarms are never removed from the live registry.
+        internal static int TrimCompletedRecordsForMemoryPressure(int pressureLevel)
+        {
+            if (pressureLevel < 1) return 0;
+            var before = Records.Count;
+            var target = pressureLevel >= 2 ? 64 : 256;
+            var exactEntries = (ICollection<KeyValuePair<string, CacheRecord>>)Records;
+            var candidates = Records
+                .Where(x => x.Value == null
+                    || (Volatile.Read(ref x.Value.OcrPrewarmPending) == 0
+                        && (x.Value.DownloadTask == null || x.Value.DownloadTask.IsCompleted)
+                        && (x.Value.OcrScheduledDownloadTask == null || x.Value.OcrScheduledDownloadTask.IsCompleted)))
+                .OrderBy(x => x.Value == null ? DateTime.MinValue : x.Value.ObservedAt)
+                .ToArray();
+            foreach (var pair in candidates)
+            {
+                if (Records.Count <= target) break;
+                exactEntries.Remove(pair);
+            }
+            var removed = Math.Max(0, before - Records.Count);
+            Log.Info("图片可重建内存记录压力清理: level=" + pressureLevel
+                + ", before=" + before + ", after=" + Records.Count
+                + ", removed=" + removed + ", target=" + target
+                + ", activeDownloadsAndOcr=preserved, durableFiles=preserved");
+            return removed;
+        }
         private static readonly object RecordAdmissionSync = new object();
         private static readonly object CleanupSync = new object();
         private static readonly SemaphoreSlim DownloadSlots =
@@ -268,6 +297,12 @@ namespace Bot.ChromeNs
             Task<CacheDownloadResult> downloadTask)
         {
             if (record == null || downloadTask == null) return;
+            if (QnRuntimeSafetyMonitor.MemoryPressureLevel > 0)
+            {
+                Log.Info("内存压力下跳过图片独立OCR后台预热，保留前台按需OCR: shopRef="
+                    + MyWebSocketServer.DiagnosticRef("shop", record.ShopKey));
+                return;
+            }
             lock (record)
             {
                 if (ReferenceEquals(record.OcrScheduledDownloadTask, downloadTask)) return;
@@ -336,8 +371,20 @@ namespace Bot.ChromeNs
                         + ", bytes=" + downloaded.Bytes
                         + ", downloadMs=" + downloadMs
                         + ", shopRef=" + MyWebSocketServer.DiagnosticRef("shop", record.ShopKey));
+                    if (QnRuntimeSafetyMonitor.MemoryPressureLevel > 0)
+                    {
+                        Log.Info("内存压力下跳过已排队图片OCR预热，保留前台按需OCR: shopRef="
+                            + MyWebSocketServer.DiagnosticRef("shop", record.ShopKey));
+                        return;
+                    }
                     await OcrPrewarmSlots.WaitAsync().ConfigureAwait(false);
                     ocrSlotAcquired = true;
+                    if (QnRuntimeSafetyMonitor.MemoryPressureLevel > 0)
+                    {
+                        Log.Info("内存压力在等待OCR槽期间升高，跳过后台预热: shopRef="
+                            + MyWebSocketServer.DiagnosticRef("shop", record.ShopKey));
+                        return;
+                    }
                     var ocr = await LocalOcrService.TryRecognizeAsync(
                         downloaded.FilePath,
                         record.SellerNick,
