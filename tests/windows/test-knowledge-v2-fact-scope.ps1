@@ -379,9 +379,10 @@ $manualSemanticMatch.AliasScore = 0.85
 $unscopedQuery.UserOriginal = '这个呢'
 Assert-Equal ($independentSimilar.Invoke($null,@($unscopedQuery,$unscopedRecord))) $false 'ambiguous pronoun cannot masquerade as standalone FAQ'
 $unscopedQuery.UserOriginal = '多少钱'
-$unscopedQuery.ProductEvidenceConflict = $true
+$independentProductConflict = $queryType.GetProperty('ProductEvidenceConflict', [Reflection.BindingFlags]'Instance,Public,NonPublic')
+$independentProductConflict.SetValue($unscopedQuery, $true, $null)
 Assert-Equal ($independentSimilar.Invoke($null,@($unscopedQuery,$unscopedRecord))) $false 'conflicting product scope never gets independent fallback'
-$unscopedQuery.ProductEvidenceConflict = $false
+$independentProductConflict.SetValue($unscopedQuery, $false, $null)
 $unscopedRecord.ProductIds.Add('12345678')
 Assert-Equal ($independentSimilar.Invoke($null,@($unscopedQuery,$unscopedRecord))) $false 'product-bound FAQ cannot borrow an independent unscoped question'
 $unscopedRecord.ProductIds.Clear()
