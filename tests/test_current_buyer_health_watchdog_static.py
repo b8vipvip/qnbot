@@ -94,7 +94,7 @@ def test_runtime_watchdogs_never_probe_or_repair_a_retired_or_non_authoritative_
     assert "client.ShopKey, shopKey" in helper
     assert "server.IsAuthoritativeShopSession(shopKey, sessionId)" in helper
     assert probe.count("IsCurrentShopAuthority(qn, expectedShopKey, sourceClient, sourceSessionId)") >= 5
-    assert probe.index("IsCurrentShopAuthority(qn, expectedShopKey, sourceClient, sourceSessionId)") < probe.index("await qn.GetCurrentConversationID()")
+    assert probe.index("IsCurrentShopAuthority(qn, expectedShopKey, sourceClient, sourceSessionId)") < probe.index("sourceClient.InvokeOpportunisticRawAsync(")
     assert probe.index("sourceClient.InvokeOpportunisticRawAsync(") < probe.index("IsCurrentShopAuthority(qn, expectedShopKey, sourceClient, sourceSessionId)", probe.index("sourceClient.InvokeOpportunisticRawAsync("))
 
     recovery = text("src/Bot/ChromeNs/BusinessInboundLivenessRecoveryBridge.cs")
