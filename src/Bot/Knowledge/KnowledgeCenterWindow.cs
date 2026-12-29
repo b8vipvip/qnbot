@@ -1229,7 +1229,7 @@ namespace Bot.ChromeNs
             DbEntity.Conversation current;
             try
             {
-                var response = JsonConvert.DeserializeObject<ConversationResponse>(currentRaw);
+                var response = JsonConvert.DeserializeObject<DbEntity.ConversationResponse>(currentRaw);
                 current = response == null ? null : response.Result;
             }
             catch { return 0; }
