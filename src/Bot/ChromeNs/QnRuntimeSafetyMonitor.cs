@@ -219,7 +219,22 @@ namespace Bot.ChromeNs
                 + ", processPrivateMiB=" + (processPrivateBytes / 1048576)
                 + ", processWorkingSetMiB=" + (processWorkingSetBytes / 1048576)
                 + ", managedHeapMiB=" + (managedHeapBytes / 1048576)
-                + ", action=observe_only");
+                + ", action=" + (next == 0 ? "resume_normal" : "trim_reconstructible_cloud_sync_cache"));
+            if (next > 0)
+            {
+                try
+                {
+                    // Only shed reconstructible Knowledge V2 cloud-sync baseline
+                    // cache. Conversation timelines, durable message/checkpoint
+                    // data, active sends and shop identity state are never touched.
+                    Knowledge.KnowledgeV2CloudSyncService.TrimStateCacheForMemoryPressure(next);
+                }
+                catch (Exception trimError)
+                {
+                    Log.ErrorWithMaxCount("内存压力下清理可重建云同步缓存失败: "
+                        + trimError.GetType().Name, 5);
+                }
+            }
         }
 
         private static string MemoryPressureLevelName(int level)
