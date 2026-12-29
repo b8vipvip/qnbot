@@ -29,7 +29,7 @@ def test_focus_probe_is_fail_fast_and_never_queues_behind_business_cdp_work():
     assert "OpportunisticProbeGateBusy" in source
     assert "failFastWhenGateBusy" in core
     assert "_executeGate.WaitAsync(0)" in core
-    assert core.index("if (failFastWhenGateBusy)") < core.index("TaskCompletionSource<string> requestCompletion")
+    assert core.index("if (failFastWhenGateBusy)") < core.index("var requestCompletion = new TaskCompletionSource<string>")
     assert "return OpportunisticProbeGateBusy;" in core
 
 
@@ -51,7 +51,7 @@ def test_business_ingress_recovery_yields_when_cdp_lane_is_busy_and_requeues():
     assert "InvokeOpportunisticRawAsync" in cdp
     assert "EvaluateExpressionOpportunisticAsync" in cdp
     assert "IngressConversationMapProbe" in watchdog
-    assert "probe因CDP命令通道忙而延期" in watchdog
+    assert "会话地图探测因CDP命令通道忙而延期" in watchdog
     recovery = watchdog.split(
         "private static async Task<bool> RecoverConversationAsync(",
         1,
