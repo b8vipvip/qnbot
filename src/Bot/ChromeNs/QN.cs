@@ -1699,10 +1699,10 @@ namespace Bot.ChromeNs
                 {
                     if (orderPlan != null && orderPlan.IsBuyerFollowUp)
                         ResponseProgressTracker.ObserveNewBuyerTurn(sellerNick, buyerNick, shopKey);
-                    if (orderPlan == null) return Task.CompletedTask;
-                    var orderTask = ProcessOrderPlacedReplyAsync(orderPlan);
-                    acceptedByPipeline = true;
-                    return orderTask;
+                    if (orderPlan != null) acceptedByPipeline = true;
+                    return orderPlan == null
+                        ? Task.CompletedTask
+                        : ProcessOrderPlacedReplyAsync(orderPlan);
                 }
 
                 var decision = IncomingMessageSafety.Evaluate(message, messageText, _messageSafetyStartedAt, shopKey, CDP);
