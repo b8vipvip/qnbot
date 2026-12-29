@@ -514,6 +514,22 @@ namespace Bot.ChromeNs
                 return Task.CompletedTask;
             }
             var messageText = GetMessageText(message);
+            var normalizedSeller = (sellerNick ?? string.Empty).Trim();
+            var normalizedBuyer = (buyerNick ?? string.Empty).Trim();
+            var senderBuyer = message.fromid == null
+                ? string.Empty
+                : (message.fromid.nick ?? string.Empty).Trim();
+            if (normalizedSeller.Length == 0 || normalizedBuyer.Length == 0
+                || senderBuyer.Length == 0
+                || !AreBuyerAliasesEquivalentInShop(normalizedSeller, senderBuyer, normalizedBuyer))
+            {
+                Log.Info("后台补偿买家消息身份不完整或不匹配，已阻止时间线写入与回复路由: shopRef="
+                    + MyWebSocketServer.DiagnosticRef("shop", shopKey)
+                    + ", sellerPresent=" + (normalizedSeller.Length > 0)
+                    + ", buyerPresent=" + (normalizedBuyer.Length > 0)
+                    + ", senderPresent=" + (senderBuyer.Length > 0));
+                return Task.CompletedTask;
+            }
             string nonBuyerReason;
             if (NonBuyerConversationGuard.ShouldBlockMessage(message, sellerNick, messageText, out nonBuyerReason))
             {
