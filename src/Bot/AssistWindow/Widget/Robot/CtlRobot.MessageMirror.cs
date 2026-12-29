@@ -169,6 +169,19 @@ namespace Bot.AssistWindow.Widget.Robot
             }
             if (shop == null || string.IsNullOrWhiteSpace(shop.ShopId)) return;
 
+            // Bind this history request to the exact physical CDP session that
+            // produced the conversation snapshot. A same-ShopId replacement may
+            // become authoritative while an async identity/history read is pending.
+            var sourceClient = qn.CDP;
+            var sourceSessionId = sourceClient == null ? string.Empty : sourceClient.SessionId;
+            if (sourceClient == null || sourceClient.IsInvalidated || sourceClient.IsShopIdentityRetired
+                || !ActiveShopSessionRegistry.IsCurrentSessionForReadOnlyUi(qn))
+            {
+                SetMessageMirrorHistoryStatus(_messageMirrorViewGeneration, "当前千牛 CDP 会话不是本店权威会话，已暂停历史同步");
+                LogMessageMirrorStage(shop.ShopId, seller, buyer, "history-source-not-authoritative", "dispatch=blocked");
+                return;
+            }
+
             string internalBuyer;
             using (ShopSettingsScope.Enter(shop))
             {
@@ -218,6 +231,16 @@ namespace Bot.AssistWindow.Widget.Robot
                     return;
                 }
 
+                if (!ReferenceEquals(qn.CDP, sourceClient)
+                    || sourceClient.IsInvalidated || sourceClient.IsShopIdentityRetired
+                    || !string.Equals(sourceClient.SessionId, sourceSessionId, StringComparison.Ordinal)
+                    || !ActiveShopSessionRegistry.IsCurrentSessionForReadOnlyUi(qn))
+                {
+                    SetMessageMirrorHistoryStatus(viewGeneration, "千牛 CDP 会话已切换，已取消旧会话历史请求");
+                    LogMessageMirrorStage(shop.ShopId, seller, buyer, "history-source-session-changed", "dispatch=blocked");
+                    return;
+                }
+
                 using (ShopSettingsScope.Enter(shop))
                 {
                     BuyerIdentityAliasService.Observe(
@@ -255,9 +278,13 @@ namespace Bot.AssistWindow.Widget.Robot
                     }
                     var activeShopId = ShopIdentityResolver.Resolve(activeQn.Seller).ShopId;
                     if (!string.Equals(activeShopId, shop.ShopId, StringComparison.Ordinal)
-                        || !BuyerIdentityAliasService.AreEquivalent(seller, activeQn.Buyer.Nick, buyer))
+                        || !BuyerIdentityAliasService.AreEquivalent(seller, activeQn.Buyer.Nick, buyer)
+                        || !ActiveShopSessionRegistry.IsCurrentSessionForReadOnlyUi(activeQn)
+                        || !ReferenceEquals(activeQn.CDP, sourceClient)
+                        || !string.Equals(activeQn.CDP.SessionId, sourceSessionId, StringComparison.Ordinal))
                     {
-                        SetMessageMirrorHistoryStatus(viewGeneration, "权威店铺或买家身份不匹配，已阻止跨会话同步");
+                        SetMessageMirrorHistoryStatus(viewGeneration, "权威店铺、买家或 CDP 会话不匹配，已阻止跨会话同步");
+                        LogMessageMirrorStage(shop.ShopId, seller, buyer, "history-dispatch-authority-mismatch", "dispatch=blocked");
                         return;
                     }
 
