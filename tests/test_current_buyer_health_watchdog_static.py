@@ -13,7 +13,7 @@ def test_runtime_monitor_actively_polls_and_stably_repairs_current_buyer():
 
     assert "ConversationProbeIntervalMilliseconds = 2500" in source
     assert "ProbeCurrentConversationAsync" in source
-    assert source.count("await qn.GetCurrentConversationID()") >= 2
+    assert source.count("sourceClient.InvokeOpportunisticRawAsync(") >= 2
     assert "await Task.Delay(220)" in source
     assert '"runtimeConversationProbe"' in source
     assert "BuyerIdentityAliasService.AreEquivalent" in source
@@ -95,7 +95,7 @@ def test_runtime_watchdogs_never_probe_or_repair_a_retired_or_non_authoritative_
     assert "server.IsAuthoritativeShopSession(shopKey, sessionId)" in helper
     assert probe.count("IsCurrentShopAuthority(qn, expectedShopKey, sourceClient, sourceSessionId)") >= 5
     assert probe.index("IsCurrentShopAuthority(qn, expectedShopKey, sourceClient, sourceSessionId)") < probe.index("await qn.GetCurrentConversationID()")
-    assert probe.index("await qn.GetCurrentConversationID()") < probe.index("IsCurrentShopAuthority(qn, expectedShopKey, sourceClient, sourceSessionId)", probe.index("await qn.GetCurrentConversationID()"))
+    assert probe.index("sourceClient.InvokeOpportunisticRawAsync(") < probe.index("IsCurrentShopAuthority(qn, expectedShopKey, sourceClient, sourceSessionId)", probe.index("sourceClient.InvokeOpportunisticRawAsync("))
 
     recovery = text("src/Bot/ChromeNs/BusinessInboundLivenessRecoveryBridge.cs")
     assert "qn.CDP.IsShopIdentityRetired" in recovery
