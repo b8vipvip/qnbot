@@ -805,9 +805,11 @@ return JSON.stringify({ok:!!best,text:best});
             string raw;
             try
             {
-                raw = await cdp.EvaluateExpressionAsync(
+                raw = await cdp.EvaluateExpressionOpportunisticAsync(
                     VisibleOrderPanelExpression,
                     "读取当前买家右侧近3个月订单面板").ConfigureAwait(false);
+                if (string.Equals(raw, CDPClient.OpportunisticProbeGateBusy, StringComparison.Ordinal))
+                    return false;
             }
             catch (Exception ex)
             {
