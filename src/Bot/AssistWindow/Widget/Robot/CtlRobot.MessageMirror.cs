@@ -283,7 +283,7 @@ namespace Bot.AssistWindow.Widget.Robot
                         || !ReferenceEquals(activeQn.CDP, sourceClient)
                         || !string.Equals(activeQn.CDP.SessionId, sourceSessionId, StringComparison.Ordinal))
                     {
-                        SetMessageMirrorHistoryStatus(viewGeneration, "权威店铺、买家或 CDP 会话不匹配，已阻止跨会话同步");
+                        SetMessageMirrorHistoryStatus(viewGeneration, "权威店铺或买家身份不匹配，或 CDP 会话不匹配，已阻止跨会话同步");
                         LogMessageMirrorStage(shop.ShopId, seller, buyer, "history-dispatch-authority-mismatch", "dispatch=blocked");
                         return;
                     }
