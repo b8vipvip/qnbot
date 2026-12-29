@@ -1107,6 +1107,26 @@ namespace Bot.Knowledge
                 MaxCachedBaselineRecords, MaxCachedBaselineBytes);
         }
 
+        // Memory-pressure shedding is limited to this reconstructible in-memory
+        // cloud-sync baseline cache. Durable revisions/fingerprints/baselines remain
+        // on disk; active sync leases are marked for eviction only after release.
+        internal static int TrimStateCacheForMemoryPressure(int pressureLevel)
+        {
+            if (pressureLevel < 1) return States.Count;
+            var before = States.Count;
+            var maxStates = pressureLevel >= 2 ? 4 : 8;
+            var maxRecords = pressureLevel >= 2 ? 10000 : 25000;
+            var maxBytes = pressureLevel >= 2 ? 8L * 1024 * 1024 : 16L * 1024 * 1024;
+            var remaining = TrimStateCacheCore(null, maxStates, maxRecords, maxBytes);
+            Log.Info("Knowledge V2内存压力缓存降级: level=" + pressureLevel
+                + ", beforeStates=" + before + ", afterStates=" + remaining
+                + ", requestedMaxStates=" + maxStates
+                + ", requestedMaxRecords=" + maxRecords
+                + ", requestedMaxMiB=" + (maxBytes / 1048576)
+                + ", durableData=preserved, activeSync=evict_when_idle");
+            return remaining;
+        }
+
         // Exposed internally for deterministic Windows pressure tests with small budgets.
         internal static int TrimStateCacheForTesting(string protectedShopKey, int maxStates, int maxRecords, long maxBytes)
         {
