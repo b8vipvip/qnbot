@@ -718,7 +718,8 @@ def test_learning_history_uses_connected_cdp_wrapper_for_exact_shopkey():
         context.index("private static QN FindQn("):
         context.index("private static string RecordMessage")
     ]
-    assert "ShopContextLocator.FindConnectedQnByShopId(shop.ShopId)" in find_qn
+    assert "ShopContextLocator.FindConnectedQnByShopId(shop.ShopId, expectedSessionId)" in find_qn
+    assert "ReferenceEquals(qn.CDP, expectedClient)" in find_qn
     assert "string.Equals(resolved.ShopId, shop.ShopId, StringComparison.Ordinal)" in find_qn
     assert "foreach (var qn in qns)" not in find_qn
 
