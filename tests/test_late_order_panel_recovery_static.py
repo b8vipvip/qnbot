@@ -47,3 +47,26 @@ def test_recovered_panel_order_reenters_normal_order_hub():
     probe = text[text.index("internal async Task<bool> TryRecoverVisibleOrderPanelForCoordinatorAsync"):]
     assert "ProcessOrderPlacedReplyAsync" not in probe
     assert "SendTextWithRetryAsync" not in probe
+
+
+def test_order_payment_fallback_uses_opportunistic_cdp_reads_and_never_focuses_on_busy_lane():
+    text = _source()
+    coordinator = text.split(
+        "private static async Task<bool> TryActivateTargetIfSafeAsync(",
+        1,
+    )[1].split(
+        "private static void Cleanup()",
+        1,
+    )[0]
+    probe = text.split(
+        "internal async Task<bool> TryRecoverVisibleOrderPanelForCoordinatorAsync(",
+        1,
+    )[1]
+    assert coordinator.count("InvokeOpportunisticRawAsync") == 2
+    assert "GetCurrentConversationID()" not in coordinator
+    assert coordinator.count("OpportunisticProbeGateBusy") == 2
+    assert coordinator.index("OpportunisticProbeGateBusy") < coordinator.index("qn.OpenChat(openNick)")
+    assert "EvaluateExpressionOpportunisticAsync" in probe
+    assert probe.count("InvokeOpportunisticRawAsync") == 2
+    assert probe.count("OpportunisticProbeGateBusy") >= 3
+    assert "GetCurrentConversationID()" not in probe

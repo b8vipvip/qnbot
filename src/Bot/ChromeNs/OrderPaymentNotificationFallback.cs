@@ -332,13 +332,20 @@ namespace Bot.ChromeNs
             string buyer,
             bool mayFocus)
         {
+            var cdp = qn == null ? null : qn.CDP;
+            if (cdp == null) return false;
+            var initialCurrentRaw = await cdp.InvokeOpportunisticRawAsync(
+                "im.uiutil.GetCurrentConversationID").ConfigureAwait(false);
+            if (string.Equals(initialCurrentRaw, CDPClient.OpportunisticProbeGateBusy, StringComparison.Ordinal))
+                return false;
             DbEntity.Conversation current = null;
             try
             {
-                var response = await qn.GetCurrentConversationID().ConfigureAwait(false);
+                var response = string.IsNullOrWhiteSpace(initialCurrentRaw)
+                    ? null : JsonConvert.DeserializeObject<DbEntity.ConversationResponse>(initialCurrentRaw);
                 current = response == null ? null : response.Result;
             }
-            catch { }
+            catch { return false; }
 
             if (current != null && !string.IsNullOrWhiteSpace(current.Nick)
                 && BuyerIdentityAliasService.AreEquivalent(seller, current.Nick, buyer))
@@ -366,9 +373,14 @@ namespace Bot.ChromeNs
             for (var i = 0; i < 10; i++)
             {
                 await Task.Delay(220).ConfigureAwait(false);
+                var currentRaw = await cdp.InvokeOpportunisticRawAsync(
+                    "im.uiutil.GetCurrentConversationID").ConfigureAwait(false);
+                if (string.Equals(currentRaw, CDPClient.OpportunisticProbeGateBusy, StringComparison.Ordinal))
+                    return false;
                 try
                 {
-                    var response = await qn.GetCurrentConversationID().ConfigureAwait(false);
+                    var response = string.IsNullOrWhiteSpace(currentRaw)
+                        ? null : JsonConvert.DeserializeObject<DbEntity.ConversationResponse>(currentRaw);
                     current = response == null ? null : response.Result;
                 }
                 catch
@@ -758,10 +770,15 @@ namespace Bot.ChromeNs
             if (runtimeSeller.Length == 0 || buyerHint.Length == 0 || cdp == null) return false;
             if (sellerHint.Length > 0 && !DirectOrderIdentityResolver.IdentityEquals(runtimeSeller, sellerHint)) return true;
 
+            var beforeRaw = await cdp.InvokeOpportunisticRawAsync(
+                "im.uiutil.GetCurrentConversationID").ConfigureAwait(false);
+            if (string.Equals(beforeRaw, CDPClient.OpportunisticProbeGateBusy, StringComparison.Ordinal))
+                return false;
             DbEntity.Conversation before;
             try
             {
-                var current = await GetCurrentConversationID().ConfigureAwait(false);
+                var current = string.IsNullOrWhiteSpace(beforeRaw)
+                    ? null : JsonConvert.DeserializeObject<DbEntity.ConversationResponse>(beforeRaw);
                 before = current == null ? null : current.Result;
             }
             catch
@@ -781,9 +798,11 @@ namespace Bot.ChromeNs
             string raw;
             try
             {
-                raw = await cdp.EvaluateExpressionAsync(
+                raw = await cdp.EvaluateExpressionOpportunisticAsync(
                     VisibleOrderPanelExpression,
                     "统一订单协调器读取当前买家右侧近3个月订单面板").ConfigureAwait(false);
+                if (string.Equals(raw, CDPClient.OpportunisticProbeGateBusy, StringComparison.Ordinal))
+                    return false;
             }
             catch (Exception ex)
             {
@@ -795,10 +814,15 @@ namespace Bot.ChromeNs
             var panelText = ExtractVisibleOrderPanelText(raw);
             if (string.IsNullOrWhiteSpace(panelText)) return false;
 
+            var afterRaw = await cdp.InvokeOpportunisticRawAsync(
+                "im.uiutil.GetCurrentConversationID").ConfigureAwait(false);
+            if (string.Equals(afterRaw, CDPClient.OpportunisticProbeGateBusy, StringComparison.Ordinal))
+                return false;
             DbEntity.Conversation after;
             try
             {
-                var current = await GetCurrentConversationID().ConfigureAwait(false);
+                var current = string.IsNullOrWhiteSpace(afterRaw)
+                    ? null : JsonConvert.DeserializeObject<DbEntity.ConversationResponse>(afterRaw);
                 after = current == null ? null : current.Result;
             }
             catch
