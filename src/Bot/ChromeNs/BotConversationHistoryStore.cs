@@ -263,6 +263,11 @@ namespace Bot.ChromeNs
             try
             {
                 FlushNow();
+                // Serialize lookup/link creation with other echo observations. Without
+                // this fence two concurrent mirror refreshes can both see no link and
+                // persist separate rows for the same transport message.
+                lock (DbSync)
+                {
                 var echoId = BuildBotEchoEntityId(shopKey, seller, buyer, messageKey, sentAt, answer, configuredSuffix);
                 var candidates = LoadRecent(shopKey, seller, buyer, 200);
                 var answerKey = NormalizeSourceValue(answer, configuredSuffix);
@@ -374,8 +379,21 @@ namespace Bot.ChromeNs
                     CreatedAtTicks = sentAt.Ticks,
                     UpdatedAtTicks = DateTime.Now.Ticks
                 });
+                // The newly-created-row path must also persist the transport link.
+                // Previously only the "matched existing answer card" path saved it;
+                // a later mirror refresh therefore could not resolve the same echo
+                // back to its original row and inserted another bot-echo record.
+                DbHelper.Db.SaveOneRecord(new BotReplyEchoLinkEntity
+                {
+                    EchoId = echoId,
+                    ShopKey = shopKey,
+                    RecordId = id,
+                    Seller = seller,
+                    Buyer = buyer
+                });
                 return id;
             }
+                }
             catch (Exception ex)
             {
                 Log.ErrorWithMaxCount("记录Bot消息来源回显失败：" + ex.Message, 10);
