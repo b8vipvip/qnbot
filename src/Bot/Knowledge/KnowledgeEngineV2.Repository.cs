@@ -4481,6 +4481,7 @@ internal static int DisableKnowledgeByWithdrawnImageEvidence(
             lock (state.Sync)
             {
                 EnsureEvidenceColumns(state);
+                EnsurePolicyColumn(state);
                 state.Db.Execute("create index if not exists IX_KnowledgeV2ManualEditRevision_KnowledgeOrder on KnowledgeV2ManualEditRevisionRow(KnowledgeId,CreatedAtTicks,Id)");
                 var schema = state.Db.ReadOneRecordStrict<KnowledgeV2MetaRow>(x => x.Key == "schema_version");
                 if (schema != null)
@@ -4527,6 +4528,17 @@ internal static int DisableKnowledgeByWithdrawnImageEvidence(
                     if ((ex.Message ?? string.Empty).IndexOf("duplicate column name", StringComparison.OrdinalIgnoreCase) < 0)
                         throw;
                 }
+            }
+        }
+
+
+        private static void EnsurePolicyColumn(RepositoryState state)
+        {
+            try { state.Db.Execute("alter table KnowledgeV2RecordRow add column PolicyJson text"); }
+            catch (Exception ex)
+            {
+                if ((ex.Message ?? string.Empty).IndexOf("duplicate column name", StringComparison.OrdinalIgnoreCase) < 0)
+                    throw;
             }
         }
 
@@ -4678,6 +4690,7 @@ internal static int DisableKnowledgeByWithdrawnImageEvidence(
                 EvidenceImageKnowledgeIdsJson = JsonConvert.SerializeObject(record.EvidenceImageKnowledgeIds ?? new List<string>()),
                 EvidenceImageMessageRefsJson = JsonConvert.SerializeObject(record.EvidenceImageMessageRefs ?? new List<string>()),
                 EvidenceOrderRefsJson = JsonConvert.SerializeObject(record.EvidenceOrderRefs ?? new List<string>()),
+                PolicyJson = KnowledgeV2PolicyJson.Serialize(record.Policy),
                 RiskLevel = record.RiskLevel,
                 SourceType = record.SourceType,
                 SourceId = record.SourceId,
@@ -4733,6 +4746,7 @@ internal static int DisableKnowledgeByWithdrawnImageEvidence(
                 EvidenceImageKnowledgeIds = ParseList(row.EvidenceImageKnowledgeIdsJson),
                 EvidenceImageMessageRefs = ParseList(row.EvidenceImageMessageRefsJson),
                 EvidenceOrderRefs = ParseList(row.EvidenceOrderRefsJson),
+                Policy = KnowledgeV2PolicyJson.Deserialize(row.PolicyJson),
                 RiskLevel = row.RiskLevel,
                 SourceType = row.SourceType,
                 SourceId = row.SourceId,
