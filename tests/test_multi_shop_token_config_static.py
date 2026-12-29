@@ -389,3 +389,17 @@ def test_windows_shop_settings_separates_local_credential_presence_from_server_a
     assert 'ShopTokenBindingService.GetStatusText(_shop)' in ui
     assert '"服务端授权状态：" + serverStatus' in ui
     assert '"。本机已保存凭据不代表服务端已授权；以服务端验证结果为准。"' in ui
+
+
+def test_shop_auth_verify_requires_response_identity_to_match_local_shop_id():
+    binding = read("src/Bot/ShopScope/ShopTokenBindingService.cs")
+    claim = binding.split("public static async Task<ShopTokenBindingClaimResult> ClaimAsync", 1)[1].split(
+        "public static void QueueConflictPrompt", 1
+    )[0]
+    assert 'shopPayload.Value<string>("shop_id")' in claim
+    assert 'shopPayload.Value<string>("shop_key")' in claim
+    assert "verifiedShopId, shopId, StringComparison.Ordinal" in claim
+    assert "服务端验证响应中的 ShopId 缺失或与当前店铺不匹配" in claim
+    assert claim.index("verifiedShopId, shopId") < claim.index("ReportSuccess(shop)")
+    assert "ReportFailure(shop, identityError)" in claim
+    assert "Success = false" in claim
