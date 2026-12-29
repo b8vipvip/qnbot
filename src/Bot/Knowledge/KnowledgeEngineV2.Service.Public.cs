@@ -1189,7 +1189,19 @@ namespace Bot.Knowledge
 
             if (!string.IsNullOrWhiteSpace(query.WorkingMemoryReason)
                 && !HasResolvedContextScope(query))
-                return false;
+            {
+                // A complete store-wide question is not a pronoun merely because
+                // the memory parser attempted an expansion. Re-evaluate only the
+                // buyer-authored query against genuinely unscoped knowledge.
+                if (query.ProductEvidenceConflict || query.ObjectEvidenceConflict || query.RecallBudgetAmbiguous
+                    || KnowledgeEngineV2Semantics.IsContextDependent(buyerMessage))
+                    return false;
+                var standalone = KnowledgeEngineV2Semantics.Parse(buyerMessage, null);
+                string applicabilityReason;
+                return standalone != null
+                    && KnowledgeEngineV2Semantics.IsApplicable(record, standalone, out applicabilityReason)
+                    && IsSafeUnscopedSemanticAnswer(standalone, buyerMessage, record);
+            }
 
             // A follow-up may use the previous turn only when its own semantic
             // frame is explicit and the resolved product/object scope is unique.

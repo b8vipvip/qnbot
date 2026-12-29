@@ -555,3 +555,43 @@ def test_knowledge_v2_canonical_shop_id_helpers_keep_legacy_aliases(tmp_path):
         with pytest.raises(module.HTTPException) as caught:
             module._feedback_shop_id_binding(conn, 1, "shop-b")
         assert caught.value.status_code == 403
+
+
+@needs_server_deps
+def test_optional_record_policy_roundtrip_and_explicit_reset(tmp_path):
+    from fastapi import HTTPException
+    module, _ = load_module(tmp_path)
+    legacy = item("general", "通用问题", "通用答案")
+    guarded = item("guarded", "受限问题", "受限答案")
+    guarded["Policy"] = {"Version": 1, "RequireManualReview": True, "AllowSemanticMatch": False}
+    saved = module._save(1, [legacy, guarded], "windows", expected_revision=0)
+    assert saved["revision"] == 1
+    assert "Policy" not in module._state(1)["records"][0]
+    assert module._state(1)["records"][1]["Policy"] == guarded["Policy"]
+    stripped = dict(guarded)
+    stripped.pop("Policy")
+    with pytest.raises(HTTPException) as error:
+        module._save(1, [legacy, stripped], "windows", expected_revision=1)
+    assert error.value.status_code == 409
+    assert module._state(1)["revision"] == 1
+    reset = dict(guarded, Policy={"Version": 1, "Scope": "general", "RequireManualReview": False})
+    assert module._save(1, [legacy, reset], "windows", expected_revision=1)["revision"] == 2
+    assert module._state(1)["records"][1]["Policy"] == reset["Policy"]
+
+
+@needs_server_deps
+@pytest.mark.parametrize("policy", [
+    {}, {"Version": 2}, {"Version": True},
+    {"Version": 1, "RequireManualReview": "false"},
+    {"Version": 1, "Scope": "unknown"},
+    {"Version": 1, "MinConfidence": 1.1},
+    {"Version": 1, "FutureField": True},
+])
+def test_invalid_record_policy_is_rejected_not_stripped(tmp_path, policy):
+    from fastapi import HTTPException
+    module, _ = load_module(tmp_path)
+    row = item("invalid", "问题", "答案")
+    row["Policy"] = policy
+    with pytest.raises(HTTPException) as error:
+        module._validate_records([row])
+    assert error.value.status_code == 400

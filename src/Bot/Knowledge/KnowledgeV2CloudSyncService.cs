@@ -2077,7 +2077,8 @@ namespace Bot.Knowledge
 
         private static bool SameBusinessClaims(KnowledgeV2Record left, KnowledgeV2Record right)
         {
-            return string.Equals(left.Title, right.Title, StringComparison.Ordinal)
+            return string.Equals(KnowledgeV2PolicyJson.Serialize(left.Policy), KnowledgeV2PolicyJson.Serialize(right.Policy), StringComparison.Ordinal)
+                && string.Equals(left.Title, right.Title, StringComparison.Ordinal)
                 && string.Equals(left.Answer, right.Answer, StringComparison.Ordinal)
                 && string.Equals(left.ShortAnswer, right.ShortAnswer, StringComparison.Ordinal)
                 && string.Equals(left.Subject, right.Subject, StringComparison.Ordinal)
@@ -2105,7 +2106,8 @@ namespace Bot.Knowledge
         private static bool SameRecordContent(KnowledgeV2Record left,KnowledgeV2Record right)
         {
             if(left==null||right==null) return false;
-            return string.Equals(left.Title??string.Empty,right.Title??string.Empty,StringComparison.Ordinal)
+            return string.Equals(KnowledgeV2PolicyJson.Serialize(left.Policy), KnowledgeV2PolicyJson.Serialize(right.Policy), StringComparison.Ordinal)
+                && string.Equals(left.Title??string.Empty,right.Title??string.Empty,StringComparison.Ordinal)
                 && string.Equals(left.Answer??string.Empty,right.Answer??string.Empty,StringComparison.Ordinal)
                 && string.Equals(left.ShortAnswer??string.Empty,right.ShortAnswer??string.Empty,StringComparison.Ordinal)
                 && string.Equals(left.Subject??string.Empty,right.Subject??string.Empty,StringComparison.Ordinal)

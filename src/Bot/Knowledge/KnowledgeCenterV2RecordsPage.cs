@@ -62,6 +62,7 @@ namespace Bot.Knowledge
         private TextBox _exclusions;
         private TextBox _required;
         private TextBox _products;
+        private RecordPolicyEditor _recordPolicy;
         private ComboBox _risk;
         private TextBox _confidence;
         private TextBox _authority;
@@ -785,6 +786,12 @@ namespace Bot.Knowledge
             _products = Field(panel, "绑定商品ID（可选，每行一条）", true, 48);
             _products.ToolTip = "留空表示不限定商品。填写后，知识只适用于对应商品范围。";
 
+            AddSectionHeading(panel, "适用范围校验与知识策略（默认通用）");
+            _recordPolicy = new RecordPolicyEditor(panel, delegate
+            {
+                if (!_loadingEditor) { _editorDirty = true; UpdateEditorActionState(); }
+            });
+
             AddSectionHeading(panel, "使用状态与风险");
             _enabled = new CheckBox { Content = "启用", Margin = new Thickness(0, 8, 0, 6), FontSize = 12 };
             _enabled.ToolTip = "控制这条知识是否参与接待检索；可临时停用，不必删除知识。";
@@ -1271,6 +1278,7 @@ namespace Bot.Knowledge
                     _exclusions.Text = string.Empty;
                     _required.Text = string.Empty;
                     _products.Text = string.Empty;
+                    _recordPolicy.Load(null);
                     SetComboRawValue(_risk, "normal");
                     _confidence.Text = "0.80";
                     _authority.Text = "0.90";
@@ -1310,6 +1318,7 @@ namespace Bot.Knowledge
                 _exclusions.Text = Join(item.Exclusions);
                 _required.Text = Join(item.RequiredContext);
                 _products.Text = Join(item.ProductIds);
+                _recordPolicy.Load(item.Policy);
                 SetComboRawValue(_risk, string.IsNullOrWhiteSpace(item.RiskLevel) ? "normal" : item.RiskLevel);
                 _confidence.Text = item.Confidence.ToString("0.00");
                 _authority.Text = item.Authority.ToString("0.00");
@@ -1512,6 +1521,7 @@ namespace Bot.Knowledge
             record.Exclusions = Split(_exclusions.Text);
             record.RequiredContext = Split(_required.Text);
             record.ProductIds = Split(_products.Text);
+            record.Policy = _recordPolicy.Read(false);
             record.RiskLevel = GetComboRawValue(_risk);
             double confidence;
             double authority;
@@ -1587,7 +1597,7 @@ namespace Bot.Knowledge
                 Owner = _owner,
                 Title = "批量修改知识",
                 Width = 500,
-                Height = 450,
+                Height = Math.Min(720, SystemParameters.WorkArea.Height - 40),
                 MinWidth = 460,
                 MinHeight = 420,
                 ResizeMode = ResizeMode.NoResize,
@@ -1606,6 +1616,7 @@ namespace Bot.Knowledge
             panel.Children.Add(new TextBlock { Text = "批量操作", FontWeight = FontWeights.SemiBold });
             var operation = new ComboBox { Height = 32, Margin = new Thickness(0, 4, 0, 12) };
             AddBulkOption(operation, "修改分类、风险和状态", "edit");
+            AddBulkOption(operation, "替换适用范围与知识策略", "policy");
             AddBulkOption(operation, "启用所选知识", "enable");
             AddBulkOption(operation, "停用所选知识", "disable");
             AddBulkOption(operation, "删除所选知识", "delete");
@@ -1654,8 +1665,19 @@ namespace Bot.Knowledge
                 Margin = new Thickness(0, 0, 0, 12)
             });
 
+            var policyPanel = new StackPanel { Visibility = Visibility.Collapsed };
+            policyPanel.Children.Add(new TextBlock
+            {
+                Text = "以下设置将完整替换本批知识的策略；全部不选表示通用。已有商品ID、条件、风险和证据关联不变。",
+                TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 8)
+            });
+            var bulkPolicy = new RecordPolicyEditor(policyPanel, delegate { });
+            bulkPolicy.Load(null);
+            panel.Children.Add(policyPanel);
+
             operation.SelectionChanged += delegate
             {
+                policyPanel.Visibility = GetBulkOptionValue(operation) == "policy" ? Visibility.Visible : Visibility.Collapsed;
                 var editing = string.Equals(GetBulkOptionValue(operation), "edit", StringComparison.Ordinal);
                 type.IsEnabled = editing;
                 risk.IsEnabled = editing;
@@ -1679,9 +1701,11 @@ namespace Bot.Knowledge
                     return;
                 }
                 var actionLabel = action == "enable" ? "启用" : action == "disable" ? "停用"
-                    : action == "delete" ? "删除" : "修改";
+                    : action == "delete" ? "删除" : action == "policy" ? "替换策略" : "修改";
                 if (MessageBox.Show(dialog, "确认对" + scopeLabel + "中的 " + expected.Count + " 条知识执行“" + actionLabel + "”？",
                     "批量操作确认", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
+
+                var nextPolicy = action == "policy" ? bulkPolicy.Read(true) : null;
 
                 // Do not discard the editor until the final batch confirmation.
                 DiscardEditorChanges();
@@ -1698,6 +1722,8 @@ namespace Bot.Knowledge
                             return KnowledgeEngineV2Repository.TrySetEditorRecordsEnabled(_seller, expected, false);
                         if (action == "delete")
                             return KnowledgeEngineV2Repository.TryDeleteEditorRecords(_seller, expected);
+                        if (action == "policy")
+                            return KnowledgeEngineV2Repository.TryUpdateEditorRecords(_seller, expected, "", "", null, nextPolicy);
                         return KnowledgeEngineV2Repository.TryUpdateEditorRecords(_seller, expected, nextType, nextRisk, nextStatus);
                     }));
                     _recordSaving = false;
@@ -1726,8 +1752,77 @@ namespace Bot.Knowledge
             buttons.Children.Add(cancel);
             buttons.Children.Add(apply);
             panel.Children.Add(buttons);
-            dialog.Content = panel;
+            dialog.Content = new ScrollViewer { Content = panel, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
             dialog.ShowDialog();
+        }
+
+        private sealed class RecordPolicyEditor
+        {
+            private readonly CheckBox _manual, _exact, _noContext, _product, _conditions, _order, _image;
+            private KnowledgeV2RecordPolicy _original;
+            private bool _changed, _loading;
+            private readonly Action _onChange;
+
+            internal RecordPolicyEditor(Panel panel, Action onChange)
+            {
+                _onChange = onChange;
+                _manual = Add(panel, "必须人工处理（不参与自动回答）");
+                _exact = Add(panel, "只匹配已保存的原问法，不使用相似问法");
+                _noContext = Add(panel, "不继承对话上下文");
+                _product = Add(panel, "必须匹配绑定商品ID");
+                _conditions = Add(panel, "必须配置并满足适用条件或必要上下文");
+                _order = Add(panel, "必须核验订单（当前转人工处理）");
+                _image = Add(panel, "必须核验图片（当前转人工处理）");
+            }
+
+            private CheckBox Add(Panel panel, string label)
+            {
+                var box = new CheckBox { Content = label, Margin = new Thickness(0, 4, 0, 4) };
+                RoutedEventHandler changed = delegate
+                {
+                    if (_loading) return;
+                    _changed = true;
+                    _onChange();
+                };
+                box.Checked += changed; box.Unchecked += changed;
+                panel.Children.Add(box);
+                return box;
+            }
+
+            internal void Load(KnowledgeV2RecordPolicy policy)
+            {
+                _loading = true;
+                try
+                {
+                    _original = policy;
+                    var value = policy ?? KnowledgeV2RecordPolicy.GeneralDefault();
+                    _manual.IsChecked = !value.IsValid() || value.RequireManualReview == true || value.AllowAutoDirectReply == false;
+                    _exact.IsChecked = value.AllowSemanticMatch == false;
+                    _noContext.IsChecked = value.AllowContextInheritance == false;
+                    _product.IsChecked = value.RequireProductMatch == true;
+                    _conditions.IsChecked = value.RequireConditions == true;
+                    _order.IsChecked = value.RequireOrderMatch == true;
+                    _image.IsChecked = value.RequireImageEvidence == true;
+                    _changed = false;
+                }
+                finally { _loading = false; }
+            }
+
+            internal KnowledgeV2RecordPolicy Read(bool replace)
+            {
+                if (!replace && !_changed) return _original;
+                var value = !replace && _original != null && _original.IsValid()
+                    ? KnowledgeV2RecordPolicy.Copy(_original) : KnowledgeV2RecordPolicy.GeneralDefault();
+                value.RequireManualReview = _manual.IsChecked == true;
+                value.AllowAutoDirectReply = _manual.IsChecked != true;
+                value.AllowSemanticMatch = _exact.IsChecked != true;
+                value.AllowContextInheritance = _noContext.IsChecked != true;
+                value.RequireProductMatch = _product.IsChecked == true;
+                value.RequireConditions = _conditions.IsChecked == true;
+                value.RequireOrderMatch = _order.IsChecked == true;
+                value.RequireImageEvidence = _image.IsChecked == true;
+                return value;
+            }
         }
 
         private static void AddBulkOption(ComboBox combo, string label, string value)

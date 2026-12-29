@@ -721,6 +721,40 @@ def web_feedback(client=Depends(bot_web_console._web_client)):
             item["last_used_utc_ticks"]=row["last_ticks"]
     return {"items":counts,"window_days":180}
 
+def _validate_record_policy(value):
+    # Missing policy is the legacy/general default. Configured policies must
+    # survive sync exactly; reject unknown versions and fields rather than strip.
+    if value is None:
+        return None
+    bool_fields = {"RequireManualReview", "AllowAutoDirectReply", "AllowSemanticMatch",
+                   "AllowContextInheritance", "RequireProductMatch", "RequireOrderMatch",
+                   "RequireConditions", "RequireImageEvidence"}
+    scores = {"MinSemanticScore", "MinConfidence"}
+    strings = {"Scope": {"general", ""}, "StrategyScope": {"shop_default", ""},
+               "StrategyTargetId": {""}, "ConflictAction": {""}, "RiskLevel": {""}}
+    if (not isinstance(value, dict) or type(value.get("Version")) is not int
+            or value["Version"] != 1
+            or set(value) - (bool_fields | scores | set(strings) | {"Version"})):
+        raise HTTPException(status_code=400, detail="Knowledge V2 知识策略版本或格式无效")
+    for key in bool_fields:
+        if value.get(key) is not None and type(value[key]) is not bool:
+            raise HTTPException(status_code=400, detail=f"Knowledge V2 Policy.{key} 必须是布尔值")
+    for key in scores:
+        number = value.get(key)
+        if number is not None and (type(number) not in (int, float)
+                or not 0 <= number <= 1):
+            raise HTTPException(status_code=400, detail=f"Knowledge V2 Policy.{key} 必须在 0 到 1 之间")
+    for key, allowed_values in strings.items():
+        if value.get(key) is not None and (not isinstance(value[key], str) or value[key] not in allowed_values):
+            raise HTTPException(status_code=400, detail=f"Knowledge V2 Policy.{key} 不受支持")
+    return value
+
+
+def _require_policy_preserved(prior, incoming):
+    if prior and prior.get("Policy") is not None and (not incoming or incoming.get("Policy") is None):
+        raise HTTPException(status_code=409, detail="知识策略不能被无策略的旧客户端覆盖；请升级或显式配置通用策略")
+
+
 def _validate_records(records):
     if not isinstance(records, list):
         raise HTTPException(status_code=400, detail="records 必须是数组")
@@ -729,13 +763,17 @@ def _validate_records(records):
     encoded=json.dumps(records,ensure_ascii=False,separators=(",",":"))
     if len(encoded.encode("utf-8")) > _MAX_BODY_BYTES:
         raise HTTPException(status_code=413, detail="Knowledge V2 数据超过 64MB")
-    allowed={"Id","Type","Title","Intent","Subject","Predicate","Entities","Aliases","Answer","ShortAnswer","Conditions","Exclusions","RequiredContext","ProductIds","EvidenceImageKnowledgeIds","EvidenceImageMessageRefs","EvidenceOrderRefs","RiskLevel","SourceType","SourceId","Authority","Confidence","UseCount","AcceptedCount","CorrectionCount","WithdrawCount","Enabled","Status","CreatedAt","UpdatedAt","LastVerifiedAt"}
+    allowed={"Id","Type","Title","Intent","Subject","Predicate","Entities","Aliases","Answer","ShortAnswer","Conditions","Exclusions","RequiredContext","ProductIds","EvidenceImageKnowledgeIds","EvidenceImageMessageRefs","EvidenceOrderRefs","Policy","RiskLevel","SourceType","SourceId","Authority","Confidence","UseCount","AcceptedCount","CorrectionCount","WithdrawCount","Enabled","Status","CreatedAt","UpdatedAt","LastVerifiedAt"}
     clean=[]
     seen_ids=set()
     for item in records:
         if not isinstance(item,dict):
             raise HTTPException(status_code=400,detail="Knowledge V2 记录格式无效")
         row={k:v for k,v in item.items() if k in allowed}
+        if "Policy" in row:
+            policy = _validate_record_policy(row["Policy"])
+            if policy is None:
+                row.pop("Policy")
         text_fields=("Type","Title","Intent","Subject","Predicate","Answer","ShortAnswer",
             "RiskLevel","SourceType","SourceId","Status","CreatedAt","UpdatedAt","LastVerifiedAt")
         for field in text_fields:
@@ -846,6 +884,9 @@ def _save(client_id, records, updated_by, expected_revision=None, raise_on_confl
                     by_id[old["Id"]]=dict(old,Enabled=False,Status="deleted",UpdatedAt=now)
             records=_validate_records(list(by_id.values()))
             encoded=json.dumps(records,ensure_ascii=False,separators=(",",":"),sort_keys=True)
+        incoming_by_id = {item["Id"]: item for item in records}
+        for prior in current["records"]:
+            _require_policy_preserved(prior, incoming_by_id.get(prior["Id"]))
         current_encoded=json.dumps(current["records"],ensure_ascii=False,separators=(",",":"),sort_keys=True)
         if encoded==current_encoded:
             return current
@@ -1866,6 +1907,7 @@ def runtime_paged_sync(payload: KnowledgeV2PagedSyncInput, request: Request,
                     return dict(manifest,committed=False,upload_id=payload.upload_id,
                                 sync_warning={"code":"cloud_delete_wins","conflict_count":1})
                 prior=merged.get(rid)
+                _require_policy_preserved(prior, row)
                 if prior is None or prior!=row:
                     if not delta_overflow:
                         changed_rows.append(row)

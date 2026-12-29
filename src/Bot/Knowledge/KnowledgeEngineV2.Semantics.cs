@@ -835,6 +835,8 @@ namespace Bot.Knowledge
                 return false;
             }
 
+            if (!KnowledgeV2RecordPolicy.AllowsAutomaticUse(record, query, out reason)) return false;
+
             // ProductIds is a structured product scope as well as a recall key.
             // A buyer may identify a product by name without supplying its numeric ID,
             // so keep name-based retrieval available in that case. When the current
