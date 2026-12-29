@@ -400,7 +400,9 @@ def test_remote_history_refresh_returns_structured_outcome_and_is_bound_to_exact
     assert 'messages.Count == 0 ? "empty_history" : "completed"' in refresh
     assert "MessagesFetched = messages.Count" in refresh
     assert "MessagesInWindow = merged" in refresh
-    assert "expectedClient.InvokeForHistory<JObject>" in refresh
+    assert "expectedClient.InvokeOpportunisticRawAsync" in refresh
+    assert "OpportunisticProbeGateBusy" in refresh
+    assert "cdp_busy_deferred" in refresh
     assert "IsExpectedHistorySessionCurrent(qn, expectedClient, expectedSessionId, shop.ShopId)" in refresh
     assert "ReferenceEquals(qn.CDP, expectedClient)" in guard
     assert "expectedClient.IsInvalidated" in guard
