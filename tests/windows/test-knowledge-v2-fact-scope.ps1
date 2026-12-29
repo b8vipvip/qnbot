@@ -2754,4 +2754,46 @@ Assert-Equal ($objectConflictProperty.GetValue($overflowOrdinal,$null)) $true 'o
 $objectScopeValidator = $validator.GetMethod('NamedObjectScopeCompatible',$flags)
 Assert-Equal ($objectScopeValidator.Invoke($null,@('型号:A支持防水','支持防水','型号:A 颜色:红色','型号:A 颜色:红色'))) $true 'composite object attributes can ground a scoped capability claim'
 Assert-Equal ($objectScopeValidator.Invoke($null,@('型号:B支持防水','支持防水','型号:A 颜色:红色','型号:A 颜色:红色'))) $false 'a different model cannot borrow composite object evidence'
+# Opt-in record policy is independent of shop identity and legacy general knowledge.
+$policyType = $assembly.GetType('Bot.Knowledge.KnowledgeV2RecordPolicy', $true)
+$policyJsonType = $assembly.GetType('Bot.Knowledge.KnowledgeV2PolicyJson', $true)
+$policyDefault = $policyType.GetMethod('GeneralDefault', $flags)
+$policyDeserialize = $policyJsonType.GetMethod('Deserialize', $flags)
+$policySerialize = $policyJsonType.GetMethod('Serialize', $flags)
+$policyFingerprint = $repositoryType.GetMethod('EditorRecordFingerprint', $flags)
+$policyRecord = [Activator]::CreateInstance($recordType)
+$policyRecord.Id = 'policy-fixture'
+$policyRecord.Title = '支持哪些付款方式'
+$policyRecord.Answer = '支持线上付款'
+$policyQuery = $parse.Invoke($null, [object[]]@('怎么付款', $null))
+$policyArgs = [object[]]@($policyRecord, $policyQuery, '')
+Assert-Equal ($applicable.Invoke($null,$policyArgs)) $true 'legacy general knowledge has no extra policy gate'
+$legacyFingerprint = $policyFingerprint.Invoke($null,@($policyRecord))
+$policyRecord.Policy = $policyDefault.Invoke($null,@())
+Assert-Equal ($applicable.Invoke($null,$policyArgs)) $true 'explicit general knowledge permits paraphrases'
+$policyRecord.Policy.RequireManualReview = $true
+Assert-Equal ($applicable.Invoke($null,$policyArgs)) $false 'operator manual review excludes automatic evidence use'
+Assert-Equal ($policyFingerprint.Invoke($null,@($policyRecord)) -ne $legacyFingerprint) $true 'policy-only changes participate in CAS'
+$roundtripPolicy = $policyDeserialize.Invoke($null,@($policySerialize.Invoke($null,@($policyRecord.Policy))))
+Assert-Equal $roundtripPolicy.RequireManualReview $true 'policy survives JSON transport'
+$policyRecord.Policy.RequireManualReview = $false
+$policyRecord.Policy.AllowSemanticMatch = $false
+Assert-Equal ($applicable.Invoke($null,$policyArgs)) $false 'exact-only policy excludes paraphrases'
+$policyRecord.Aliases.Add('怎么付款')
+Assert-Equal ($applicable.Invoke($null,$policyArgs)) $true 'exact-only policy permits configured aliases'
+$policyRecord.Policy.AllowSemanticMatch = $true
+$policyRecord.Policy.RequireProductMatch = $true
+Assert-Equal ($applicable.Invoke($null,$policyArgs)) $false 'configured product requirement rejects missing binding'
+$policyRecord.ProductIds.Add('12345678')
+$policyQuery.Entities.Add('product:12345678')
+Assert-Equal ($applicable.Invoke($null,$policyArgs)) $true 'configured product requirement accepts matching product'
+$policyRecord.Policy.RequireProductMatch = $false
+$policyRecord.Policy.RequireConditions = $true
+Assert-Equal ($applicable.Invoke($null,$policyArgs)) $false 'configured condition requirement rejects absent conditions'
+$policyRecord.Policy.RequireConditions = $false
+$policyRecord.Policy.RequireImageEvidence = $true
+Assert-Equal ($applicable.Invoke($null,$policyArgs)) $false 'unverified image requirement cannot authorize automated evidence'
+$policyRecord.Policy = $policyDeserialize.Invoke($null,@('not-json'))
+Assert-Equal ($applicable.Invoke($null,$policyArgs)) $false 'malformed persisted policy never becomes general'
+
 Write-Host 'Knowledge V2 compiled fact and scope regression cases passed.'
