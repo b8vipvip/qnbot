@@ -269,45 +269,37 @@ namespace Bot.ChromeNs
                         return false;
                     }
 
-                    Log.Info("详细新消息事件未到，Bot准备自动切换目标买家并补抓历史: seller="
+                    Log.Info("详细新消息事件未到，Bot仅对当前已可见的目标买家执行只读历史补偿；不在后台切换千牛会话: seller="
                         + seller + ", buyer=" + buyer + ", attempt=" + attempt);
-                    OpenChat(buyer);
-
-                    DbEntity.Conversation current = null;
-                    for (var switchAttempt = 0; switchAttempt < 16; switchAttempt++)
+                    var currentRaw = await cdp.InvokeOpportunisticRawAsync(
+                        "im.uiutil.GetCurrentConversationID").ConfigureAwait(false);
+                    if (string.Equals(currentRaw, CDPClient.OpportunisticProbeGateBusy, StringComparison.Ordinal))
                     {
-                        var response = await GetCurrentConversationID().ConfigureAwait(false);
-                        current = response == null ? null : response.Result;
-                        if (current != null
-                            && AreBuyerAliasesEquivalentInShop(seller, current.Nick, buyer))
-                        {
-                            ObserveBuyerAliasInShop(seller, current.Nick, current.Display, current.TargetId);
-                            break;
-                        }
-                        await Task.Delay(200).ConfigureAwait(false);
-                    }
-
-                    if (current == null || !AreBuyerAliasesEquivalentInShop(seller, current.Nick, buyer))
-                    {
-                        Log.Info("后台消息补偿自动切换失败：无法确认目标买家会话。target=" + buyer
-                            + ", current=" + (current == null ? string.Empty : current.Nick)
-                            + ", attempt=" + attempt + ", equivalent=false");
+                        Log.Info("后台消息补偿因CDP业务命令通道忙而延期，保留本轮重试: seller="
+                            + seller + ", buyer=" + buyer + ", attempt=" + attempt);
                         return false;
                     }
-
-                    Log.Info("后台消息补偿已自动切换到目标买家: seller=" + seller
-                        + ", buyer=" + buyer + ", current=" + current.Nick + ", attempt=" + attempt);
-
-                    SetActiveConversationByNick(
-                        seller,
-                        ResolveBuyerConversationKeyInShop(seller, current.Nick),
-                        "backgroundRecoveryAutoSwitch");
-
-                    // 会话 ID 切换成功只代表导航完成，不代表远端历史已经完成装载。
-                    // 给千牛短暂的 hydration 窗口，然后再抓历史；如果本轮仍为空，外层继续 2..N 次重试。
-                    Log.Info("后台消息补偿等待会话消息加载后补抓历史: seller=" + seller
-                        + ", buyer=" + buyer + ", attempt=" + attempt
-                        + ", delayMs=" + BackgroundRecoveryPostSwitchHydrationDelayMs);
+                    DbEntity.Conversation current = null;
+                    try
+                    {
+                        var response = string.IsNullOrWhiteSpace(currentRaw)
+                            ? null : JObject.Parse(currentRaw).ToObject<DbEntity.ConversationResponse>();
+                        current = response == null ? null : response.Result;
+                    }
+                    catch (Exception ex)
+                    {
+                        Log.Info("后台消息补偿读取当前会话身份失败: seller=" + seller
+                            + ", buyer=" + buyer + ", error=" + ex.Message);
+                        return false;
+                    }
+                    if (current == null || !AreBuyerAliasesEquivalentInShop(seller, current.Nick, buyer))
+                    {
+                        Log.Info("后台消息补偿只读检查未确认目标买家当前可见，保持会话不变并等待重试: target="
+                            + buyer + ", current=" + (current == null ? string.Empty : current.Nick)
+                            + ", attempt=" + attempt);
+                        return false;
+                    }
+                    ObserveBuyerAliasInShop(seller, current.Nick, current.Display, current.TargetId);
                     await Task.Delay(BackgroundRecoveryPostSwitchHydrationDelayMs).ConfigureAwait(false);
 
                     long postSwitchVersion;
@@ -334,7 +326,7 @@ namespace Bot.ChromeNs
                     // Match the normal liveness probe's 100-row history window. A 30-row
                     // post-switch fetch can truncate the first half of a supported 40-message
                     // buyer burst and silently omit fragments that still need normal processing.
-                    var history = await cdp.Invoke<JObject>("im.singlemsg.GetRemoteHisMsg", new
+                    var historyRaw = await cdp.InvokeOpportunisticRawAsync("im.singlemsg.GetRemoteHisMsg", new
                     {
                         cid = new { ccode = ccode, type = 1 },
                         count = 100,
@@ -342,6 +334,20 @@ namespace Bot.ChromeNs
                         msgid = "-1",
                         msgtime = "-1"
                     }).ConfigureAwait(false);
+                    if (string.Equals(historyRaw, CDPClient.OpportunisticProbeGateBusy, StringComparison.Ordinal))
+                    {
+                        Log.Info("后台消息补偿历史读取因CDP业务命令通道忙而延期，保留本轮重试: seller="
+                            + seller + ", buyer=" + buyer + ", attempt=" + attempt);
+                        return false;
+                    }
+                    JObject history;
+                    try { history = string.IsNullOrWhiteSpace(historyRaw) ? null : JObject.Parse(historyRaw); }
+                    catch (Exception ex)
+                    {
+                        Log.Info("后台消息补偿历史响应解析失败: seller=" + seller + ", buyer=" + buyer
+                            + ", error=" + ex.Message);
+                        return false;
+                    }
 
                     if (history == null)
                     {
