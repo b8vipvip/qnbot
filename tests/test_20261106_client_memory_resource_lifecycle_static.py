@@ -293,12 +293,12 @@ def test_windows_memory_pressure_state_machine_uses_hysteresis_and_never_forces_
     assert "processPrivateBytes" in monitor
     assert "processWorkingSetBytes" in monitor
     assert "managedHeapBytes" in monitor
-    assert "action=observe_only" in monitor
+    assert "action=bounded_optional_work_shedding" in monitor
     assert "GC.Collect(" not in monitor
     assert "Process.Kill(" not in monitor
 
 
-def test_memory_pressure_sheds_only_reconstructible_cloud_sync_baseline_cache():
+def test_memory_pressure_sheds_only_reconstructible_cloud_sync_and_completed_image_metadata():
     monitor = source("src/Bot/ChromeNs/QnRuntimeSafetyMonitor.cs")
     cloud = source("src/Bot/Knowledge/KnowledgeV2CloudSyncService.cs")
     transition = monitor.split("if (next > 0)", 1)[1].split("private static string MemoryPressureLevelName", 1)[0]
@@ -306,6 +306,7 @@ def test_memory_pressure_sheds_only_reconstructible_cloud_sync_baseline_cache():
         "internal static int TrimStateCacheForTesting", 1
     )[0]
     assert "Bot.Knowledge.KnowledgeV2CloudSyncService.TrimStateCacheForMemoryPressure(next)" in transition
+    assert "VisionImageCacheService.TrimCompletedRecordsForMemoryPressure(next)" in transition
     assert "pressureLevel >= 2 ? 4 : 8" in trim
     assert "pressureLevel >= 2 ? 10000 : 25000" in trim
     assert "pressureLevel >= 2 ? 8L * 1024 * 1024 : 16L * 1024 * 1024" in trim
@@ -314,3 +315,34 @@ def test_memory_pressure_sheds_only_reconstructible_cloud_sync_baseline_cache():
     assert "GC.Collect(" not in transition
     assert "ConversationContextStore" not in transition
     assert "BotConversationHistoryStore" not in transition
+    assert "activeImageTasks=preserved" in transition
+    assert "durableImageFiles=preserved" in transition
+    images = source("src/Bot/ChromeNs/VisionImageCacheService.cs")
+    trim_images = images.split("internal static int TrimCompletedRecordsForMemoryPressure", 1)[1].split(
+        "public static void Prime", 1
+    )[0]
+    assert "pressureLevel >= 2 ? 64 : 256" in trim_images
+    assert "OcrPrewarmPending) == 0" in trim_images
+    assert "DownloadTask.IsCompleted" in trim_images
+    assert "OcrScheduledDownloadTask.IsCompleted" in trim_images
+    assert "exactEntries.Remove(pair);" in trim_images
+    assert "durableFiles=preserved" in trim_images
+    assert "File.Delete" not in trim_images
+
+
+def test_memory_pressure_skips_only_optional_ocr_prewarm_and_keeps_foreground_ocr():
+    images = source("src/Bot/ChromeNs/VisionImageCacheService.cs")
+    prewarm = images.split("private static void StartOcrPrewarm(", 1)[1].split(
+        "private static void TrimCompletedRecordsForAdmission", 1
+    )[0]
+    assert "QnRuntimeSafetyMonitor.MemoryPressureLevel > 0" in prewarm
+    assert "跳过图片独立OCR后台预热" in prewarm
+    assert "跳过已排队图片OCR预热" in prewarm
+    assert "保留前台按需OCR" in prewarm
+    assert "OcrPrewarmSlots.Release();" in prewarm
+    monitor = source("src/Bot/ChromeNs/QnRuntimeSafetyMonitor.cs")
+    assert "internal static int MemoryPressureLevel" in monitor
+    assert "processPrivateSharePercent=" in monitor
+    assert "managedHeapShareOfPrivatePercent=" in monitor
+    assert "attributionHint=" in monitor
+    assert "qnbot_process_not_dominant_child_processes_not_measured" in monitor
