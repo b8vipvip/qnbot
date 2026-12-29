@@ -44,7 +44,7 @@ def test_mirror_uses_real_buyer_and_seller_chat_events_and_remote_history():
     assert "RequestMirrorRemoteRefresh(" in context
     assert "requestedCount = 40" in context
     assert "Math.Min(100, requestedCount)" in context
-    assert "RefreshRemoteHistory(state, shop, seller, buyer, ccode, 100, client, client.SessionId);" in context
+    assert "RefreshRemoteHistory(state, shop, seller, buyer, ccode, 100, expectedClient, expectedSessionId);" in context
     assert ".ThenBy(t => t.MessageKey" not in context
 
 
@@ -395,7 +395,7 @@ def test_remote_history_refresh_returns_structured_outcome_and_is_bound_to_exact
     assert "StopReason = \"already_in_flight\"" in refresh
     assert "StopReason = \"throttled\"" in refresh
     assert "StopReason = \"invalid_history_response\"" in refresh
-    assert "StopReason = \"empty_history\"" in refresh
+    assert 'messages.Count == 0 ? "empty_history" : "completed"' in refresh
     assert "MessagesFetched = messages.Count" in refresh
     assert "MessagesInWindow = merged" in refresh
     assert "expectedClient.InvokeForHistory<JObject>" in refresh
