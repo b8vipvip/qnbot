@@ -43,3 +43,30 @@ def test_active_shop_coordinator_treats_busy_focus_probe_as_deferred_not_identit
     assert '"probe_deferred_gate_busy"' in probe
     assert "businessLaneUnblocked=true" in probe
     assert probe.index("probe_deferred_gate_busy") < probe.index("empty_probe_result")
+
+
+def test_business_ingress_recovery_yields_when_cdp_lane_is_busy_and_requeues():
+    cdp = read("src/Bot/ChromeNs/CDPClient.cs")
+    watchdog = read("src/Bot/ChromeNs/BulkListManagementUiBridge.cs")
+    assert "InvokeOpportunisticRawAsync" in cdp
+    assert "EvaluateExpressionOpportunisticAsync" in cdp
+    assert "IngressConversationMapProbe" in watchdog
+    assert "probe因CDP命令通道忙而延期" in watchdog
+    recovery = watchdog.split(
+        "private static async Task<bool> RecoverConversationAsync(",
+        1,
+    )[1].split(
+        "private sealed class ClaimedRecoveryBatch",
+        1,
+    )[0]
+    assert recovery.count("InvokeOpportunisticRawAsync") == 2
+    assert recovery.count("return false;") >= 4
+    drain = watchdog.split(
+        "private static async Task DrainPendingAsync(",
+        1,
+    )[1].split(
+        "private static async Task<bool> RecoverConversationAsync(",
+        1,
+    )[0]
+    assert "pending.Queue.Enqueue(ccode);" in drain
+    assert "if (completed)" in drain
