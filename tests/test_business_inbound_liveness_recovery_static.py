@@ -213,3 +213,38 @@ def test_liveness_probe_releases_unaccepted_claim_and_holds_checkpoint_for_retry
     assert "replayFailed = true;" in method
     assert "if (unanswered.Count == 0 && !replayFailed)" in method
     assert "replayFailed=" in method
+
+
+def test_remote_history_malformed_or_empty_response_never_advances_checkpoint():
+    text = source()
+    method = text.split(
+        "internal async Task ProbeActiveConversationForMissedInboundAsync()", 1
+    )[1]
+    malformed = method.index("reason=invalid_result_or_msgs_shape, checkpoint=held")
+    empty = method.index("business-inbound-history-empty")
+    loaded = method.index("business-inbound-history-loaded")
+    candidates = method.index("var candidates = messages")
+    empty_candidates = method.index("if (candidates.Count == 0)")
+    persist_empty_candidates = method.index("PersistBusinessInboundCheckpoint(shop, DateTime.Now)", empty_candidates)
+
+    assert "var historyResult = history[\"result\"] as JObject;" in method
+    assert "historyResult[\"msgs\"] as JArray" in method
+    assert "checkpoint=held" in method
+    assert malformed < loaded < candidates
+    assert empty < loaded
+    assert "if (messages.Count == 0)" in method
+    assert method.index("if (messages.Count == 0)") < loaded
+    assert method.index("return;", method.index("if (messages.Count == 0)")) < loaded
+    assert empty_candidates < persist_empty_candidates
+    assert "reason=response_null, checkpoint=held" in method
+
+
+def test_inbound_history_probe_logs_missing_live_conversation_identity_and_ccode():
+    text = source()
+    method = text.split(
+        "internal async Task ProbeActiveConversationForMissedInboundAsync()", 1
+    )[1]
+    assert "reason=conversation_identity_unavailable" in method
+    assert "reason=conversation_ccode_unavailable" in method
+    assert "DiagnosticRef(\"shop\", shop.ShopKey)" in method
+    assert "DiagnosticRef(\"session\", client.SessionId)" in method
