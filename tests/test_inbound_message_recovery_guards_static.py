@@ -360,3 +360,16 @@ def test_incomplete_buyer_identity_is_rejected_before_alias_timeline_or_reply_cl
     assert buyer_alias < timeline
     assert "string.IsNullOrWhiteSpace(message.fromid.nick)" in method
     assert '"seller-echo-identity-incomplete"' in method
+
+    recovery = read("src/Bot/ChromeNs/QN.MessageRecovery.cs")
+    recovered = recovery[
+        recovery.index("private Task ProcessRecoveredBuyerMessageAfterMissAsync"):
+        recovery.index("private static bool IsPotentialRecoveredOrderCard")
+    ]
+    assert "var senderBuyer = message.fromid == null" in recovered
+    assert "senderBuyer.Length == 0" in recovered
+    assert "AreBuyerAliasesEquivalentInShop(normalizedSeller, senderBuyer, normalizedBuyer)" in recovered
+    assert "后台补偿买家消息身份不完整或不匹配" in recovered
+    assert recovered.index("senderBuyer.Length == 0") < recovered.index(
+        "ConversationContextStore.RefreshAndRecordForIngress"
+    )
