@@ -1185,9 +1185,12 @@ namespace Bot.Knowledge
             var score = Clamp(predicate * 0.34 + entity * 0.25 + intent * 0.17 + alias * 0.16 + confidence * 0.08);
             if (alias >= 0.98) score = Math.Max(score, 0.97);
             else if (predicate >= 0.99 && entity >= 0.66 && intent >= 0.99) score = Math.Max(score, 0.89);
-            var policy = record.Policy;
-            if (policy != null && ((policy.MinSemanticScore.HasValue && score < policy.MinSemanticScore.Value)
-                || (policy.MinConfidence.HasValue && confidence < policy.MinConfidence.Value))) return null;
+            var policyScoreReason = KnowledgeV2RecordPolicy.ScoreRejectionReason(record.Policy, score, confidence);
+            if (policyScoreReason.Length != 0)
+            {
+                if (query.PolicyScoreRejectionObserver != null) query.PolicyScoreRejectionObserver(policyScoreReason);
+                return null;
+            }
             return new KnowledgeV2Match
             {
                 Record = record,

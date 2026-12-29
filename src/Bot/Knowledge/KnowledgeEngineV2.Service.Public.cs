@@ -657,6 +657,13 @@ namespace Bot.Knowledge
                 return decision;
             }
             var recallSw = Stopwatch.StartNew();
+            var policyRejections = new Dictionary<string, int>(StringComparer.Ordinal);
+            Action<string> recordPolicyRejection = reason =>
+            {
+                int count;
+                policyRejections.TryGetValue(reason, out count);
+                policyRejections[reason] = count + 1;
+            };
             query.PolicyEvidenceLoader = recalled =>
             {
                 // Check external evidence only if a recalled record opts in. Neither
@@ -677,6 +684,21 @@ namespace Bot.Knowledge
                     query.PolicyVerifiedImageId = verifiedImageKnowledgeId;
                     query.PolicyImageMessageKey = verifiedImageMessageKey;
                 }
+                // Count configured scope rejections before the ranking budget prunes
+                // them, so a policy-filtered miss cannot look like no recall.
+                decision.RawCandidateCount = recalled.Count();
+                foreach (var index in recalled)
+                {
+                    var record = snapshot.Records[index];
+                    string reason;
+                    if (record != null && record.Policy != null
+                        && KnowledgeV2AuthorityPolicy.IsProductionApproved(record)
+                        && !KnowledgeV2RecordPolicy.AllowsAutomaticUse(record, query, out reason))
+                    {
+                        decision.PolicyScopeRejectedCount++;
+                        recordPolicyRejection(reason);
+                    }
+                }
             };
             HashSet<int> candidates;
             try { candidates = Recall(seller, snapshot, query); }
@@ -687,7 +709,20 @@ namespace Bot.Knowledge
             decision.RecallMs = recallSw.ElapsedMilliseconds;
 
             var rankSw = Stopwatch.StartNew();
-            var rankedMatches = candidates.Select(i => Score(seller, snapshot.Records[i], query)).Where(x => x != null && x.Score >= 0.30).OrderByDescending(x => x.Score).ThenByDescending(x => x.ConfidenceScore).ToList();
+            List<KnowledgeV2Match> rankedMatches;
+            query.PolicyScoreRejectionObserver = reason =>
+            {
+                decision.PolicyScoreRejectedCount++;
+                recordPolicyRejection(reason);
+            };
+            try
+            {
+                rankedMatches = candidates.Select(i => Score(seller, snapshot.Records[i], query)).Where(x => x != null && x.Score >= 0.30).OrderByDescending(x => x.Score).ThenByDescending(x => x.ConfidenceScore).ToList();
+            }
+            finally { query.PolicyScoreRejectionObserver = null; }
+            decision.RankedCandidateCount = rankedMatches.Count;
+            decision.PolicyRejectionSummary = string.Join("；", policyRejections.OrderByDescending(x => x.Value)
+                .ThenBy(x => x.Key, StringComparer.Ordinal).Take(8).Select(x => x.Key + " (" + x.Value + ")"));
             // AI context has a wider, separately validated candidate set. This does
             // not change allProductionMatches or the local direct-send decision.
             var aiContextCandidates = rankedMatches
@@ -712,6 +747,7 @@ namespace Bot.Knowledge
                 .ThenByDescending(x => x.ConfidenceScore)
                 .ToList();
             var allProductionMatches = rankedMatches.Where(x => IsEligibleProductionMatch(x, query)).ToList();
+            decision.ProductionCandidateCount = allProductionMatches.Count;
             var productionMatches = allProductionMatches.Take(5).ToList();
             // Operator-reviewed direct replies take precedence at the exact question
             // boundary; confidence observations never delay an explicit manual save.
@@ -754,19 +790,9 @@ namespace Bot.Knowledge
                         : "结构化索引没有找到足够相关的候选知识");
                 // Report policy rejections separately from semantic misses.
                 // Do not log customer text or record contents here.
-                var blockedPolicies = new List<string>();
-                foreach (var ordinal in candidates)
+                if (!string.IsNullOrEmpty(decision.PolicyRejectionSummary))
                 {
-                    var candidate = snapshot.Records[ordinal];
-                    string policyReason;
-                    if (candidate != null && KnowledgeV2AuthorityPolicy.IsProductionApproved(candidate)
-                        && !KnowledgeV2RecordPolicy.AllowsAutomaticUse(candidate, query, out policyReason))
-                        blockedPolicies.Add(policyReason);
-                }
-                if (blockedPolicies.Count > 0)
-                {
-                    decision.SafetyGateReason = "知识策略拒绝候选：" + string.Join("；", blockedPolicies.GroupBy(x => x)
-                        .OrderByDescending(x => x.Count()).Take(4).Select(x => x.Key + " (" + x.Count() + ")"));
+                    decision.SafetyGateReason = "知识策略拒绝候选：" + decision.PolicyRejectionSummary;
                     decision.Reason += "；" + decision.SafetyGateReason;
                 }
                 Finish(decision, total, decideSw);
@@ -783,11 +809,14 @@ namespace Bot.Knowledge
             var margin = second == null ? best.Score : best.Score - second.Score;
             var threshold = settings.DirectThreshold;
             var minConfidence = settings.MinConfidence;
-            var highRisk = KnowledgeEngineV2Semantics.IsHighRisk(
-                    GetBuyerAuthoredMessage(query, message))
-                || KnowledgeEngineV2Semantics.IsHighRisk(best.Record.Answer)
-                || string.Equals(best.Record.RiskLevel, "high", StringComparison.OrdinalIgnoreCase)
+            decision.EffectiveRecordPolicy = best.Record.Policy == null ? "legacy-general" : "record-v" + best.Record.Policy.Version;
+            var queryRisk = KnowledgeEngineV2Semantics.IsHighRisk(GetBuyerAuthoredMessage(query, message));
+            var answerRisk = KnowledgeEngineV2Semantics.IsHighRisk(best.Record.Answer);
+            var recordRisk = string.Equals(best.Record.RiskLevel, "high", StringComparison.OrdinalIgnoreCase)
                 || string.Equals(best.Record.RiskLevel, "critical", StringComparison.OrdinalIgnoreCase);
+            var highRisk = queryRisk || answerRisk || recordRisk;
+            decision.RiskGateSource = string.Join("+", new[] { queryRisk ? "query" : "", answerRisk ? "answer" : "", recordRisk ? "record" : "" }
+                .Where(x => x.Length != 0));
             var sameFactSecond = second != null && string.Equals(KnowledgeEngineV2Semantics.FactKey(best.Record), KnowledgeEngineV2Semantics.FactKey(second.Record), StringComparison.Ordinal);
             var safeConsensus = HasSafeDirectConsensus(best, productionMatches, query, threshold, minConfidence, highRisk);
             var effectiveMargin = (sameFactSecond && AnswersEquivalent(best.Record.Answer, second.Record.Answer)) || safeConsensus ? Math.Max(margin, 0.12) : margin;

@@ -267,6 +267,7 @@ namespace Bot.Knowledge
         internal string PolicyVerifiedImageId { get; set; }
         internal string PolicyImageMessageKey { get; set; }
         internal Action<IEnumerable<int>> PolicyEvidenceLoader { get; set; }
+        internal Action<string> PolicyScoreRejectionObserver { get; set; }
         internal bool ProductEvidenceConflict { get; set; }
         // Distinguishes truncated (>10) product scope from a resolvable
         // multi-product ambiguity. An ordinal reference may clear the latter.
@@ -346,6 +347,14 @@ namespace Bot.Knowledge
         // The selected match can differ from the score-ranked display list.
         public KnowledgeV2Match SelectedMatch { get; set; }
         public int CandidateCount { get; set; }
+        public int RawCandidateCount { get; set; }
+        public int RankedCandidateCount { get; set; }
+        public int ProductionCandidateCount { get; set; }
+        public int PolicyScopeRejectedCount { get; set; }
+        public int PolicyScoreRejectedCount { get; set; }
+        public string PolicyRejectionSummary { get; set; }
+        public string EffectiveRecordPolicy { get; set; }
+        public string RiskGateSource { get; set; }
         public long ParseMs { get; set; }
         public long RecallMs { get; set; }
         public long RankMs { get; set; }
@@ -363,6 +372,7 @@ namespace Bot.Knowledge
         {
             Matches = new List<KnowledgeV2Match>();
             ContextMatches = new List<KnowledgeV2Match>();
+            RawCandidateCount = RankedCandidateCount = ProductionCandidateCount = -1;
             Reason = string.Empty;
             Answer = string.Empty;
         }

@@ -101,6 +101,16 @@ namespace Bot.Knowledge
             return true;
         }
 
+        internal static string ScoreRejectionReason(KnowledgeV2RecordPolicy policy, double score, double confidence)
+        {
+            if (policy == null) return string.Empty;
+            if (policy.MinSemanticScore.HasValue && score < policy.MinSemanticScore.Value)
+                return "知识策略语义匹配分数不足";
+            if (policy.MinConfidence.HasValue && confidence < policy.MinConfidence.Value)
+                return "知识策略候选置信度不足";
+            return string.Empty;
+        }
+
         public static KnowledgeV2RecordPolicy GeneralDefault()
         {
             return new KnowledgeV2RecordPolicy

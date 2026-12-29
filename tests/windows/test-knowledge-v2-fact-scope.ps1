@@ -2760,6 +2760,14 @@ $policyJsonType = $assembly.GetType('Bot.Knowledge.KnowledgeV2PolicyJson', $true
 $policyDefault = $policyType.GetMethod('GeneralDefault', $flags)
 $policyDeserialize = $policyJsonType.GetMethod('Deserialize', $flags)
 $policySerialize = $policyJsonType.GetMethod('Serialize', $flags)
+$scorePolicyReject = $policyType.GetMethod('ScoreRejectionReason', $flags)
+$scorePolicyFixture = $policyDefault.Invoke($null,@())
+Assert-Equal ($scorePolicyReject.Invoke($null,@($scorePolicyFixture, [double]0.5, [double]0.5))) '' 'default policy does not impose extra score floors'
+$scorePolicyFixture.MinSemanticScore = [double]0.8
+$scorePolicyFixture.MinConfidence = [double]0.9
+Assert-Equal ($scorePolicyReject.Invoke($null,@($scorePolicyFixture, [double]0.7, [double]0.95))) '知识策略语义匹配分数不足' 'semantic floor rejection reason'
+Assert-Equal ($scorePolicyReject.Invoke($null,@($scorePolicyFixture, [double]0.85, [double]0.89))) '知识策略候选置信度不足' 'confidence floor rejection reason'
+Assert-Equal ($scorePolicyReject.Invoke($null,@($scorePolicyFixture, [double]0.8, [double]0.9))) '' 'configured floors are inclusive'
 $policyFingerprint = $repositoryType.GetMethod('EditorRecordFingerprint', $flags)
 $policyRecord = [Activator]::CreateInstance($recordType)
 $policyRecord.Id = 'policy-fixture'
