@@ -640,14 +640,28 @@ try {
                         // Release only a synchronous ingress failure: once a Task is returned, the
                         // order action ledger or buyer burst coordinator owns the accepted work.
                         Task processingTask;
+                        bool acceptedByPipeline;
                         try
                         {
-                            processingTask = ProcessIncomingMessageAsync(message);
+                            processingTask = ProcessIncomingMessageAsync(message, out acceptedByPipeline);
                         }
                         catch
                         {
                             _businessInboundHistoryProbeLedger.TryRelease(messageKey);
                             throw;
+                        }
+                        if (!acceptedByPipeline)
+                        {
+                            // A completed no-op is not successful recovery. Keep the durable
+                            // checkpoint behind this buyer turn and release the probe claim so
+                            // a later history pass can retry after the identity/scope guard recovers.
+                            _businessInboundHistoryProbeLedger.TryRelease(messageKey);
+                            replayFailed = true;
+                            Log.Info("business-inbound-recovery-pipeline-rejected: shopRef="
+                                + MyWebSocketServer.DiagnosticRef("shop", shop.ShopKey)
+                                + ", sessionRef=" + MyWebSocketServer.DiagnosticRef("session", client.SessionId)
+                                + ", reason=normal_pipeline_did_not_accept, checkpoint=held");
+                            continue;
                         }
                         if (processingTask != null && !processingTask.IsCompleted)
                         {
