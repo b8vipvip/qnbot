@@ -1,0 +1,108 @@
+# Read-only Knowledge V2 export self-recall audit (Windows PowerShell 5.1).
+# Uses the compiled production parser and recall index. No live message,
+# database import, AI request, order/image evidence or send path is invoked.
+# Output contains aggregate counts only; never prints titles, aliases or IDs.
+param(
+    [Parameter(Mandatory=$true)][string]$ExportFile,
+    [string]$BotAssembly = 'src\Bot\bin\x64\Release\Bot.exe',
+    [ValidateRange(0,100)][int]$MaxAliasesPerRecord = 20,
+    [ValidateRange(1,100000)][int]$MaxQuestions = 20000
+)
+$ErrorActionPreference = 'Stop'
+
+try {
+    $assemblyPath = (Resolve-Path -LiteralPath $BotAssembly).Path
+    $jsonPath = (Resolve-Path -LiteralPath $ExportFile).Path
+    $jsonDll = Join-Path (Split-Path -Parent $assemblyPath) 'Newtonsoft.Json.dll'
+    [void][Reflection.Assembly]::LoadFrom($jsonDll)
+    $assembly = [Reflection.Assembly]::LoadFrom($assemblyPath)
+    $recordType = $assembly.GetType('Bot.Knowledge.KnowledgeV2Record', $true)
+    $service = $assembly.GetType('Bot.Knowledge.KnowledgeEngineV2Service', $true)
+    $semantics = $assembly.GetType('Bot.Knowledge.KnowledgeEngineV2Semantics', $true)
+    $flags = [Reflection.BindingFlags]'Public,NonPublic,Static'
+    $listType = [System.Collections.Generic.List[string]].GetGenericTypeDefinition().MakeGenericType([type[]]@($recordType))
+    $root = [Newtonsoft.Json.Linq.JObject]::Parse([IO.File]::ReadAllText($jsonPath))
+    $exportRecords = $root['Records']
+    if ($null -eq $exportRecords -or $exportRecords.Type -ne [Newtonsoft.Json.Linq.JTokenType]::Array) {
+        throw 'Invalid export structure'
+    }
+    $sourceRecords = $exportRecords.ToObject($listType)
+    $records = [Activator]::CreateInstance($listType)
+    foreach ($record in $sourceRecords) {
+        if ($null -ne $record -and $record.Enabled -and $record.Status -eq 'active') {
+            $records.Add($record)
+        }
+    }
+    $queryType = $assembly.GetType('Bot.Knowledge.KnowledgeV2Query', $true)
+    $ambiguous = $queryType.GetProperty('RecallBudgetAmbiguous', [Reflection.BindingFlags]'Instance,Public,NonPublic')
+    $parse = $semantics.GetMethod('Parse', $flags)
+    $applicable = $semantics.GetMethod('IsApplicable', $flags)
+    $build = $service.GetMethod('BuildSnapshot', $flags)
+    $recall = $service.GetMethod('Recall', $flags)
+    if ($null -eq $parse -or $null -eq $applicable -or $null -eq $build -or $null -eq $recall) {
+        throw 'Unsupported compiled engine'
+    }
+    $snapshot = $build.Invoke($null,[object[]]@('offline-recall-audit', $records))
+    $summary = [ordered]@{
+        audit = 'export_self_recall'
+        engine_sha256 = (Get-FileHash -LiteralPath $assemblyPath -Algorithm SHA256).Hash.ToLowerInvariant()
+        total_records = $sourceRecords.Count
+        active_records = $records.Count
+        questions = 0
+        title_questions = 0
+        alias_questions = 0
+        parse_failed = 0
+        reference_in_recall = 0
+        reference_applicable = 0
+        reference_recalled_and_applicable = 0
+        reference_not_applicable = 0
+        ambiguous_recall = 0
+        no_candidates = 0
+        alias_limit_per_record = $MaxAliasesPerRecord
+        question_limit = $MaxQuestions
+        question_limit_reached = $false
+    }
+    for ($i = 0; $i -lt $records.Count; $i++) {
+        $record = $records[$i]
+        $seen = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+        $questions = New-Object 'System.Collections.Generic.List[object]'
+        if (-not [string]::IsNullOrWhiteSpace($record.Title)) {
+            [void]$seen.Add($record.Title.Trim())
+            $questions.Add(@{kind='title'; text=$record.Title.Trim()})
+        }
+        $aliasCount = 0
+        foreach ($alias in $record.Aliases) {
+            if ($aliasCount -ge $MaxAliasesPerRecord) { break }
+            if (-not [string]::IsNullOrWhiteSpace($alias) -and $seen.Add($alias.Trim())) {
+                $questions.Add(@{kind='alias'; text=$alias.Trim()})
+                $aliasCount++
+            }
+        }
+        foreach ($entry in $questions) {
+            if ($summary.questions -ge $MaxQuestions) {
+                $summary.question_limit_reached = $true
+                break
+            }
+            $summary.questions++
+            if ($entry.kind -eq 'title') { $summary.title_questions++ } else { $summary.alias_questions++ }
+            $query = $parse.Invoke($null,[object[]]@($entry.text,$null))
+            if ($null -eq $query) { $summary.parse_failed++; continue }
+            $indices = $recall.Invoke($null,[object[]]@('', $snapshot, $query))
+            $isRecalled = $indices.Contains($i)
+            if ($isRecalled) { $summary.reference_in_recall++ }
+            if ($indices.Count -eq 0) { $summary.no_candidates++ }
+            if ($null -ne $ambiguous -and $ambiguous.GetValue($query,$null)) { $summary.ambiguous_recall++ }
+            $argsForScope = [object[]]@($record,$query,'')
+            $scopeOkay = $applicable.Invoke($null,$argsForScope)
+            if ($scopeOkay) {
+                $summary.reference_applicable++
+                if ($isRecalled) { $summary.reference_recalled_and_applicable++ }
+            } else { $summary.reference_not_applicable++ }
+        }
+        if ($summary.question_limit_reached) { break }
+    }
+    $summary | ConvertTo-Json -Depth 3
+} catch {
+    # Exceptions from user-supplied JSON can contain private record text.
+    throw 'Offline export recall audit failed. Verify the export structure, assembly path and engine version; no record content has been printed.'
+}

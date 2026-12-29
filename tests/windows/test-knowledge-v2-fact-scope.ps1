@@ -598,6 +598,28 @@ $p95 = $sorted[[Math]::Ceiling($sorted.Count * 0.95) - 1]
 $deltaBytes = [GC]::GetTotalMemory($true) - $beforeBytes
 Write-Host ("Synthetic V2 recall: records={0}; build_ms={1}; recall_p95_ms={2:N2}; retained_bytes_delta={3}" -f $records.Count, $buildMs, $p95, $deltaBytes)
 
+# Execute the read-only export audit against a synthetic local file. Never
+# attach real exports, questions or identifiers to the CI job.
+$auditTemp = Join-Path ([IO.Path]::GetTempPath()) ('qnbot-export-audit-' + [Guid]::NewGuid().ToString('N') + '.json')
+try {
+    $auditFixture = @{ Records = @(
+        @{ Id='fixture-active'; Enabled=$true; Status='active'; Title='怎么付款'; Aliases=@('如何付款'); Answer='支持线上付款'; RiskLevel='normal'; Type='business_fact'; SourceType='manual_confirmed'; Confidence=0.99; Authority=0.99 },
+        @{ Id='fixture-inactive'; Enabled=$false; Status='disabled'; Title='如何取消'; Aliases=@(); Answer='请查看说明' }
+    ) }
+    $auditFixture | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $auditTemp -Encoding UTF8
+    $auditScript = Join-Path $PSScriptRoot '..\..\scripts\test-knowledge-v2-export-recall.ps1'
+    $auditResult = (& $auditScript -ExportFile $auditTemp -BotAssembly $BotAssembly | ConvertFrom-Json)
+    Assert-Equal $auditResult.total_records 2 'offline audit reads export'
+    Assert-Equal $auditResult.active_records 1 'offline audit excludes disabled records'
+    Assert-Equal $auditResult.title_questions 1 'offline audit counts titles'
+    Assert-Equal $auditResult.alias_questions 1 'offline audit counts aliases'
+    Assert-Equal $auditResult.reference_in_recall 2 'offline audit uses compiled reference recall'
+    Assert-Equal $auditResult.reference_recalled_and_applicable 2 'offline audit distinguishes scoped applicability'
+} finally {
+    Remove-Item -LiteralPath $auditTemp -Force -ErrorAction SilentlyContinue
+}
+
+
 # Exercise the actual corpus generation fence before any row is published.
 $repoType = $assembly.GetType('Bot.Knowledge.KnowledgeEngineV2Repository', $true)
 $stateType = $repoType.GetNestedType('RepositoryState', [Reflection.BindingFlags]'NonPublic')
