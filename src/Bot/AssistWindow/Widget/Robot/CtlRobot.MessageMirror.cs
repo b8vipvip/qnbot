@@ -28,11 +28,28 @@ namespace Bot.AssistWindow.Widget.Robot
         private readonly ConcurrentDictionary<string, byte> _messageMirrorHistoryRequests =
             new ConcurrentDictionary<string, byte>(StringComparer.Ordinal);
         private bool _buyerDirectAnswerSaveInProgress;
+        private string _messageMirrorStatus = string.Empty;
+        private string _messageMirrorHistoryStatus = string.Empty;
+        private long _messageMirrorViewGeneration;
+        private bool _messageMirrorShowHistoryStatus;
 
         private void SetMessageMirrorStatus(string status)
         {
             if (txtMirrorStatus == null) return;
-            txtMirrorStatus.Text = (status ?? "消息镜像状态未知") + " · " + DateTime.Now.ToString("HH:mm:ss");
+            status = status ?? "消息镜像状态未知";
+            if (string.Equals(_messageMirrorStatus, status, StringComparison.Ordinal)) return;
+            txtMirrorStatus.Text = status + " · " + DateTime.Now.ToString("HH:mm:ss");
+            _messageMirrorStatus = status;
+        }
+
+        // Async history diagnostics belong to one rendered conversation, not
+        // the next buyer's view, and must not overwrite a populated timeline.
+        private void SetMessageMirrorHistoryStatus(long viewGeneration, string status)
+        {
+            if (viewGeneration != _messageMirrorViewGeneration) return;
+            _messageMirrorHistoryStatus = status;
+            if (_messageMirrorShowHistoryStatus && IsVisible)
+                SetMessageMirrorStatus(status);
         }
 
         private static void LogMessageMirrorStage(string shopId, string seller, string buyer, string stage, string detail)
@@ -167,6 +184,8 @@ namespace Bot.AssistWindow.Widget.Robot
             }
             if (!_messageMirrorHistoryRequests.TryAdd(requestKey, 0)) return;
 
+            var viewGeneration = _messageMirrorViewGeneration;
+            SetMessageMirrorHistoryStatus(viewGeneration, "正在尝试从千牛补抓历史");
             LogMessageMirrorStage(shop.ShopId, seller, internalBuyer, "history-request-start", force ? "forced=true" : "forced=false");
             _messageMirrorLastRemoteRefresh = DateTime.Now;
             try
@@ -183,7 +202,7 @@ namespace Bot.AssistWindow.Widget.Robot
                 {
                     if (qn.CDP == null)
                     {
-                        SetMessageMirrorStatus("等待千牛 CDP 通道就绪，稍后自动重试");
+                        SetMessageMirrorHistoryStatus(viewGeneration, "等待千牛 CDP 通道就绪，稍后自动重试");
                         LogMessageMirrorStage(shop.ShopId, seller, internalBuyer, "waiting-cdp", "cdpReady=false");
                         Log.ErrorWithMaxCount("千牛镜像历史刷新暂缓：当前千牛CDP通道尚未就绪，等待重试。", 10);
                         return;
@@ -193,7 +212,7 @@ namespace Bot.AssistWindow.Widget.Robot
                 }
                 if (current == null || string.IsNullOrWhiteSpace(current.Nick))
                 {
-                    SetMessageMirrorStatus("无法读取当前买家会话身份，等待千牛会话就绪");
+                    SetMessageMirrorHistoryStatus(viewGeneration, "无法读取当前买家会话身份，等待千牛会话就绪");
                     LogMessageMirrorStage(shop.ShopId, seller, internalBuyer, "waiting-conversation-identity", "identityAvailable=false");
                     Log.ErrorWithMaxCount("千牛镜像历史刷新暂缓：无法读取当前会话身份，等待重试。", 10);
                     return;
@@ -208,7 +227,7 @@ namespace Bot.AssistWindow.Widget.Robot
                         current.TargetId);
                     if (!BuyerIdentityAliasService.AreEquivalent(seller, current.Nick, buyer))
                     {
-                        SetMessageMirrorStatus("当前千牛会话已切换，已阻止跨买家历史同步");
+                        SetMessageMirrorHistoryStatus(viewGeneration, "当前千牛会话已切换，已阻止跨买家历史同步");
                         Log.Info("千牛镜像历史刷新已取消：当前会话已切换，避免跨买家历史串入。");
                         return;
                     }
@@ -222,7 +241,7 @@ namespace Bot.AssistWindow.Widget.Robot
                     }
                     if (ccode.Length == 0)
                     {
-                        SetMessageMirrorStatus("当前会话尚未提供历史记录标识 CCode，等待重试");
+                        SetMessageMirrorHistoryStatus(viewGeneration, "当前会话尚未提供历史记录标识 CCode，等待重试");
                         LogMessageMirrorStage(shop.ShopId, seller, internalBuyer, "waiting-ccode", "ccodeAvailable=false");
                         Log.ErrorWithMaxCount("千牛镜像历史刷新暂缓：当前会话尚未提供可用 CCode，等待重试。", 10);
                         return;
@@ -231,27 +250,27 @@ namespace Bot.AssistWindow.Widget.Robot
                     var activeQn = ResolveMessageMirrorQn();
                     if (activeQn == null || activeQn.Seller == null || activeQn.Buyer == null)
                     {
-                        SetMessageMirrorStatus("当前权威会话暂不可用，已暂停历史同步");
+                        SetMessageMirrorHistoryStatus(viewGeneration, "当前权威会话暂不可用，已暂停历史同步");
                         return;
                     }
                     var activeShopId = ShopIdentityResolver.Resolve(activeQn.Seller).ShopId;
                     if (!string.Equals(activeShopId, shop.ShopId, StringComparison.Ordinal)
                         || !BuyerIdentityAliasService.AreEquivalent(seller, activeQn.Buyer.Nick, buyer))
                     {
-                        SetMessageMirrorStatus("权威店铺或买家身份不匹配，已阻止跨会话同步");
+                        SetMessageMirrorHistoryStatus(viewGeneration, "权威店铺或买家身份不匹配，已阻止跨会话同步");
                         return;
                     }
 
                     internalBuyer = BuyerIdentityAliasService.ResolveInternalNick(seller, current.Nick);
                     if (string.IsNullOrWhiteSpace(internalBuyer)) internalBuyer = buyer;
                     ConversationContextStore.RequestMirrorRemoteRefresh(seller, internalBuyer, ccode);
-                    SetMessageMirrorStatus("已请求千牛历史消息，等待同步结果");
+                    SetMessageMirrorHistoryStatus(viewGeneration, "已请求千牛历史消息，等待同步结果");
                     LogMessageMirrorStage(shop.ShopId, seller, internalBuyer, "history-request-dispatched", "ccodeAvailable=true");
                 }
             }
             catch (Exception ex)
             {
-                SetMessageMirrorStatus("千牛历史读取失败：" + ex.GetType().Name + "，稍后重试");
+                SetMessageMirrorHistoryStatus(viewGeneration, "千牛历史读取失败：" + ex.GetType().Name + "，稍后重试");
                 LogMessageMirrorStage(shop.ShopId, seller, buyer, "history-request-failed", ex.GetType().Name);
                 Log.ErrorWithMaxCount("请求千牛镜像历史刷新失败：" + ex.Message, 10);
             }
@@ -272,6 +291,7 @@ namespace Bot.AssistWindow.Widget.Robot
                 var qn = ResolveMessageMirrorQn();
                 if (qn == null)
                 {
+                    _messageMirrorShowHistoryStatus = false;
                     SetMessageMirrorStatus("无法确认当前店铺或会话身份，消息镜像暂停");
                     // A failed read-only identity probe is not proof that the buyer
                     // conversation ended. Preserve the last good timeline only when
@@ -320,6 +340,9 @@ namespace Bot.AssistWindow.Widget.Robot
 
                 if (identityChanged)
                 {
+                    _messageMirrorViewGeneration++;
+                    _messageMirrorHistoryStatus = string.Empty;
+                    _messageMirrorShowHistoryStatus = true;
                     SetMessageMirrorStatus("已确认当前会话，正在读取本地消息并补抓历史");
                     LogMessageMirrorStage(shopId, seller, buyer, "identity-bound", "identityChanged=true");
                     _messageMirrorShopId = shopId;
@@ -339,9 +362,15 @@ namespace Bot.AssistWindow.Widget.Robot
                 }
 
                 var turns = LoadMessageMirrorTurns(qn, seller, buyer);
+                _messageMirrorShowHistoryStatus = turns.Count == 0;
                 if (turns.Count == 0)
                 {
-                    SetMessageMirrorStatus("本地暂无消息，正在尝试从千牛补抓历史");
+                    // A throttled poll is not a new history attempt. Keep the
+                    // last specific result (waiting for identity, missing CCode,
+                    // failure, etc.) visible until a real attempt updates it.
+                    SetMessageMirrorStatus(string.IsNullOrEmpty(_messageMirrorHistoryStatus)
+                        ? "本地暂无消息，正在尝试从千牛补抓历史"
+                        : _messageMirrorHistoryStatus);
                     RequestMessageMirrorHistory(qn, seller, buyer, false);
                     // A transient empty local snapshot is not proof that the current
                     // conversation has no messages. This can happen while a history
@@ -358,29 +387,39 @@ namespace Bot.AssistWindow.Widget.Robot
                 var signature = BuildMessageMirrorSignature(seller, buyer, turns);
                 if (identityChanged || force || turns.Count != (_messageMirrorRenderedTurns == null ? 0 : _messageMirrorRenderedTurns.Count))
                     LogMessageMirrorStage(shopId, seller, buyer, turns.Count == 0 ? "timeline-empty" : "timeline-loaded", "turnCount=" + turns.Count + ", force=" + force);
-                if (turns.Count > 0) SetMessageMirrorStatus("已同步 " + turns.Count + " 条消息");
                 if (!force && string.Equals(signature, _messageMirrorSignature, StringComparison.Ordinal))
                 {
+                    if (turns.Count > 0) SetMessageMirrorStatus("已同步 " + turns.Count + " 条消息");
                     return;
                 }
 
                 var keepBottom = force || identityChanged
                     || scvBody.ScrollableHeight - scvBody.VerticalOffset < 48;
-                if (!force && !identityChanged
-                    && TryAppendBuyerMessages(seller, buyerLabel, turns, keepBottom))
+                try
                 {
-                    _messageMirrorSignature = signature;
-                    _messageMirrorRenderedTurns = turns;
-                    return;
+                    if (force || identityChanged
+                        || !TryAppendBuyerMessages(seller, buyerLabel, turns, keepBottom))
+                    {
+                        RenderMessageMirror(seller, buyerLabel, buyer, turns, keepBottom);
+                    }
+                }
+                catch
+                {
+                    // A partial visual update cannot be treated as a complete
+                    // render or a valid append prefix. Retry a full render next tick.
+                    _messageMirrorSignature = string.Empty;
+                    _messageMirrorRenderedTurns = null;
+                    throw;
                 }
 
                 _messageMirrorSignature = signature;
-                RenderMessageMirror(seller, buyerLabel, buyer, turns, keepBottom);
                 _messageMirrorRenderedTurns = turns;
+                if (turns.Count > 0) SetMessageMirrorStatus("已同步 " + turns.Count + " 条消息");
             }
             catch (Exception ex)
             {
-                SetMessageMirrorStatus("读取消息失败：" + ex.GetType().Name + "，保留最近一次成功记录");
+                _messageMirrorShowHistoryStatus = false;
+                SetMessageMirrorStatus("读取消息失败或界面刷新异常：" + ex.GetType().Name + "，等待重试");
                 Log.ErrorWithMaxCount("刷新千牛镜像聊天区失败：" + ex.Message, 10);
             }
         }
@@ -481,6 +520,9 @@ namespace Bot.AssistWindow.Widget.Robot
                 return;
             }
 
+            _messageMirrorViewGeneration++;
+            _messageMirrorHistoryStatus = string.Empty;
+            _messageMirrorShowHistoryStatus = false;
             _messageMirrorSignature = signature;
             _messageMirrorShopId = string.Empty;
             _messageMirrorSeller = string.Empty;
