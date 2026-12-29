@@ -803,6 +803,19 @@ namespace Bot.ChromeNs
             }
         }
 
+        // Live buyer ingress also performs a background history reconciliation.
+        // Capture its current physical CDP session at dispatch and use the same
+        // fail-closed session fence as the UI mirror path.
+        private static void RefreshRemoteHistory(
+            TimelineState state, ShopContext shop, string seller, string buyer, string ccode,
+            int requestedCount = 40)
+        {
+            var qn = shop == null ? null : ShopContextLocator.FindConnectedQnByShopId(shop.ShopId);
+            var client = qn == null ? null : qn.CDP;
+            if (qn == null || client == null) return;
+            RefreshRemoteHistory(state, shop, seller, buyer, ccode, requestedCount, client, client.SessionId);
+        }
+
         private static ConversationHistoryRefreshResult RefreshRemoteHistory(
             TimelineState state,
             ShopContext shop,
