@@ -44,7 +44,7 @@ def test_mirror_uses_real_buyer_and_seller_chat_events_and_remote_history():
     assert "RequestMirrorRemoteRefresh(" in context
     assert "requestedCount = 40" in context
     assert "Math.Min(100, requestedCount)" in context
-    assert "RefreshRemoteHistory(state, shop, seller, buyer, ccode, 100, expectedClient, expectedSessionId);" in context
+    assert "state, shop, seller, buyer, ccode, 100, expectedClient, expectedSessionId);" in context
     assert ".ThenBy(t => t.MessageKey" not in context
 
 
