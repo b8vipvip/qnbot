@@ -368,7 +368,7 @@ namespace Bot.Knowledge
             _bulkEditButton = Btn("批量修改", 88);
             System.Windows.Automation.AutomationProperties.SetAutomationId(_bulkEditButton, "KnowledgeV2.Records.BulkEdit");
             _bulkEditButton.Margin = new Thickness(0, 0, 8, 0);
-            _bulkEditButton.ToolTip = "只操作当前列表显示的筛选结果；关键词可留空，状态和分类条件仍然生效。";
+            _bulkEditButton.ToolTip = "操作当前列表的全部筛选结果。仅修改选中行时，请按 Ctrl/Shift 多选，再右键选择“批量修改选中知识”。";
             _bulkEditButton.Click += delegate { BulkEditCurrentResults(); };
             DockPanel.SetDock(_bulkEditButton, Dock.Left);
             filters.Children.Add(_bulkEditButton);
@@ -381,7 +381,7 @@ namespace Bot.Knowledge
                 IsReadOnly = true,
                 CanUserAddRows = false,
                 ItemsSource = _view,
-                SelectionMode = DataGridSelectionMode.Single,
+                SelectionMode = DataGridSelectionMode.Extended,
                 SelectionUnit = DataGridSelectionUnit.FullRow,
                 RowHeight = 48,
                 HeadersVisibility = DataGridHeadersVisibility.Column,
@@ -433,6 +433,9 @@ namespace Bot.Knowledge
             rollbackMenuItem.Click += delegate { RollbackLastBotCorrection(); };
             var reconcileMenuItem = new MenuItem { Header = "核对条件性建议发送状态…" };
             reconcileMenuItem.Click += delegate { OpenConditionalAdviceReconciliation(); };
+            var selectedBulkMenuItem = new MenuItem { Header = "批量修改选中知识…" };
+            selectedBulkMenuItem.Click += delegate { BulkEditCurrentResults(true); };
+            rowMenu.Items.Add(selectedBulkMenuItem);
             rowMenu.Items.Add(factsMenuItem);
             rowMenu.Items.Add(rollbackMenuItem);
             if (_mode == KnowledgeV2RecordsPageMode.All)
@@ -440,6 +443,7 @@ namespace Bot.Knowledge
             rowMenu.Opened += delegate
             {
                 var single = _grid != null && _grid.SelectedItems.Count == 1 && !_recordSaving;
+                selectedBulkMenuItem.IsEnabled = _grid != null && _grid.SelectedItems.Count > 0 && !_recordSaving && !_recordsRefreshFailed;
                 factsMenuItem.IsEnabled = single;
                 rollbackMenuItem.IsEnabled = single;
                 reconcileMenuItem.IsEnabled = !_recordSaving;
@@ -449,13 +453,17 @@ namespace Bot.Knowledge
             {
                 var source = e.OriginalSource as DependencyObject;
                 var row = ItemsControl.ContainerFromElement(_grid, source) as DataGridRow;
-                if (row != null) _grid.SelectedItem = row.Item;
+                if (row != null && !_grid.SelectedItems.Contains(row.Item))
+                {
+                    _grid.SelectedItems.Clear();
+                    _grid.SelectedItem = row.Item;
+                }
             };
 
             _grid.SelectionChanged += delegate
             {
                 if (_suppressSelectionChanged) return;
-                _selected = _grid.SelectedItem as KnowledgeV2Record;
+                _selected = _grid.SelectedItems.Count == 1 ? _grid.SelectedItem as KnowledgeV2Record : null;
                 _selectedFingerprint = string.Empty;
             };
             Grid.SetRow(_grid, 3);
@@ -477,6 +485,7 @@ namespace Bot.Knowledge
             var button = sender as Button;
             var item = button == null ? null : button.DataContext as KnowledgeV2Record;
             if (item == null) return;
+            _grid.SelectedItems.Clear();
             _grid.SelectedItem = item;
             EditRecord(item);
             e.Handled = true;
@@ -1576,6 +1585,11 @@ namespace Bot.Knowledge
 
         private void BulkEditCurrentResults()
         {
+            BulkEditCurrentResults(false);
+        }
+
+        private void BulkEditCurrentResults(bool selectedOnly)
+        {
             if (_recordSaving || _recordsRefreshFailed || _grid == null) return;
             var enteredQuery = (_search == null ? string.Empty : _search.Text ?? string.Empty).Trim();
             if (!string.Equals(enteredQuery, _globalSearch, StringComparison.Ordinal))
@@ -1587,6 +1601,9 @@ namespace Bot.Knowledge
             // _view is the exact visible result set after keyword, status and
             // category filters. Never widen a condition-only search to all _all rows.
             IEnumerable<KnowledgeV2Record> scope = _view.AsEnumerable();
+            // Explicit selected-row mode never silently falls back to the full filter.
+            if (selectedOnly)
+                scope = _grid.SelectedItems.OfType<KnowledgeV2Record>().Where(x => _view.Contains(x));
             var targetRecords = scope
                 .Where(x => x != null && !string.IsNullOrWhiteSpace(x.Id)
                     && !string.Equals(x.Status, "deleted", StringComparison.OrdinalIgnoreCase))
@@ -1599,9 +1616,10 @@ namespace Bot.Knowledge
             }
             if (!ConfirmDiscardEditorChanges("批量修改知识")) return;
 
-            var scopeLabel = string.IsNullOrWhiteSpace(_globalSearch)
-                ? "当前状态与分类筛选结果（关键词为空）"
-                : "当前关键词、状态与分类组合筛选结果";
+            var scopeLabel = selectedOnly ? "当前筛选列表中明确选中的行"
+                : string.IsNullOrWhiteSpace(_globalSearch)
+                    ? "当前状态与分类筛选结果（关键词为空）"
+                    : "当前关键词、状态与分类组合筛选结果";
             var expected = targetRecords.ToDictionary(x => x.Id,
                 KnowledgeEngineV2Repository.EditorRecordFingerprint, StringComparer.Ordinal);
             var dialog = new Window
