@@ -34,7 +34,8 @@ def test_buyer_internal_nick_and_display_alias_share_bot_panel_and_recovery():
     assert "ctl.ReShowAfterQNChange();" in ui
     assert "BuyerIdentityAliasService.ObserveMessage" in monitor
     assert "BuyerIdentityAliasService.AreEquivalent" in recovery
-    assert "equivalent=false" in recovery
+    assert "AreBuyerAliasesEquivalentInShop(seller, current.Nick, buyer)" in recovery
+    assert "保持会话不变并等待重试" in recovery
 
 
 def test_this_kind_question_rebinds_recent_image_with_wider_caption_window():

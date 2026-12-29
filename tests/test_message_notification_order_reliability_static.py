@@ -36,7 +36,9 @@ def test_background_notification_only_recovers_when_detailed_event_is_missing():
     assert "im.singlemsg.GetRemoteHisMsg" in source
     assert "_sendGate.WaitAsync(BackgroundRecoverySendGateWaitMs)" in source
     assert "_backgroundRecoveryGate.WaitAsync(BackgroundRecoveryGateWaitMs)" in source
-    assert "OpenChat(buyer);" in source
+    assert "OpenChat(buyer);" not in source
+    assert "InvokeOpportunisticRawAsync" in source
+    assert "OpportunisticProbeGateBusy" in source
     assert "await ProcessIncomingMessageAsync(message).ConfigureAwait(false)" in source
     assert "await _sendGate.WaitAsync();" not in source
     assert "await _backgroundRecoveryGate.WaitAsync();" not in source

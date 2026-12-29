@@ -26,12 +26,12 @@ def test_missing_detailed_event_auto_switches_and_refetches_history():
 
     assert "BackgroundRecoveryInitialDelayMs = 1000" in source
     assert "BackgroundRecoveryPostSwitchHydrationDelayMs" in source
-    assert "Bot准备自动切换目标买家并补抓历史" in source
-    assert "OpenChat(buyer);" in source
-    assert '"backgroundRecoveryAutoSwitch"' in source
-    assert 'cdp.Invoke<JObject>("im.singlemsg.GetRemoteHisMsg"' in source
-    assert "后台消息补偿已自动切换到目标买家" in source
-    assert "等待会话消息加载后补抓历史" in source
+    assert "仅对当前已可见的目标买家执行只读历史补偿" in source
+    assert "OpenChat(buyer);" not in source
+    assert '"backgroundRecoveryAutoSwitch"' not in source
+    assert 'InvokeOpportunisticRawAsync("im.singlemsg.GetRemoteHisMsg"' in source
+    assert "后台消息补偿历史读取因CDP业务命令通道忙而延期" in source
+    assert "保持会话不变并等待重试" in source
 
 
 def test_empty_history_after_successful_switch_does_not_complete_recovery():
@@ -96,5 +96,8 @@ def test_background_message_recovery_aliases_are_scoped_to_the_exact_qn_shop():
     assert "ResolveBuyerInternalNickInShop(seller, buyer)" in recovery
     assert "AreBuyerAliasesEquivalentInShop(seller, current.Nick, buyer)" in recovery
     assert "ObserveBuyerAliasInShop(seller, current.Nick, current.Display, current.TargetId)" in recovery
-    assert "ResolveBuyerConversationKeyInShop(seller, current.Nick)" in recovery
+    assert "InvokeOpportunisticRawAsync" in recovery
+    assert "OpportunisticProbeGateBusy" in recovery
+    assert "保持会话不变并等待重试" in recovery
+    assert "ResolveBuyerConversationKeyInShop(seller, current.Nick)" not in recovery
     assert "BuyerIdentityAliasService.AreEquivalent(seller, message.fromid.nick, buyer)" not in source
