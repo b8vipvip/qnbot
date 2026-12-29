@@ -2793,6 +2793,25 @@ Assert-Equal ($applicable.Invoke($null,$policyArgs)) $false 'configured conditio
 $policyRecord.Policy.RequireConditions = $false
 $policyRecord.Policy.RequireImageEvidence = $true
 Assert-Equal ($applicable.Invoke($null,$policyArgs)) $false 'unverified image requirement cannot authorize automated evidence'
+$policyQueryFlags = [Reflection.BindingFlags]'Instance,Public,NonPublic'
+$verifiedImageProp = $queryType.GetProperty('PolicyVerifiedImageId', $policyQueryFlags)
+$verifiedImageProp.SetValue($policyQuery, 'image-fixture-a', $null)
+Assert-Equal ($applicable.Invoke($null,$policyArgs)) $false 'verified but unbound image is not an applicable image'
+$policyRecord.Policy.RequiredImageKnowledgeIds = [System.Collections.Generic.List[string]]@('image-fixture-b')
+Assert-Equal ($applicable.Invoke($null,$policyArgs)) $false 'different curated image cannot satisfy record scope'
+$policyRecord.Policy.RequiredImageKnowledgeIds = [System.Collections.Generic.List[string]]@('image-fixture-a')
+Assert-Equal ($applicable.Invoke($null,$policyArgs)) $true 'explicit matching verified image satisfies image-only requirement'
+$policyRecord.Policy.RequireOrderMatch = $true
+Assert-Equal ($applicable.Invoke($null,$policyArgs)) $false 'image cannot satisfy separately configured order requirement'
+$orderVerifiedProp = $queryType.GetProperty('PolicyOrderVerified', $policyQueryFlags)
+$orderProductProp = $queryType.GetProperty('PolicyOrderItemId', $policyQueryFlags)
+$orderVerifiedProp.SetValue($policyQuery, $true, $null)
+$orderProductProp.SetValue($policyQuery, '87654321', $null)
+Assert-Equal ($applicable.Invoke($null,$policyArgs)) $false 'verified order for another product cannot satisfy scope'
+$orderProductProp.SetValue($policyQuery, '12345678', $null)
+Assert-Equal ($applicable.Invoke($null,$policyArgs)) $true 'verified matching order and image satisfy combined requirements'
+$verifiedImageProp.SetValue($policyQuery, $null, $null)
+Assert-Equal ($applicable.Invoke($null,$policyArgs)) $false 'order cannot substitute missing image'
 $policyRecord.Policy = $policyDeserialize.Invoke($null,@('not-json'))
 Assert-Equal ($applicable.Invoke($null,$policyArgs)) $false 'malformed persisted policy never becomes general'
 

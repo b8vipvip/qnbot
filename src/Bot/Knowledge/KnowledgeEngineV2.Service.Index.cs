@@ -942,6 +942,9 @@ namespace Bot.Knowledge
             // Do not consume the lexical budget with wrong-product results
             // before checking applicability. Retain votes for final tie-breaking.
             foreach (var item in gramVotes) result.Add(item.Key);
+            // Hydrate only opt-in evidence before applicability pruning; otherwise
+            // valid scoped candidates disappear when the corpus exceeds the budget.
+            if (query.PolicyEvidenceLoader != null) query.PolicyEvidenceLoader(result);
             query.RecallBudgetAmbiguous = false;
             if (result.Count > 96)
             {

@@ -563,7 +563,8 @@ def test_optional_record_policy_roundtrip_and_explicit_reset(tmp_path):
     module, _ = load_module(tmp_path)
     legacy = item("general", "通用问题", "通用答案")
     guarded = item("guarded", "受限问题", "受限答案")
-    guarded["Policy"] = {"Version": 1, "RequireManualReview": True, "AllowSemanticMatch": False}
+    guarded["Policy"] = {"Version": 1, "RequireManualReview": True, "AllowSemanticMatch": False,
+                         "RequireImageEvidence": True, "RequiredImageKnowledgeIds": ["image-a", "image-b"]}
     saved = module._save(1, [legacy, guarded], "windows", expected_revision=0)
     assert saved["revision"] == 1
     assert "Policy" not in module._state(1)["records"][0]
@@ -586,6 +587,11 @@ def test_optional_record_policy_roundtrip_and_explicit_reset(tmp_path):
     {"Version": 1, "Scope": "unknown"},
     {"Version": 1, "MinConfidence": 1.1},
     {"Version": 1, "FutureField": True},
+    {"Version": 1, "RequiredImageKnowledgeIds": "image-a"},
+    {"Version": 1, "RequiredImageKnowledgeIds": [""]},
+    {"Version": 1, "RequiredImageKnowledgeIds": [" image-a"]},
+    {"Version": 1, "RequiredImageKnowledgeIds": [1]},
+    {"Version": 1, "RequiredImageKnowledgeIds": ["x"] * 33},
 ])
 def test_invalid_record_policy_is_rejected_not_stripped(tmp_path, policy):
     from fastapi import HTTPException

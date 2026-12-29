@@ -310,11 +310,21 @@ namespace Bot.Knowledge
             DateTime? sourceObservedAt,
             string originalBuyerMessage)
         {
+            return ResolveWithCuratedImageKnowledgeEvidence(seller, buyer, message, evidenceText, evidenceSubject,
+                commerce, observedEvidenceText, sourceObservedAt, originalBuyerMessage, null, null);
+        }
+
+        internal static KnowledgeV2Decision ResolveWithCuratedImageKnowledgeEvidence(
+            string seller, string buyer, string message, string evidenceText, string evidenceSubject,
+            CommerceContextSnapshot commerce, string observedEvidenceText, DateTime? sourceObservedAt,
+            string originalBuyerMessage, string verifiedImageMessageKey, string verifiedImageKnowledgeId)
+        {
             var hasCuratedImageKnowledge = !string.IsNullOrWhiteSpace(evidenceText)
                 && evidenceText.IndexOf("【已命中本店人工维护的图片知识】", StringComparison.Ordinal) >= 0;
             return ResolveInternal(
                 seller, buyer, message, false, evidenceText, evidenceSubject, hasCuratedImageKnowledge, commerce,
-                observedEvidenceText ?? string.Empty, sourceObservedAt, originalBuyerMessage);
+                observedEvidenceText ?? string.Empty, sourceObservedAt, originalBuyerMessage,
+                verifiedImageMessageKey, verifiedImageKnowledgeId);
         }
 
         // Simulator-specific safety evaluation: retain every knowledge, conflict,
@@ -440,7 +450,9 @@ namespace Bot.Knowledge
             CommerceContextSnapshot commerce = null,
             string observedEvidenceText = null,
             DateTime? sourceObservedAt = null,
-            string originalBuyerMessage = null)
+            string originalBuyerMessage = null,
+            string verifiedImageMessageKey = null,
+            string verifiedImageKnowledgeId = null)
         {
             var total = Stopwatch.StartNew();
             var settings = GetSettings(seller);
@@ -645,7 +657,30 @@ namespace Bot.Knowledge
                 return decision;
             }
             var recallSw = Stopwatch.StartNew();
-            var candidates = Recall(seller, snapshot, query);
+            query.PolicyEvidenceLoader = recalled =>
+            {
+                // Check external evidence only if a recalled record opts in. Neither
+                // a buyer's text nor the curated-image marker is an evidence identity.
+                query.PolicyEvidenceBuyer = buyer;
+                if (recalled.Any(i => snapshot.Records[i]?.Policy?.RequireOrderMatch == true))
+                {
+                    string itemId;
+                    query.PolicyOrderVerified = CommerceContextService.TryConfirmKnowledgePolicyOrder(
+                        shop.ShopKey, seller, buyer, commerce, buyerAuthoredMessage, out itemId);
+                    query.PolicyOrderItemId = itemId;
+                    if (query.PolicyOrderVerified) query.PolicyCommerce = commerce;
+                }
+                if (recalled.Any(i => snapshot.Records[i]?.Policy?.RequireImageEvidence == true)
+                    && ConditionalBusinessAdviceService.TryConfirmKnowledgePolicyImage(
+                        shop.ShopKey, seller, buyer, verifiedImageMessageKey, verifiedImageKnowledgeId))
+                {
+                    query.PolicyVerifiedImageId = verifiedImageKnowledgeId;
+                    query.PolicyImageMessageKey = verifiedImageMessageKey;
+                }
+            };
+            HashSet<int> candidates;
+            try { candidates = Recall(seller, snapshot, query); }
+            finally { query.PolicyEvidenceLoader = null; }
             decision.CandidateCount = candidates.Count;
             decision.RecallBudgetAmbiguous = query.RecallBudgetAmbiguous;
             decision.HasConflict = query.RecallBudgetAmbiguous;

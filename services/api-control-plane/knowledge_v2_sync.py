@@ -734,8 +734,12 @@ def _validate_record_policy(value):
                "StrategyTargetId": {""}, "ConflictAction": {""}, "RiskLevel": {""}}
     if (not isinstance(value, dict) or type(value.get("Version")) is not int
             or value["Version"] != 1
-            or set(value) - (bool_fields | scores | set(strings) | {"Version"})):
+            or set(value) - (bool_fields | scores | set(strings) | {"Version", "RequiredImageKnowledgeIds"})):
         raise HTTPException(status_code=400, detail="Knowledge V2 知识策略版本或格式无效")
+    image_ids = value.get("RequiredImageKnowledgeIds")
+    if image_ids is not None and (not isinstance(image_ids, list) or len(image_ids) > 32
+            or any(not isinstance(x, str) or not x or x != x.strip() or len(x) > 160 for x in image_ids)):
+        raise HTTPException(status_code=400, detail="Knowledge V2 Policy.RequiredImageKnowledgeIds 必须是有效图片知识ID数组")
     for key in bool_fields:
         if value.get(key) is not None and type(value[key]) is not bool:
             raise HTTPException(status_code=400, detail=f"Knowledge V2 Policy.{key} 必须是布尔值")

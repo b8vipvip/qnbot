@@ -259,6 +259,14 @@ namespace Bot.Knowledge
         public string UserOriginal { get; set; }
         // Populated only from the verified order ledger, never buyer/OCR text.
         internal string VerifiedCommerceScope { get; set; }
+        // Current-turn evidence only. Never copied into working memory or built from OCR text.
+        internal bool PolicyOrderVerified { get; set; }
+        internal string PolicyOrderItemId { get; set; }
+        internal CommerceContextSnapshot PolicyCommerce { get; set; }
+        internal string PolicyEvidenceBuyer { get; set; }
+        internal string PolicyVerifiedImageId { get; set; }
+        internal string PolicyImageMessageKey { get; set; }
+        internal Action<IEnumerable<int>> PolicyEvidenceLoader { get; set; }
         internal bool ProductEvidenceConflict { get; set; }
         // Distinguishes truncated (>10) product scope from a resolvable
         // multi-product ambiguity. An ordinal reference may clear the latter.

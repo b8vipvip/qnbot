@@ -313,7 +313,8 @@ namespace Bot.ChromeNs
                         imageEvidenceText,
                         conditionalAdviceEvidence.ImageDescription,
                         commerceAuthority.CommerceContext, conditionalAdviceEvidence.ImageOcrText,
-                        sourceObservedAt, originalBuyerMessage);
+                        sourceObservedAt, originalBuyerMessage, conditionalAdviceEvidence.ImageMessageKey,
+                        conditionalAdviceEvidence.ImageKnowledgeId);
                     string conditionalReason;
                     if (!ConditionalBusinessAdviceService.TryAuthorizeRefundSuggestion(
                         decision, conditionalAdviceEvidence, out conditionalReason))
@@ -322,7 +323,17 @@ namespace Bot.ChromeNs
                             + CommerceContextService.BuildPromptAddon(commerceAuthority.CommerceContext);
                         Log.Info("Knowledge Engine V2条件性售后建议未通过业务证据门禁，交给上下文AI处理: buyer="
                             + burst.BuyerNick + ", reason=" + conditionalReason);
-                        return KnowledgeV2RuntimeResult.Continue(conditionalPrompt);
+                        // Even when terminal order advice is not authorized, retain applicable V2 facts for the AI route.
+                        if (decision != null)
+                        {
+                            decision.CanDirectReply = false;
+                            decision.Answer = string.Empty;
+                            decision.SelectedMatch = null;
+                            decision.DirectReplyDecision = "blocked";
+                            decision.SafetyGateReason = conditionalReason;
+                        }
+                        conditionalPrompt += BuildContextPromptAddon(decision);
+                        return KnowledgeV2RuntimeResult.Continue(conditionalPrompt).WithContextDecision(decision);
                     }
                 }
                 else
@@ -1174,6 +1185,25 @@ namespace Bot.ChromeNs
                     || string.Equals(committed.Status, "disabled", StringComparison.OrdinalIgnoreCase))
                     return false;
                 committed = KnowledgeV2AuthorityPolicy.NormalizeForRead(committed);
+                var policy = committed.Policy;
+                if (policy != null && (policy.RequireOrderMatch == true || policy.RequireImageEvidence == true))
+                {
+                    var query = decision.Query;
+                    if (query == null) return false;
+                    if (policy.RequireOrderMatch == true)
+                    {
+                        string itemId;
+                        if (!CommerceContextService.TryConfirmKnowledgePolicyOrder(shopKey, seller,
+                            query.PolicyEvidenceBuyer, query.PolicyCommerce, query.UserOriginal, out itemId)
+                            || !string.Equals(itemId, query.PolicyOrderItemId, StringComparison.Ordinal)) return false;
+                    }
+                    if (policy.RequireImageEvidence == true
+                        && !ConditionalBusinessAdviceService.TryConfirmKnowledgePolicyImage(shopKey, seller,
+                            query.PolicyEvidenceBuyer, query.PolicyImageMessageKey, query.PolicyVerifiedImageId))
+                        return false;
+                    string reason;
+                    if (!KnowledgeV2RecordPolicy.AllowsAutomaticUse(committed, query, out reason)) return false;
+                }
                 return KnowledgeV2AuthorityPolicy.IsProductionApproved(committed)
                     && !ShopReceptionPolicy.IsQuarantined(seller, committed.Id, committed.Title, committed.Answer)
                     && string.Equals(KnowledgeEngineV2Repository.EditorRecordFingerprint(record),

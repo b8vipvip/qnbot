@@ -24,6 +24,8 @@ namespace Bot.Knowledge
         public bool? RequireOrderMatch { get; set; }
         public bool? RequireConditions { get; set; }
         public bool? RequireImageEvidence { get; set; }
+        [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
+        public List<string> RequiredImageKnowledgeIds { get; set; }
         public double? MinSemanticScore { get; set; }
         public double? MinConfidence { get; set; }
 
@@ -37,7 +39,9 @@ namespace Bot.Knowledge
                 && string.IsNullOrEmpty(StrategyTargetId) && string.IsNullOrEmpty(ConflictAction)
                 && string.IsNullOrEmpty(RiskLevel)
                 && (UnknownFields == null || UnknownFields.Count == 0)
-                && IsScore(MinSemanticScore) && IsScore(MinConfidence);
+                && IsScore(MinSemanticScore) && IsScore(MinConfidence)
+                && (RequiredImageKnowledgeIds == null || (RequiredImageKnowledgeIds.Count <= 32
+                    && RequiredImageKnowledgeIds.All(x => !string.IsNullOrWhiteSpace(x) && x.Length <= 160 && x == x.Trim())));
         }
 
         private static bool IsScore(double? value)
@@ -58,10 +62,21 @@ namespace Bot.Knowledge
             if (!policy.IsValid()) { reason = "知识策略格式无效或版本不受支持"; return false; }
             if (policy.RequireManualReview == true || policy.AllowAutoDirectReply == false)
             { reason = "知识策略要求人工处理"; return false; }
-            // Until a verified per-record evidence binding is available, these
-            // two opt-in requirements are manual-only, never inferred from text.
-            if (policy.RequireOrderMatch == true || policy.RequireImageEvidence == true)
-            { reason = "知识策略要求核验订单或图片证据"; return false; }
+            if (policy.RequireOrderMatch == true)
+            {
+                var boundProducts = KnowledgeEngineV2Semantics.NormalizeProductIds(record.ProductIds);
+                if (!query.PolicyOrderVerified || (boundProducts.Count > 0
+                    && !boundProducts.Contains(query.PolicyOrderItemId ?? string.Empty, StringComparer.OrdinalIgnoreCase)))
+                { reason = "知识策略要求匹配当前已核验订单"; return false; }
+            }
+            if (policy.RequireImageEvidence == true)
+            {
+                var expected = policy.RequiredImageKnowledgeIds != null && policy.RequiredImageKnowledgeIds.Count > 0
+                    ? policy.RequiredImageKnowledgeIds : record.EvidenceImageKnowledgeIds;
+                if (expected == null || expected.Count == 0 || string.IsNullOrEmpty(query.PolicyVerifiedImageId)
+                    || !expected.Contains(query.PolicyVerifiedImageId, StringComparer.Ordinal))
+                { reason = "知识策略要求匹配当前已核验图片知识ID"; return false; }
+            }
             if (policy.AllowContextInheritance == false && (query.ContextDependent || !string.IsNullOrEmpty(query.WorkingMemoryReason)))
             { reason = "知识策略不允许继承会话上下文"; return false; }
             if (policy.AllowSemanticMatch == false)

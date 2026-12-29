@@ -1759,6 +1759,7 @@ namespace Bot.Knowledge
         private sealed class RecordPolicyEditor
         {
             private readonly CheckBox _manual, _exact, _noContext, _product, _conditions, _order, _image;
+            private readonly TextBox _imageIds;
             private KnowledgeV2RecordPolicy _original;
             private bool _changed, _loading;
             private readonly Action _onChange;
@@ -1771,8 +1772,13 @@ namespace Bot.Knowledge
                 _noContext = Add(panel, "不继承对话上下文");
                 _product = Add(panel, "必须匹配绑定商品ID");
                 _conditions = Add(panel, "必须配置并满足适用条件或必要上下文");
-                _order = Add(panel, "必须核验订单（当前转人工处理）");
-                _image = Add(panel, "必须核验图片（当前转人工处理）");
+                _order = Add(panel, "必须核验当前订单（唯一订单、商品或SKU编号）");
+                _image = Add(panel, "必须匹配已核验图片知识");
+                panel.Children.Add(new TextBlock { Text = "适用图片知识ID（每行一个；留空使用本条已关联的图片知识）", TextWrapping = TextWrapping.Wrap });
+                _imageIds = new TextBox { AcceptsReturn = true, MinHeight = 44, MaxHeight = 100,
+                    VerticalScrollBarVisibility = ScrollBarVisibility.Auto, TextWrapping = TextWrapping.Wrap };
+                _imageIds.TextChanged += delegate { if (!_loading) { _changed = true; _onChange(); } };
+                panel.Children.Add(_imageIds);
             }
 
             private CheckBox Add(Panel panel, string label)
@@ -1803,6 +1809,7 @@ namespace Bot.Knowledge
                     _conditions.IsChecked = value.RequireConditions == true;
                     _order.IsChecked = value.RequireOrderMatch == true;
                     _image.IsChecked = value.RequireImageEvidence == true;
+                    _imageIds.Text = string.Join(Environment.NewLine, value.RequiredImageKnowledgeIds ?? new List<string>());
                     _changed = false;
                 }
                 finally { _loading = false; }
@@ -1821,6 +1828,9 @@ namespace Bot.Knowledge
                 value.RequireConditions = _conditions.IsChecked == true;
                 value.RequireOrderMatch = _order.IsChecked == true;
                 value.RequireImageEvidence = _image.IsChecked == true;
+                var imageIds = (_imageIds.Text ?? "").Split(new[] { '\r', '\n', ',', '，', ';', '；' }, StringSplitOptions.RemoveEmptyEntries)
+                    .Select(x => x.Trim()).Where(x => x.Length > 0).Distinct(StringComparer.Ordinal).ToList();
+                value.RequiredImageKnowledgeIds = imageIds.Count == 0 ? null : imageIds;
                 return value;
             }
         }
