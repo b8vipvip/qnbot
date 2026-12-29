@@ -1038,7 +1038,7 @@ namespace Bot.Knowledge
                 DateTime time;
                 try { time = entity.CreatedAtTicks > 0 ? new DateTime(entity.CreatedAtTicks) : DateTime.MinValue; }
                 catch { time = DateTime.MinValue; }
-                Time = time == DateTime.MinValue ? "时间未记录" : time.ToString("yyyy-MM-dd HH:mm:ss");
+                Time = time == DateTime.MinValue ? "时间未记录" : time.ToString("yyyy-MM-dd HH:mm:ss.fff");
             }
 
             private static string Clip(string value, int max)

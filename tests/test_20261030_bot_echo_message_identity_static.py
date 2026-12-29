@@ -49,3 +49,23 @@ def test_manual_correction_does_not_bleed_into_other_messages():
     assert "KnowledgeLearningService.OverrideAnswerSource(" not in manager
     assert "KnowledgeLearningService.RegisterAnswerSource(" not in mirror
     assert "OriginalSource = row.AnswerSource" in history
+
+def test_new_echo_rows_also_persist_transport_links_and_echo_writes_are_serialized():
+    history = read("src/Bot/ChromeNs/BotConversationHistoryStore.cs")
+    method = history.split("public static string RecordBotEcho(", 1)[1].split(
+        "public static string BuildBotEchoEntityId(", 1
+    )[0]
+    assert "lock (DbSync)" in method
+    assert method.index("lock (DbSync)") < method.index("x => x.EchoId == echoId")
+    new_row = method.split("QueueSave(new BotConversationHistoryEntity", 1)[1]
+    assert "DbHelper.Db.SaveOneRecord(new BotReplyEchoLinkEntity" in new_row
+    assert "EchoId = echoId" in new_row
+    assert "RecordId = id" in new_row
+    assert "ShopKey = shopKey" in new_row
+    assert "Seller = seller" in new_row
+    assert "Buyer = buyer" in new_row
+
+
+def test_reply_source_list_shows_millisecond_precision_for_distinct_events():
+    manager = read("src/Bot/Knowledge/KnowledgeV2BotReplyManagementPage.cs")
+    assert 'time.ToString("yyyy-MM-dd HH:mm:ss.fff")' in manager
