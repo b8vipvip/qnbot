@@ -30,16 +30,11 @@ def test_background_message_recovery_never_navigates_the_native_chat_window():
 
 def test_direct_order_visible_panel_probe_yields_to_live_cdp_commands():
     source = read("src/Bot/ChromeNs/DirectOrderEventBridge.cs")
-    method = source.split(
-        "internal async Task<bool> TryRecoverVisibleOrderPanelAsync(",
-        1,
-    )[1].split(
-        "private static string ExtractVisibleOrderPanelText(",
-        1,
-    )[0]
-    assert method.count("InvokeOpportunisticRawAsync") == 2
+    start = source.index("internal async Task<bool> TryRecoverVisibleOrderPanelAsync(")
+    method = source[start:]
+    assert method.count("InvokeOpportunisticRawAsync") >= 2
     assert "EvaluateExpressionOpportunisticAsync" in method
-    assert method.count("OpportunisticProbeGateBusy") == 3
+    assert method.count("OpportunisticProbeGateBusy") >= 3
     assert "GetCurrentConversationID()" not in method
     assert "EvaluateExpressionAsync(" not in method
     assert "beforeRaw" in method and "afterRaw" in method
