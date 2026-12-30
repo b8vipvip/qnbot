@@ -1672,3 +1672,17 @@ def test_strategy_history_sync_contract_is_registered_and_shop_scoped():
     assert '@router.post("/api/runtime/v1/bot-web/knowledge-v2-strategy-sync")' in source
     assert 'uuid.uuid5(uuid.UUID(hex=seed),f"strategy:{tenant_id}:{shop_key}")' in source
     assert "hashlib.sha256(policy_json.encode(\"utf-8\")).hexdigest()!=policy_hash" in source
+
+
+def test_windows_strategy_history_sync_uses_tenant_endpoint_and_revision_conflict_guards():
+    repository = read(ROOT / "src/Bot/Knowledge/KnowledgeEngineV2.Repository.cs")
+    cloud = read(WINDOWS)
+    assert "BuildStrategySyncRequest" in repository
+    assert "ApplyStrategySyncResponse" in repository
+    assert "projectedRules" in repository
+    assert "row.Revision > current.Revision" in repository
+    assert "两个设备修改了同一策略版本，需先解决版本冲突" in repository
+    assert "KnowledgeV2StrategyRuleHistoryRow" in repository
+    assert '"/api/runtime/v1/bot-web/knowledge-v2-strategy-sync"' in cloud
+    assert "SyncStrategyHistoryOnce(shop, url, token, state)" in cloud
+    assert "KnowledgeEngineV2Repository.ApplyStrategySyncResponse" in cloud
