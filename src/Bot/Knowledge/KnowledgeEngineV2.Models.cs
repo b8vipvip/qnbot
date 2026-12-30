@@ -288,6 +288,7 @@ namespace Bot.Knowledge
         internal Action<string> PolicyScoreRejectionObserver { get; set; }
         // One immutable, ShopId-scoped strategy snapshot per decision; never reload per candidate.
         internal List<KnowledgeV2StrategyRule> StrategyRules { get; set; }
+        internal string StrategyShopId { get; set; }
         internal string StrategyRulesLoadError { get; set; }
         internal bool ProductEvidenceConflict { get; set; }
         // Distinguishes truncated (>10) product scope from a resolvable
