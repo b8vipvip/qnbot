@@ -1045,6 +1045,7 @@ namespace Bot.Knowledge
             if (!HasCompatibleQuestionNumbers(match.Record, query)) return false;
             string reason;
             if (!KnowledgeEngineV2Semantics.IsApplicable(match.Record, query, out reason)) return false;
+            if (!KnowledgeV2RecordPolicy.AllowsAutomaticUse(match.Record, query, out reason)) return false;
             if (match == null || match.Record == null
                 || !KnowledgeV2AuthorityPolicy.IsAutoPublishedHumanEvidenceSource(match.Record.SourceType))
                 return true;
@@ -1082,8 +1083,10 @@ namespace Bot.Knowledge
                     || !IsIndependentExactMatch(match.Record, scoped)) return false;
                 query = scoped;
             }
-            return IsEligibleProductionMatch(match, query)
-                && !string.Equals(match.Record.RiskLevel, "high", StringComparison.OrdinalIgnoreCase)
+            if (!IsEligibleProductionMatch(match, query)) return false;
+            string policyReason;
+            if (!KnowledgeV2RecordPolicy.AllowsAutomaticUse(match.Record, query, out policyReason)) return false;
+            return !string.Equals(match.Record.RiskLevel, "high", StringComparison.OrdinalIgnoreCase)
                 && !string.Equals(match.Record.RiskLevel, "critical", StringComparison.OrdinalIgnoreCase)
                 && !KnowledgeEngineV2Semantics.IsHighRisk(match.Record.Answer)
                 && !(match.Record.RequiredContext ?? new List<string>()).Any(ConditionalBusinessAdviceService.IsEvidenceRequirement);
