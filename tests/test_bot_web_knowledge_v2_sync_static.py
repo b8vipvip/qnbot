@@ -1690,7 +1690,8 @@ def test_windows_strategy_history_sync_uses_tenant_endpoint_and_revision_conflic
 
 def test_strategy_sync_validates_policy_schema_and_reads_only_current_shop_history():
     repository = read(ROOT / "src/Bot/Knowledge/KnowledgeEngineV2.Repository.cs")
-    assert "BuildStrategySyncRequestCore(state.Db, scope, shop.ShopId)" in repository
+    assert "where ShopId = ?" in repository
+    assert "shop.ShopId, ackPrefix, epoch" in repository
     assert "where ShopId = ? and not exists" in repository
     assert "StrategyPolicySnapshotValid(row.PolicyJson, row.Scope, row.TargetId)" in repository
     assert "policy.IsValid()" in repository
