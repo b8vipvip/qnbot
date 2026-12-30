@@ -1607,7 +1607,7 @@ def test_knowledge_v2_uses_canonical_shop_id_helpers_with_legacy_sql_columns():
 def test_strategy_history_sync_is_tenant_scoped_idempotent_and_cursor_paged(tmp_path):
     module = _load_v2_cas_module(tmp_path)
     device = "a" * 32
-    policy_json = json.dumps({"MinConfidence": 0.7}, separators=(",", ":"))
+    policy_json = json.dumps({"Version": 1, "Scope": "general", "StrategyScope": "shop_default", "StrategyTargetId": "", "MinConfidence": 0.7}, separators=(",", ":"))
     row = {
         "Id": "strategy-rule:1",
         "RuleId": "strategy-rule",
@@ -1643,7 +1643,7 @@ def test_strategy_history_sync_rejects_hash_tampering_and_event_id_reuse(tmp_pat
     from fastapi import HTTPException
     module = _load_v2_cas_module(tmp_path)
     device = "c" * 32
-    policy_json = '{"MinConfidence":0.7}'
+    policy_json = '{"Version":1,"Scope":"general","StrategyScope":"shop_default","StrategyTargetId":"","MinConfidence":0.7}'
     row = {
         "Id": "strategy-rule:1", "RuleId": "strategy-rule", "Scope": "shop_default",
         "TargetId": "", "Revision": 1, "PolicyJson": policy_json,
@@ -1657,7 +1657,7 @@ def test_strategy_history_sync_rejects_hash_tampering_and_event_id_reuse(tmp_pat
 
     row["PolicyHash"] = hashlib.sha256(policy_json.encode("utf-8")).hexdigest()
     module.runtime_strategy_sync(model(device_id=device, rows=[row]), None, "shop-a")
-    conflicting = dict(row, PolicyJson='{"MinConfidence":0.8}')
+    conflicting = dict(row, PolicyJson='{"Version":1,"Scope":"general","StrategyScope":"shop_default","StrategyTargetId":"","MinConfidence":0.8}')
     conflicting["PolicyHash"] = hashlib.sha256(conflicting["PolicyJson"].encode("utf-8")).hexdigest()
     with pytest.raises(HTTPException) as conflict:
         module.runtime_strategy_sync(model(device_id=device, rows=[conflicting]), None, "shop-a")
