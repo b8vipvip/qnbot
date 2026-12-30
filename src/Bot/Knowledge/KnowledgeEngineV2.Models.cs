@@ -17,7 +17,7 @@ namespace Bot.Knowledge
     internal static class KnowledgeEngineV2Constants
     {
         public const int SchemaVersion = 2;
-        public const int DatabaseSchemaVersion = 3;
+        public const int DatabaseSchemaVersion = 4;
         public const string ModeProduction = "production";
         public const string ModeShadow = "shadow";
         public const string SettingsEnabled = "knowledge.engine_v2.enabled";
@@ -104,6 +104,24 @@ namespace Bot.Knowledge
         [PrimaryKey]
         public string Key { get; set; }
         public string Value { get; set; }
+    }
+
+    // Shop-scoped policy rules are stored independently from knowledge records.
+    // Revision and hash form a CAS-protected durable configuration snapshot.
+    internal sealed class KnowledgeV2StrategyRuleRow
+    {
+        [PrimaryKey]
+        public string Id { get; set; }
+        [Indexed]
+        public string ShopId { get; set; }
+        public string Scope { get; set; }
+        public string TargetId { get; set; }
+        public long Revision { get; set; }
+        public string PolicyJson { get; set; }
+        public string PolicyHash { get; set; }
+        public bool Enabled { get; set; }
+        public string UpdatedBy { get; set; }
+        public long UpdatedAtTicks { get; set; }
     }
 
     public sealed class KnowledgeV2Record
