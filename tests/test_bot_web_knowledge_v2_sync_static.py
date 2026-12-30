@@ -1601,3 +1601,74 @@ def test_knowledge_v2_uses_canonical_shop_id_helpers_with_legacy_sql_columns():
     assert 'INSERT INTO bot_knowledge_v2_tenants(shop_key,created_at,updated_at)' in source
     assert 'def _feedback_binding(conn, client_id, requested=None):' in source
     assert 'def _tenant_id_for_shop(conn, shop_key):' in source
+
+
+@pytest.mark.skipif(importlib.util.find_spec("fastapi") is None, reason="server dependencies are not installed")
+def test_strategy_history_sync_is_tenant_scoped_idempotent_and_cursor_paged(tmp_path):
+    module = _load_v2_cas_module(tmp_path)
+    device = "a" * 32
+    policy_json = json.dumps({"MinConfidence": 0.7}, separators=(",", ":"))
+    row = {
+        "Id": "strategy-rule:1",
+        "RuleId": "strategy-rule",
+        "Scope": "shop_default",
+        "TargetId": "",
+        "Revision": 1,
+        "PolicyJson": policy_json,
+        "PolicyHash": hashlib.sha256(policy_json.encode("utf-8")).hexdigest(),
+        "Enabled": True,
+        "UpdatedBy": "ui-acceptance",
+        "UpdatedAtTicks": 638000000000000000,
+    }
+    model = module.KnowledgeV2StrategySyncInput
+    first = module.runtime_strategy_sync(model(device_id=device, rows=[row]), None, "shop-a")
+    assert first["rows"] == [row]
+    assert first["ack_ids"] == [row["Id"]]
+    assert first["cursor"] > 0
+
+    replay = module.runtime_strategy_sync(
+        model(epoch=first["epoch"], cursor=first["cursor"], device_id=device, rows=[row]),
+        None, "shop-a",
+    )
+    assert replay["rows"] == []
+    assert replay["ack_ids"] == [row["Id"]]
+
+    # A different ShopId has a different tenant ledger and must not see this rule.
+    other_shop = module.runtime_strategy_sync(model(device_id="b" * 32), None, "shop-b")
+    assert other_shop["rows"] == []
+
+
+@pytest.mark.skipif(importlib.util.find_spec("fastapi") is None, reason="server dependencies are not installed")
+def test_strategy_history_sync_rejects_hash_tampering_and_event_id_reuse(tmp_path):
+    from fastapi import HTTPException
+    module = _load_v2_cas_module(tmp_path)
+    device = "c" * 32
+    policy_json = '{"MinConfidence":0.7}'
+    row = {
+        "Id": "strategy-rule:1", "RuleId": "strategy-rule", "Scope": "shop_default",
+        "TargetId": "", "Revision": 1, "PolicyJson": policy_json,
+        "PolicyHash": "0" * 64, "Enabled": True, "UpdatedBy": "ui-acceptance",
+        "UpdatedAtTicks": 638000000000000000,
+    }
+    model = module.KnowledgeV2StrategySyncInput
+    with pytest.raises(HTTPException) as invalid:
+        module.runtime_strategy_sync(model(device_id=device, rows=[row]), None, "shop-a")
+    assert invalid.value.status_code == 400
+
+    row["PolicyHash"] = hashlib.sha256(policy_json.encode("utf-8")).hexdigest()
+    module.runtime_strategy_sync(model(device_id=device, rows=[row]), None, "shop-a")
+    conflicting = dict(row, PolicyJson='{"MinConfidence":0.8}')
+    conflicting["PolicyHash"] = hashlib.sha256(conflicting["PolicyJson"].encode("utf-8")).hexdigest()
+    with pytest.raises(HTTPException) as conflict:
+        module.runtime_strategy_sync(model(device_id=device, rows=[conflicting]), None, "shop-a")
+    assert conflict.value.status_code == 409
+
+
+def test_strategy_history_sync_contract_is_registered_and_shop_scoped():
+    source = read(SERVER)
+    assert "class KnowledgeV2StrategySyncInput(BaseModel):" in source
+    assert 'CREATE TABLE IF NOT EXISTS bot_knowledge_v2_tenant_strategy_history' in source
+    assert 'CREATE TABLE IF NOT EXISTS bot_knowledge_v2_tenant_strategy_receipts' in source
+    assert '@router.post("/api/runtime/v1/bot-web/knowledge-v2-strategy-sync")' in source
+    assert 'uuid.uuid5(uuid.UUID(hex=seed),f"strategy:{tenant_id}:{shop_key}")' in source
+    assert "hashlib.sha256(policy_json.encode(\"utf-8\")).hexdigest()!=policy_hash" in source
