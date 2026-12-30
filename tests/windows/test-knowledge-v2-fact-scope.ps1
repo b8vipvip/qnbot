@@ -2985,7 +2985,7 @@ Assert-Equal $resolved.Policy.AllowSemanticMatch $false 'product policy override
 Assert-Equal $resolved.SourceScope 'product' 'resolved strategy records winning scope'
 $resolvedOtherShop = $strategyResolve.Invoke($null,[object[]]@('shop-B',$null,$productIds,$categoryIds,$rules))
 Assert-Equal $resolvedOtherShop.IsValid $true 'other shop does not inherit foreign rules'
-Assert-Equal $resolvedOtherShop.Policy.AllowSemanticMatch $true 'foreign shop rules are ignored in favor of general default'
+Assert-Equal $resolvedOtherShop.Policy.AllowSemanticMatch $null 'foreign shop rules are ignored; general default leaves semantic restriction unset'
 # Exercise the same merged policy entrypoint used by recall and ranking.
 $resolveEffectivePolicy = $policyType.GetMethod('TryResolveEffectivePolicy', $flags)
 $runtimeRecord = [Activator]::CreateInstance($recordType)
