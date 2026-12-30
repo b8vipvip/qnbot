@@ -1686,3 +1686,12 @@ def test_windows_strategy_history_sync_uses_tenant_endpoint_and_revision_conflic
     assert '"/api/runtime/v1/bot-web/knowledge-v2-strategy-sync"' in cloud
     assert "SyncStrategyHistoryOnce(shop, url, token, state)" in cloud
     assert "KnowledgeEngineV2Repository.ApplyStrategySyncResponse" in cloud
+
+
+def test_strategy_sync_validates_policy_schema_and_reads_only_current_shop_history():
+    repository = read(ROOT / "src/Bot/Knowledge/KnowledgeEngineV2.Repository.cs")
+    assert "BuildStrategySyncRequestCore(state.Db, scope, shop.ShopId)" in repository
+    assert "where ShopId = ? and not exists" in repository
+    assert "StrategyPolicySnapshotValid(row.PolicyJson, row.Scope, row.TargetId)" in repository
+    assert "policy.IsValid()" in repository
+    assert "policy.StrategyTargetId ?? string.Empty" in repository
