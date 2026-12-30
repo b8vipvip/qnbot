@@ -126,6 +126,7 @@ namespace Bot.Knowledge
             public string LastCloudFingerprintPrefix = string.Empty;
             public bool LastConverged;
             public string FeedbackStatus = "not_started";
+            public string StrategySyncStatus = "not_started";
         }
         private static readonly ShopScopedPathProvider Paths = new ShopScopedPathProvider();
         private static readonly ShopProfileStore Profiles = new ShopProfileStore(Paths);
@@ -452,9 +453,15 @@ namespace Bot.Knowledge
                 // Shop policy snapshots are append-only and synced independently
                 // from record edits. A stale/equal-revision conflict is rejected by
                 // the repository instead of silently replacing a local policy.
-                try { await SyncStrategyHistoryOnce(shop, url, token, state).ConfigureAwait(false); }
+                try
+                {
+                    await SyncStrategyHistoryOnce(shop, url, token, state).ConfigureAwait(false);
+                    if (!KeepCurrentCorpusSyncState(shop.ShopKey, state)) return;
+                    lock (state.SyncRoot) state.StrategySyncStatus = "synced";
+                }
                 catch (Exception ex)
                 {
+                    lock (state.SyncRoot) state.StrategySyncStatus = "failed: " + Safe(ex.Message, 160);
                     Log.ErrorWithMaxCount("Knowledge V2策略历史同步失败：" + Safe(ex.Message, 180), 10);
                 }
 
@@ -2290,6 +2297,7 @@ namespace Bot.Knowledge
                                 ["baselineCacheSkipped"]=state.BaselineCacheSkipped,
                                 ["cloudRevision"]=state.Revision,
                                  ["feedbackStatus"]=state.FeedbackStatus,
+                                ["strategySyncStatus"]=state.StrategySyncStatus,
                                 ["localRecordCount"]=state.LastLocalRecordCount,
                                 ["cloudRecordCount"]=state.LastCloudRecordCount,
                                 ["localFingerprintPrefix"]=state.LastLocalFingerprintPrefix??string.Empty,
