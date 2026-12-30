@@ -206,9 +206,10 @@ namespace Bot.Knowledge
             {
                 Version = 1,
                 Scope = "general",
-                StrategyScope = "shop_default",
-                AllowSemanticMatch = true,
-                AllowContextInheritance = true
+                StrategyScope = "shop_default"
+                // Nullable restrictions remain unset. This is essential for
+                // shop/product/category inheritance: a general record must not
+                // accidentally override an explicit shop-level false with true.
             };
         }
     }
