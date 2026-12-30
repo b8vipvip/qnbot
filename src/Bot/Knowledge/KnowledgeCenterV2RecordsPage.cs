@@ -1877,6 +1877,7 @@ namespace Bot.Knowledge
                 WindowStartupLocation = WindowStartupLocation.CenterOwner,
                 ResizeMode = ResizeMode.CanResize
             };
+            System.Windows.Automation.AutomationProperties.SetAutomationId(dialog, "KnowledgeV2.Strategy.Window");
             var panel = new StackPanel { Margin = new Thickness(18) };
             panel.Children.Add(new TextBlock
             {
@@ -2218,6 +2219,7 @@ namespace Bot.Knowledge
                 dialog.DialogResult = true;
             };
             var cancel = new Button { Content = "关闭", MinWidth = 76, MinHeight = 32, Margin = new Thickness(4) };
+            System.Windows.Automation.AutomationProperties.SetAutomationId(cancel, "KnowledgeV2.Strategy.Close");
             cancel.Click += delegate { dialog.Close(); };
             buttons.Children.Add(save); buttons.Children.Add(cancel);
             panel.Children.Add(buttons);
