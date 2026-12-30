@@ -3437,6 +3437,131 @@ namespace Bot.Knowledge
         // A received revision can supply provenance to a current projection
         // only if its committed snapshot exactly matches the local parent.
         // Do not replay it onto the active corpus or revive compacted history.
+        private static string StrategySyncCheckpointKey(string scope)
+        {
+            return "strategy_sync:" + AtomicHash(scope ?? string.Empty);
+        }
+
+        internal static JObject BuildStrategySyncRequest(string seller, string scope)
+        {
+            var shop = ResolveShopRequired(seller);
+            var state = GetState(shop);
+            EnsureSchemaInitialized(state);
+            lock (state.Sync)
+            {
+                var key = StrategySyncCheckpointKey(scope);
+                var meta = state.Db.ReadOneRecordStrict<KnowledgeV2MetaRow>(x => x.Key == key);
+                var checkpoint = meta == null ? new JObject() : JObject.Parse(meta.Value);
+                var epoch = (string)checkpoint["epoch"] ?? string.Empty;
+                var ackPrefix = key + ":ack:";
+                var rows = state.Db.Select(typeof(KnowledgeV2StrategyRuleHistoryRow),
+                    "where not exists (select 1 from KnowledgeV2MetaRow m where m.Key = ? || KnowledgeV2StrategyRuleHistoryRow.Id and m.Value = ?) order by Id limit 20",
+                    ackPrefix, epoch).OfType<KnowledgeV2StrategyRuleHistoryRow>().ToList();
+                return new JObject
+                {
+                    ["epoch"] = epoch,
+                    ["cursor"] = Math.Max(0L, checkpoint.Value<long?>("cursor") ?? 0L),
+                    ["rows"] = JArray.FromObject(rows.Select(row => new
+                    {
+                        row.Id, row.RuleId, row.Scope, row.TargetId, row.Revision,
+                        row.PolicyJson, row.PolicyHash, row.Enabled, row.UpdatedBy, row.UpdatedAtTicks
+                    }))
+                };
+            }
+        }
+
+        internal static bool ApplyStrategySyncResponse(string seller, string scope, JObject request, JObject response)
+        {
+            var shop = ResolveShopRequired(seller);
+            var state = GetState(shop);
+            EnsureSchemaInitialized(state);
+            lock (state.Sync)
+            {
+                var epoch = (string)response["epoch"];
+                var cursor = response.Value<long?>("cursor");
+                var incoming = response["rows"] as JArray;
+                var ack = response["ack_ids"] as JArray;
+                var uploaded = request["rows"] as JArray;
+                var resetRequired = response.Value<bool?>("reset_required") == true;
+                if (string.IsNullOrWhiteSpace(epoch) || !cursor.HasValue || cursor.Value < 0
+                    || incoming == null || incoming.Count > 20 || ack == null || uploaded == null
+                    || !new HashSet<string>(ack.Values<string>(), StringComparer.Ordinal)
+                        .SetEquals(uploaded.Select(x => (string)x["Id"])))
+                    throw new InvalidDataException("策略同步响应或确认凭证无效");
+
+                var key = StrategySyncCheckpointKey(scope);
+                var meta = state.Db.ReadOneRecordStrict<KnowledgeV2MetaRow>(x => x.Key == key);
+                var currentCheckpoint = meta == null ? new JObject() : JObject.Parse(meta.Value);
+                if (!string.Equals((string)currentCheckpoint["epoch"] ?? "", (string)request["epoch"] ?? "", StringComparison.Ordinal)
+                    || (currentCheckpoint.Value<long?>("cursor") ?? 0L) != (request.Value<long?>("cursor") ?? 0L))
+                    throw new InvalidDataException("策略同步请求已过期，请重新获取检查点");
+                if (resetRequired && ((string)request["epoch"] != epoch
+                    || (request.Value<long?>("cursor") ?? 0L) <= 0L))
+                    throw new InvalidDataException("策略同步重置凭证无效");
+                if (!resetRequired && (string)request["epoch"] == epoch
+                    && cursor.Value < (request.Value<long?>("cursor") ?? 0L))
+                    throw new InvalidDataException("策略同步游标不能倒退");
+
+                var writes = new List<object>();
+                var confirmedIds = new HashSet<string>(ack.Values<string>(), StringComparer.Ordinal);
+                var receivedIds = new HashSet<string>(StringComparer.Ordinal);
+                foreach (var token in incoming)
+                {
+                    var row = token.ToObject<KnowledgeV2StrategyRuleHistoryRow>();
+                    if (row == null || string.IsNullOrWhiteSpace(row.Id) || string.IsNullOrWhiteSpace(row.RuleId)
+                        || row.Revision <= 0 || row.UpdatedAtTicks <= 0 || row.UpdatedAtTicks > DateTime.MaxValue.Ticks
+                        || row.PolicyJson == null || !string.Equals(row.PolicyHash, AtomicHash(row.PolicyJson), StringComparison.Ordinal)
+                        || (row.Scope != "shop_default" && row.Scope != "product" && row.Scope != "category")
+                        || (row.Scope == "shop_default" ? !string.IsNullOrEmpty(row.TargetId)
+                            : string.IsNullOrWhiteSpace(row.TargetId) || row.TargetId.Length > 160)
+                        || !string.Equals(row.Id, row.RuleId + ":" + row.Revision.ToString(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal))
+                        throw new InvalidDataException("远端策略历史记录无效");
+                    if (!receivedIds.Add(row.Id))
+                        throw new InvalidDataException("远端策略历史ID重复");
+                    row.ShopId = shop.ShopId;
+                    var prior = state.Db.ReadOneRecordStrict<KnowledgeV2StrategyRuleHistoryRow>(x => x.Id == row.Id);
+                    if (prior != null && !JToken.DeepEquals(JObject.FromObject(prior), JObject.FromObject(row)))
+                        throw new InvalidDataException("同一策略历史ID内容冲突");
+                    if (prior == null) writes.Add(row);
+
+                    var current = state.Db.ReadOneRecordStrict<KnowledgeV2StrategyRuleRow>(x => x.Id == row.RuleId);
+                    if (current != null && !string.Equals(current.ShopId, shop.ShopId, StringComparison.Ordinal))
+                        throw new InvalidDataException("远端策略主键与当前店铺不一致");
+                    if (current != null && current.Revision == row.Revision
+                        && !string.Equals(current.PolicyHash, row.PolicyHash, StringComparison.Ordinal))
+                        throw new InvalidDataException("两个设备修改了同一策略版本，需先解决版本冲突");
+                    if (current == null || row.Revision > current.Revision)
+                    {
+                        writes.Add(new KnowledgeV2StrategyRuleRow
+                        {
+                            Id = row.RuleId, ShopId = shop.ShopId, Scope = row.Scope, TargetId = row.TargetId,
+                            Revision = row.Revision, PolicyJson = row.PolicyJson, PolicyHash = row.PolicyHash,
+                            Enabled = row.Enabled, UpdatedBy = row.UpdatedBy, UpdatedAtTicks = row.UpdatedAtTicks
+                        });
+                    }
+                    confirmedIds.Add(row.Id);
+                }
+                foreach (var id in confirmedIds)
+                    writes.Add(new KnowledgeV2MetaRow { Key = key + ":ack:" + id, Value = epoch });
+                writes.Add(new KnowledgeV2MetaRow
+                {
+                    Key = key,
+                    Value = new JObject { ["epoch"] = epoch, ["cursor"] = cursor.Value }.ToString(Formatting.None)
+                });
+                if (resetRequired)
+                {
+                    var prefix = key + ":ack:";
+                    state.Db.RunInTransaction(conn =>
+                    {
+                        conn.Execute("delete from KnowledgeV2MetaRow where substr(Key,1,?) = ?", prefix.Length, prefix);
+                        foreach (var item in writes) conn.InsertOrReplace(item);
+                    });
+                }
+                else state.Db.SaveRecordsInTransaction(writes);
+                return resetRequired || response.Value<bool?>("has_more") == true || uploaded.Count > 0 || incoming.Count > 0;
+            }
+        }
+
         private static void AppendRevisionAtomicProjection(SQLiteHelper db, KnowledgeV2ManualEditRevisionRow revision,
             List<object> writes, HashSet<string> projected)
         {
