@@ -1,7 +1,7 @@
 # Knowledge V2 policy gap audit (2026-12-30)
 
 This note records verified implementation boundaries on successor PR #867 at
-`f59cd0fecf720d93adfc7be628807c71ebb6265a`. It is an implementation checklist,
+`0b9bb39672317610586efe37e195f74c8e6d0539`. It is an implementation checklist,
 not a claim that the remaining policy work or real-client acceptance is complete.
 
 ## Verified in the current branch
@@ -28,9 +28,14 @@ not a claim that the remaining policy work or real-client acceptance is complete
 - Category strategy matching currently depends on an explicit `category:<id>`
   entity already present on the query or knowledge record. A product-catalog
   lookup that derives categories from product IDs is not yet implemented.
-- The resolver has deterministic inheritance, but strategy editor UI,
-  history/rollback, cross-device cloud sync, and end-to-end revision audit
-  remain incomplete.
+- A first shop-level strategy editor is available from the Knowledge V2
+  records toolbar. It edits one shop-default, product or category rule at a
+  time; supports tri-state inheritance for semantic matching, context,
+  auto-reply and manual-review flags; accepts optional score floors; requires
+  an operator reference; and saves with revision CAS. It currently lists only
+  enabled rules and does not yet provide history/rollback or a bulk strategy
+  editor.
+- Cross-device cloud sync and end-to-end revision audit remain incomplete.
 
 ## Remaining implementation gates
 
@@ -39,8 +44,9 @@ not a claim that the remaining policy work or real-client acceptance is complete
 2. Apply resolved strategy to all AI-context eligibility and conflict paths;
    retain conflict evidence while ensuring configured restrictions are not
    bypassed by alternate candidate paths.
-3. Add strategy editor UI for single/bulk knowledge and shop/category/product
-   scopes, including preview and validation warnings.
+3. Extend the first shop strategy editor with product-catalog category
+   resolution, enabled/disabled rule browsing, bulk editing, effective-policy
+   preview and validation warnings; add per-record policy bulk preview.
 4. Add policy history/rollback, cross-device cloud sync and durable audit
    metadata for every change.
 5. Add migration and round-trip tests for old clients, unknown versions,
