@@ -122,3 +122,18 @@ def test_selected_row_policy_bulk_edit_never_widens_to_full_filter():
     assert "var expected = targetRecords.ToDictionary(x => x.Id," in ui
     assert "warningsByRecord = targetRecords.Select" in ui
     assert "TryUpdateEditorRecordPolicies(_seller, expected, nextPolicy)" in ui
+
+def test_shop_strategy_editor_is_shop_scoped_and_revision_safe():
+    ui = read("src/Bot/Knowledge/KnowledgeCenterV2RecordsPage.cs")
+    repository = read("src/Bot/Knowledge/KnowledgeEngineV2.Repository.cs")
+    assert 'AutomationId(strategyButton, "KnowledgeV2.Records.ShopStrategy")' in ui
+    assert 'KnowledgeEngineV2Repository.LoadStrategyRules(_seller)' in ui
+    assert 'KnowledgeEngineV2Repository.TrySaveStrategyRule(' in ui
+    assert 'expectedRevision,' in ui
+    assert 'operatorRef.Text.Trim()' in ui
+    assert 'IsThreeState = true' in ui
+    assert 'AllowSemanticMatch = semantic.IsChecked' in ui
+    assert 'AllowContextInheritance = context.IsChecked' in ui
+    assert 'AllowAutoDirectReply = autoReply.IsChecked' in ui
+    assert 'RequireManualReview = manual.IsChecked' in ui
+    assert '策略版本已变化，请重新加载后再保存' in repository
