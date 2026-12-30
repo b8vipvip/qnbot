@@ -34,10 +34,17 @@ namespace Bot.Knowledge
 
         internal bool IsValid()
         {
+            var strategyScope = string.IsNullOrEmpty(StrategyScope) ? "shop_default" : StrategyScope;
+            var hasTarget = !string.IsNullOrWhiteSpace(StrategyTargetId);
+            var validStrategyTarget = strategyScope == "shop_default"
+                ? !hasTarget
+                : (strategyScope == "product" || strategyScope == "category")
+                    && hasTarget && StrategyTargetId.Length <= 160
+                    && StrategyTargetId == StrategyTargetId.Trim();
             return Version == 1 && (string.IsNullOrEmpty(Scope) || Scope == "general")
-                && (string.IsNullOrEmpty(StrategyScope) || StrategyScope == "shop_default")
-                && string.IsNullOrEmpty(StrategyTargetId) && string.IsNullOrEmpty(ConflictAction)
-                && string.IsNullOrEmpty(RiskLevel)
+                && (strategyScope == "shop_default" || strategyScope == "product" || strategyScope == "category")
+                && validStrategyTarget
+                && string.IsNullOrEmpty(ConflictAction) && string.IsNullOrEmpty(RiskLevel)
                 && (UnknownFields == null || UnknownFields.Count == 0)
                 && IsScore(MinSemanticScore) && IsScore(MinConfidence)
                 && (RequiredImageKnowledgeIds == null || (RequiredImageKnowledgeIds.Count <= 32
