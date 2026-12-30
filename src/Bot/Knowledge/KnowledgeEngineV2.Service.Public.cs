@@ -982,7 +982,8 @@ namespace Bot.Knowledge
                     // removing this independently verified product label.
                     match.AliasScore = 1;
                     match.Score = Math.Max(match.Score, 0.97);
-                    if (match.ConfidenceScore >= KnowledgeV2RecordPolicy.EffectiveMinConfidence(match.Record.Policy, 0.68)\n                        && IsEligibleContextMatch(match, parent))
+                    if (match.ConfidenceScore >= KnowledgeV2RecordPolicy.EffectiveMinConfidence(match.Record.Policy, 0.68)
+                        && IsEligibleContextMatch(match, parent))
                         eligible.Add(match);
                 }
                 var best = eligible.OrderByDescending(x => x.ConfidenceScore)
