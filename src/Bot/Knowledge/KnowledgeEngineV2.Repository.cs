@@ -4665,6 +4665,40 @@ internal static int DisableKnowledgeByWithdrawnImageEvidence(
             }
         }
 
+        // Resolve an unsaved editor draft against the current enabled shop rules.
+        // This is read-only: it never writes a revision or changes the runtime snapshot.
+        internal static KnowledgeV2ResolvedStrategy PreviewStrategyRule(
+            string seller, string scope, string targetId, KnowledgeV2RecordPolicy draft, bool enabled)
+        {
+            var shop = ResolveShopRequired(seller);
+            if (shop == null || !shop.HasStableSellerId || string.IsNullOrWhiteSpace(shop.ShopId))
+                return new KnowledgeV2ResolvedStrategy { IsValid = false, RejectionReason = "预览缺少稳定 ShopId" };
+            scope = (scope ?? string.Empty).Trim();
+            targetId = (targetId ?? string.Empty).Trim();
+            if (scope != "shop_default" && scope != "product" && scope != "category")
+                return new KnowledgeV2ResolvedStrategy { IsValid = false, RejectionReason = "不支持的策略范围" };
+            if ((scope == "shop_default" && targetId.Length != 0)
+                || (scope != "shop_default" && targetId.Length == 0))
+                return new KnowledgeV2ResolvedStrategy { IsValid = false, RejectionReason = "策略目标 ID 无效" };
+
+            var rules = LoadStrategyRules(seller);
+            rules.RemoveAll(x => x != null && string.Equals(x.Scope, scope, StringComparison.Ordinal)
+                && string.Equals(x.TargetId ?? string.Empty, targetId, StringComparison.Ordinal));
+            if (enabled)
+            {
+                if (draft == null || !draft.IsValid())
+                    return new KnowledgeV2ResolvedStrategy { IsValid = false, RejectionReason = "当前编辑的策略内容无效" };
+                rules.Add(new KnowledgeV2StrategyRule
+                {
+                    ShopId = shop.ShopId, Scope = scope, TargetId = targetId,
+                    Revision = 1, Enabled = true, Policy = draft
+                });
+            }
+            var productIds = scope == "product" && enabled ? new[] { targetId } : Enumerable.Empty<string>();
+            var categoryIds = scope == "category" && enabled ? new[] { targetId } : Enumerable.Empty<string>();
+            return KnowledgeV2StrategyResolver.Resolve(shop.ShopId, null, productIds, categoryIds, rules);
+        }
+
         // expectedRevision is the caller's last observed revision (zero for create).
         // A stale editor cannot overwrite a newer policy; disabling is a revisioned
         // tombstone so history and rollback remain possible.
