@@ -144,6 +144,7 @@ def test_resolved_policy_gates_ai_context_and_contextual_evidence_but_not_confli
     assert "KnowledgeV2RecordPolicy.AllowsAutomaticUse(match.Record, query, out reason)" in public
     assert "KnowledgeV2RecordPolicy.AllowsAutomaticUse(match.Record, query, out policyReason)" in public
     conflict_start = semantics.index("internal static bool IsApplicableForConflict")
-    conflict_body = semantics[conflict_start:conflict_start + 2200]
+    conflict_end = semantics.index("private static bool IsApplicableCore", conflict_start)
+    conflict_body = semantics[conflict_start:conflict_end]
     assert "IsApplicableCore(record, query, false, out reason)" in conflict_body
     assert "AllowsAutomaticUse" not in conflict_body
