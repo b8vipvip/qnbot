@@ -1,7 +1,7 @@
 # Knowledge V2 policy gap audit (2026-12-30)
 
 This note records verified implementation boundaries on successor PR #867 at
-`f4a29074bef8a9c75832a8d7c0faed1deeb0e5fb`. It is an implementation checklist,
+`cef86546f7503e3c0e6e88328f75a48347bea1df`. It is an implementation checklist,
 not a claim that the remaining policy work or real-client acceptance is complete.
 
 ## Verified in the current branch
