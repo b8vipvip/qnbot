@@ -13,6 +13,7 @@ namespace Bot.Knowledge
         public string Scope { get; set; }
         public string TargetId { get; set; }
         public long Revision { get; set; }
+        public bool Enabled { get; set; }
         public KnowledgeV2RecordPolicy Policy { get; set; }
     }
 
