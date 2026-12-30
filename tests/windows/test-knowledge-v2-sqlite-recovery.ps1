@@ -116,8 +116,10 @@ if ($Mode -eq 'startup') {
     # same immutable ShopId-scoped strategy snapshot as the real decision path.
     $strategyRuleType = $bot.GetType('Bot.Knowledge.KnowledgeV2StrategyRule', $true)
     $strategyRulesType = [System.Collections.Generic.List``1].MakeGenericType([type[]]@($strategyRuleType))
-    $query.StrategyShopId = $ShopKey
-    $query.StrategyRules = [Activator]::CreateInstance($strategyRulesType)
+    $queryType = $query.GetType()
+    $queryType.GetProperty('StrategyShopId', [Reflection.BindingFlags]'Instance,Public,NonPublic').SetValue($query, $ShopKey, $null)
+    $queryType.GetProperty('StrategyRules', [Reflection.BindingFlags]'Instance,Public,NonPublic').SetValue(
+        $query, [Activator]::CreateInstance($strategyRulesType), $null)
     $parseMs = $timer.Elapsed.TotalMilliseconds
 
     $timer.Restart()
