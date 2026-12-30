@@ -1350,6 +1350,7 @@ def test_strategy_policy_scope_identity_is_validated_before_inheritance():
     assert 'strategyScope == "product" || strategyScope == "category"' in policy
     assert "validStrategyTarget" in policy
     assert "candidate.Policy.StrategyTargetId" in resolver
+    assert "单条知识覆盖策略必须使用记录自身范围" in resolver
     assert "范围标识不一致" in resolver
     assert "candidate.Policy.IsValid()" in resolver
 
