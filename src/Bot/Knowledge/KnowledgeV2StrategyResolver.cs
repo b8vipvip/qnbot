@@ -41,10 +41,23 @@ namespace Bot.Knowledge
             if (shopId.Length == 0)
                 return Invalid("策略解析缺少稳定 ShopId");
 
-            var candidates = (rules ?? Enumerable.Empty<KnowledgeV2StrategyRule>())
+            var shopRules = (rules ?? Enumerable.Empty<KnowledgeV2StrategyRule>())
                 .Where(x => x != null && string.Equals((x.ShopId ?? string.Empty).Trim(),
-                    shopId, StringComparison.Ordinal))
-                .Where(x => x.Scope == "shop_default"
+                    shopId, StringComparison.Ordinal)).ToList();
+            // Corrupt configuration for this shop is not silently ignored just
+            // because its target does not match this particular buyer message.
+            foreach (var candidate in shopRules)
+            {
+                if (candidate.Revision <= 0 || (candidate.Scope != "shop_default"
+                    && candidate.Scope != "product" && candidate.Scope != "category")
+                    || (candidate.Scope == "shop_default"
+                        ? !string.IsNullOrEmpty(candidate.TargetId)
+                        : string.IsNullOrWhiteSpace(candidate.TargetId))
+                    || candidate.Policy == null || !candidate.Policy.IsValid())
+                    return Invalid("店铺策略配置无效，拒绝回退到宽松默认值");
+            }
+
+            var candidates = shopRules.Where(x => x.Scope == "shop_default"
                     || (x.Scope == "category" && Contains(categoryIds, x.TargetId))
                     || (x.Scope == "product" && Contains(productIds, x.TargetId)))
                 .ToList();
@@ -56,18 +69,6 @@ namespace Bot.Knowledge
                 .FirstOrDefault(g => g.Count() > 1);
             if (ambiguousLevel != null)
                 return Invalid("当前消息匹配到多个同层策略，拒绝猜测");
-
-            foreach (var candidate in candidates)
-            {
-                if (candidate.Revision <= 0 || string.IsNullOrWhiteSpace(candidate.TargetId)
-                    && candidate.Scope != "shop_default"
-                    || (candidate.Scope != "shop_default" && candidate.Scope != "product"
-                        && candidate.Scope != "category")
-                    || candidate.Policy == null || !candidate.Policy.IsValid())
-                    return Invalid("匹配到无效策略配置，拒绝回退到宽松默认值");
-                if (candidate.Scope == "shop_default" && !string.IsNullOrEmpty(candidate.TargetId))
-                    return Invalid("店铺默认策略不得包含目标ID");
-            }
 
             var ordered = candidates.OrderBy(x => ScopePriority(x.Scope))
                 .ThenBy(x => x.TargetId, StringComparer.Ordinal).ToList();
