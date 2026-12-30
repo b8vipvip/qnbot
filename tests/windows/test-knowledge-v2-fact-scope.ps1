@@ -655,6 +655,7 @@ Assert-Equal ($mutation.GetValue($state)) $null 'bulk change cannot patch one ro
 # A very large exact alias bucket must remain bounded and cannot imply consensus.
 $exactRecords = [Activator]::CreateInstance($listType)
 $exactQuery = $parse.Invoke($null, [object[]]@('手机操作说明', $null))
+Set-TestStrategySnapshot $exactQuery
 for ($i = 0; $i -lt 120; $i++) {
     $entry = [Activator]::CreateInstance($recordType)
     $entry.Id = 'same-' + $i.ToString('D3')
@@ -697,6 +698,7 @@ for ($i = 0; $i -lt 120; $i++) {
 }
 $exactSameSnapshot = $buildSnapshot.Invoke($null, [object[]]@('exact-same-overflow', $exactSameRecords))
 $exactSameQuery = $parse.Invoke($null, [object[]]@('手机操作说明', $null))
+Set-TestStrategySnapshot $exactSameQuery
 $exactSameRecalled = $recall.Invoke($null, [object[]]@('', $exactSameSnapshot, $exactSameQuery))
 Assert-Equal ($exactSameRecalled.Count -le 96) $true 'same-answer exact overflow bounded'
 Assert-Equal ($ambiguous.GetValue($exactSameQuery, $null)) $false 'same-answer exact overflow remains safe'
