@@ -487,6 +487,17 @@ namespace Bot.Knowledge
             if (observedAt > DateTime.Now.AddMinutes(2)) observedAt = DateTime.Now;
             var query = KnowledgeEngineV2Semantics.ParseWithObservationTime(message, memory, observedAt);
             query.UserOriginal = buyerAuthoredMessage;
+            // Read the complete shop strategy set once before recall/ranking so
+            // every candidate observes the same policy revision snapshot.
+            try
+            {
+                query.StrategyRules = KnowledgeEngineV2Repository.LoadStrategyRules(seller);
+            }
+            catch (Exception)
+            {
+                query.StrategyRulesLoadError = "策略配置读取失败";
+                query.StrategyRules = new List<KnowledgeV2StrategyRule>();
+            }
             // Context supplies the missing subject/scope, but an explicit semantic
             // frame in the buyer's current turn always wins over the previous topic.
             // This keeps "then, price?" from inheriting a prior payment predicate.
