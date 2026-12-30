@@ -1811,7 +1811,7 @@ namespace Bot.Knowledge
         {
             if (!ConfirmDiscardBeforeAction("编辑店铺策略")) return;
             List<KnowledgeV2StrategyRule> rules;
-            try { rules = InShop(() => KnowledgeEngineV2Repository.LoadStrategyRules(_seller)); }
+            try { rules = InShop(() => KnowledgeEngineV2Repository.LoadStrategyRulesForManagement(_seller)); }
             catch (Exception ex)
             {
                 MessageBox.Show(_owner, "读取店铺策略失败，未修改任何配置：" + ex.Message,
@@ -1831,6 +1831,20 @@ namespace Bot.Knowledge
                 Text = "策略按 店铺默认 → 分类 → 商品 继承。单项选择“继承”时沿用上一级；保存时使用版本号防止覆盖他人更新。",
                 TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 12)
             });
+            panel.Children.Add(new TextBlock { Text = "已有策略（包含已停用规则）" });
+            var existing = new ComboBox { MinHeight = 30, Margin = new Thickness(0, 3, 0, 8) };
+            existing.Items.Add(new ComboBoxItem { Content = "新建策略", Tag = null });
+            foreach (var rule in rules.OrderBy(x => x.Scope, StringComparer.Ordinal).ThenBy(x => x.TargetId, StringComparer.Ordinal))
+                existing.Items.Add(new ComboBoxItem
+                {
+                    Content = (rule.Scope == "shop_default" ? "店铺默认" : rule.Scope == "category" ? "分类" : "商品")
+                        + " · " + (string.IsNullOrWhiteSpace(rule.TargetId) ? "全部" : rule.TargetId)
+                        + " · revision " + rule.Revision + (rule.Enabled ? " · 已启用" : " · 已停用"),
+                    Tag = rule
+                });
+            existing.SelectedIndex = 0;
+            panel.Children.Add(existing);
+
             panel.Children.Add(new TextBlock { Text = "策略范围" });
             var scope = new ComboBox { MinHeight = 30, Margin = new Thickness(0, 3, 0, 8) };
             scope.Items.Add(new ComboBoxItem { Content = "店铺默认", Tag = "shop_default" });
@@ -1866,6 +1880,8 @@ namespace Bot.Knowledge
             panel.Children.Add(new TextBlock { Text = "操作审计标识（必填）", Margin = new Thickness(0, 8, 0, 2) });
             var operatorRef = new TextBox { MinHeight = 28, MaxLength = 160 };
             panel.Children.Add(operatorRef);
+            var enabled = new CheckBox { Content = "启用此策略（取消勾选将创建停用版本）", IsChecked = true, Margin = new Thickness(0, 10, 0, 8) };
+            panel.Children.Add(enabled);
 
             long expectedRevision = 0;
             bool loading = false;
@@ -1889,16 +1905,32 @@ namespace Bot.Knowledge
                     : policy.MinSemanticScore.Value.ToString("0.###", CultureInfo.InvariantCulture);
                 minConfidence.Text = policy == null || !policy.MinConfidence.HasValue ? string.Empty
                     : policy.MinConfidence.Value.ToString("0.###", CultureInfo.InvariantCulture);
+                enabled.IsChecked = rule == null || rule.Enabled;
                 loading = false;
             };
             scope.SelectionChanged += delegate
             {
+                if (loading) return;
                 var selectedScope = (scope.SelectedItem as ComboBoxItem).Tag as string;
                 target.IsEnabled = selectedScope != "shop_default";
                 if (!target.IsEnabled) target.Text = string.Empty;
                 load();
             };
             target.TextChanged += delegate { if (!loading && target.IsEnabled) load(); };
+            existing.SelectionChanged += delegate
+            {
+                if (loading) return;
+                var item = existing.SelectedItem as ComboBoxItem;
+                var selectedRule = item == null ? null : item.Tag as KnowledgeV2StrategyRule;
+                if (selectedRule == null) return;
+                loading = true;
+                scope.SelectedItem = scope.Items.Cast<ComboBoxItem>()
+                    .FirstOrDefault(x => string.Equals(x.Tag as string, selectedRule.Scope, StringComparison.Ordinal));
+                target.IsEnabled = selectedRule.Scope != "shop_default";
+                target.Text = selectedRule.TargetId ?? string.Empty;
+                loading = false;
+                load();
+            };
             load();
 
             var buttons = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 16, 0, 0) };
@@ -1913,6 +1945,11 @@ namespace Bot.Knowledge
                 if (string.IsNullOrWhiteSpace(operatorRef.Text))
                 {
                     MessageBox.Show(dialog, "请填写操作审计标识。", "店铺策略", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    return;
+                }
+                if (enabled.IsChecked != true && expectedRevision == 0)
+                {
+                    MessageBox.Show(dialog, "新建策略不能直接创建停用记录；请先保存启用版本，再停用。", "店铺策略", MessageBoxButton.OK, MessageBoxImage.Warning);
                     return;
                 }
                 double? semanticFloor, confidenceFloor;
@@ -1945,7 +1982,7 @@ namespace Bot.Knowledge
                 {
                     ok = InShop(() => KnowledgeEngineV2Repository.TrySaveStrategyRule(
                         _seller, selectedScope, selectedTarget, policy, expectedRevision,
-                        operatorRef.Text.Trim(), true, out nextRevision, out reason));
+                        operatorRef.Text.Trim(), enabled.IsChecked == true, out nextRevision, out reason));
                 }
                 catch (Exception ex) { ok = false; nextRevision = 0; reason = ex.Message; }
                 if (!ok)
