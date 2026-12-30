@@ -1098,6 +1098,23 @@ namespace Bot.Knowledge
             }
             if (retainedMatches.Count == 0) return false;
 
+            // Avoid scoring every member of a dense duplicate-question bucket
+            // when all retained, query-relevant answers for its predicate are
+            // identical. Such rows cannot form a meaningful conflict pair.
+            var retainedAnswersByPredicate = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
+            foreach (var id in retainedMatches)
+            {
+                var record = snapshot.Records[id];
+                var predicate = RecordPredicateForMatching(record) ?? string.Empty;
+                HashSet<string> answers;
+                if (!retainedAnswersByPredicate.TryGetValue(predicate, out answers))
+                {
+                    answers = new HashSet<string>(StringComparer.Ordinal);
+                    retainedAnswersByPredicate[predicate] = answers;
+                }
+                answers.Add(record.Answer ?? string.Empty);
+            }
+
             var byFactKey = new Dictionary<string, List<int>>(StringComparer.Ordinal);
             var byQuestion = new Dictionary<string, List<int>>(StringComparer.Ordinal);
             foreach (var id in retainedMatches)
@@ -1121,6 +1138,11 @@ namespace Bot.Knowledge
                 if (prunedId < 0 || prunedId >= snapshot.Records.Count) continue;
                 var pruned = snapshot.Records[prunedId];
                 if (!KnowledgeV2AuthorityPolicy.IsProductionApproved(pruned)) continue;
+                HashSet<string> retainedAnswers;
+                var predicate = RecordPredicateForMatching(pruned) ?? string.Empty;
+                if (!retainedAnswersByPredicate.TryGetValue(predicate, out retainedAnswers)
+                    || (retainedAnswers.Count == 1 && retainedAnswers.Contains(pruned.Answer ?? string.Empty)))
+                    continue;
 
                 var possibleConflicts = new HashSet<int>();
                 List<int> matches;
