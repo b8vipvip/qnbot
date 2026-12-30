@@ -2866,12 +2866,13 @@ $policyRecord.Id = 'policy-fixture'
 $policyRecord.Title = '支持哪些付款方式'
 $policyRecord.Answer = '支持线上付款'
 $policyQuery = $parse.Invoke($null, [object[]]@('怎么付款', $null))
+$instanceFlags = [Reflection.BindingFlags]'Public,NonPublic,Instance'
 # Production decisions attach a stable shop identity and one loaded strategy snapshot.
 $strategyRuleType = $assembly.GetType('Bot.Knowledge.KnowledgeV2StrategyRule', $true)
 $strategyListType = [System.Collections.Generic.List``1].MakeGenericType($strategyRuleType)
 $strategyRules = [Activator]::CreateInstance($strategyListType)
-$policyQuery.GetType().GetProperty('StrategyShopId',$flags).SetValue($policyQuery,'shop-fixture',$null)
-$policyQuery.GetType().GetProperty('StrategyRules',$flags).SetValue($policyQuery,$strategyRules,$null)
+$policyQuery.GetType().GetProperty('StrategyShopId',$instanceFlags).SetValue($policyQuery,'shop-fixture',$null)
+$policyQuery.GetType().GetProperty('StrategyRules',$instanceFlags).SetValue($policyQuery,$strategyRules,$null)
 $policyArgs = [object[]]@($policyRecord, $policyQuery, '')
 Assert-Equal ($applicable.Invoke($null,$policyArgs)) $true 'legacy general knowledge has no extra policy gate'
 $legacyFingerprint = $policyFingerprint.Invoke($null,@($policyRecord))
@@ -2965,7 +2966,7 @@ $runtimeRecord.Policy = $policyDefault.Invoke($null,@())
 $runtimeRecord.ProductIds.Add('prod-1')
 $runtimeRecord.Entities.Add('category:cat-1')
 $runtimeQuery = $parse.Invoke($null,@('是否支持',$null))
-$runtimeQuery.GetType().GetProperty('StrategyShopId',$flags).SetValue($runtimeQuery,'shop-A',$null)
+$runtimeQuery.GetType().GetProperty('StrategyShopId',$instanceFlags).SetValue($runtimeQuery,'shop-A',$null)
 $runtimeRulesType = [System.Collections.Generic.List``1].MakeGenericType($strategyRuleType)
 $runtimeRules = [Activator]::CreateInstance($runtimeRulesType)
 $runtimeRules.Add((New-StrategyRule 'shop-A' 'shop_default' '' 1 $false))
