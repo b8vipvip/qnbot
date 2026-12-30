@@ -354,6 +354,7 @@ $unscopedRecord.Enabled = $true
 $unscopedRecord.Authority = 0.99
 $unscopedRecord.Confidence = 0.99
 $unscopedQuery = [Activator]::CreateInstance($queryType, $true)
+Set-TestStrategySnapshot $unscopedQuery
 $unscopedQuery.Original = '多少钱'
 $unscopedQuery.UserOriginal = '多少钱'
 $unscopedQuery.Intent = 'price'
