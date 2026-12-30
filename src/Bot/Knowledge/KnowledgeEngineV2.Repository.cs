@@ -4784,7 +4784,7 @@ internal static int DisableKnowledgeByWithdrawnImageEvidence(
                 };
                 var history = new KnowledgeV2StrategyRuleHistoryRow
                 {
-                    Id = id + ":" + next.Revision.ToString(CultureInfo.InvariantCulture),
+                    Id = id + ":" + next.Revision.ToString(System.Globalization.CultureInfo.InvariantCulture),
                     ShopId = shop.ShopId, RuleId = id, Scope = scope, TargetId = targetId,
                     Revision = next.Revision, PolicyJson = next.PolicyJson,
                     PolicyHash = next.PolicyHash, Enabled = next.Enabled,
