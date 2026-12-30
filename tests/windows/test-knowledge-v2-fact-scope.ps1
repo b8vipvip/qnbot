@@ -2820,6 +2820,9 @@ Assert-Equal ($objectScopeValidator.Invoke($null,@('型号:B支持防水','支�
 $policyType = $assembly.GetType('Bot.Knowledge.KnowledgeV2RecordPolicy', $true)
 $policyJsonType = $assembly.GetType('Bot.Knowledge.KnowledgeV2PolicyJson', $true)
 $policyDefault = $policyType.GetMethod('GeneralDefault', $flags)
+$generalDefaultFixture = $policyDefault.Invoke($null,@())
+Assert-Equal ($null -eq $generalDefaultFixture.AllowSemanticMatch) $true 'general default leaves semantic restriction unset for shop inheritance'
+Assert-Equal ($null -eq $generalDefaultFixture.AllowContextInheritance) $true 'general default leaves context restriction unset for shop inheritance'
 $policyDeserialize = $policyJsonType.GetMethod('Deserialize', $flags)
 $policySerialize = $policyJsonType.GetMethod('Serialize', $flags)
 $scorePolicyReject = $policyType.GetMethod('ScoreRejectionReason', $flags)
