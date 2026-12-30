@@ -1068,7 +1068,7 @@ namespace Bot.ChromeNs
             if (!KnowledgeEngineV2Service.IsEligibleContextMatch(match, query)
                 && !KnowledgeEngineV2Service.IsEligibleAiContextMatch(match, query))
                 return "typed_semantic_scope_gate";
-            if (match.ConfidenceScore < 0.68) return "confidence_below_0.68";
+            if (match.ConfidenceScore < KnowledgeV2RecordPolicy.EffectiveMinConfidence(match.Record.Policy, 0.68)) return "confidence_below_0.68";
             if (!KnowledgeEngineV2Service.IsRelatedPrerequisiteContextMatch(match, query))
             {
                 if (match.Score < 0.40) return "score_below_0.40";
@@ -1096,7 +1096,7 @@ namespace Bot.ChromeNs
                     && Bot.Knowledge.KnowledgeV2AuthorityPolicy.IsProductionApproved(match.Record)
                     && (KnowledgeEngineV2Service.IsEligibleContextMatch(match, decision.Query)
                         || KnowledgeEngineV2Service.IsEligibleAiContextMatch(match, decision.Query))
-                    && match.ConfidenceScore >= 0.68
+                    && match.ConfidenceScore >= KnowledgeV2RecordPolicy.EffectiveMinConfidence(match.Record.Policy, 0.68)
                     && (KnowledgeEngineV2Service.IsRelatedPrerequisiteContextMatch(match, decision.Query)
                         || (match.Score >= 0.40
                             && (match.Score >= 0.52
