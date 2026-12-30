@@ -132,6 +132,9 @@ def test_shop_strategy_editor_is_shop_scoped_and_revision_safe():
     assert 'enabled.IsChecked == true' in ui
     assert 'scope.SelectedIndex = 0' in ui
     assert 'if (selectedRule == null)' in ui
+    assert 'bool creatingNew = true' in ui
+    assert 'var rule = creatingNew ? null' in ui
+    assert 'creatingNew = selectedRule == null' in ui
     assert 'KnowledgeEngineV2Repository.TrySaveStrategyRule(' in ui
     assert 'expectedRevision,' in ui
     assert 'operatorRef.Text.Trim()' in ui
