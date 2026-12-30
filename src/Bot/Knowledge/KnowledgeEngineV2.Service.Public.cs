@@ -487,6 +487,7 @@ namespace Bot.Knowledge
             if (observedAt > DateTime.Now.AddMinutes(2)) observedAt = DateTime.Now;
             var query = KnowledgeEngineV2Semantics.ParseWithObservationTime(message, memory, observedAt);
             query.UserOriginal = buyerAuthoredMessage;
+            query.StrategyShopId = shop.ShopId;
             // Read the complete shop strategy set once before recall/ranking so
             // every candidate observes the same policy revision snapshot.
             try
