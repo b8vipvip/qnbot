@@ -716,6 +716,13 @@ def _strategy_history_rows(rows):
             raise HTTPException(status_code=400,detail="策略快照JSON无效")
         if not isinstance(policy,dict):
             raise HTTPException(status_code=400,detail="策略快照必须是JSON对象")
+        policy_scope=policy.get("StrategyScope") or "shop_default"
+        policy_target=policy.get("StrategyTargetId") or ""
+        if (policy.get("Version") != 1 or policy.get("Scope") not in (None, "", "general")
+            or policy_scope != scope or policy_target != target):
+            raise HTTPException(status_code=400,detail="策略快照与策略范围不一致")
+        if event_id != f"{rule_id}:{revision}":
+            raise HTTPException(status_code=400,detail="策略历史ID与版本号不一致")
         canonical={k:row[k] for k in sorted(_STRATEGY_HISTORY_FIELDS)}
         encoded=json.dumps(canonical,ensure_ascii=False,sort_keys=True,separators=(",",":"))
         if len(encoded.encode("utf-8"))>96*1024:
