@@ -61,12 +61,49 @@ namespace Bot.Knowledge
             return policy == null ? GeneralDefault() : JsonConvert.DeserializeObject<KnowledgeV2RecordPolicy>(JsonConvert.SerializeObject(policy));
         }
 
+        internal static bool TryResolveEffectivePolicy(
+            KnowledgeV2Record record, KnowledgeV2Query query,
+            out KnowledgeV2RecordPolicy effectivePolicy, out string reason)
+        {
+            effectivePolicy = null;
+            reason = string.Empty;
+            if (record == null || query == null || string.IsNullOrWhiteSpace(query.StrategyShopId)
+                || query.StrategyRules == null || !string.IsNullOrWhiteSpace(query.StrategyRulesLoadError))
+            {
+                reason = "店铺策略快照不可用，拒绝使用宽松默认值";
+                return false;
+            }
+            var products = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var categories = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var id in record.ProductIds ?? new List<string>())
+                if (!string.IsNullOrWhiteSpace(id)) products.Add(id.Trim());
+            foreach (var entity in (record.Entities ?? new List<string>())
+                .Concat(query.Entities ?? new List<string>()))
+            {
+                if (string.IsNullOrWhiteSpace(entity)) continue;
+                if (entity.StartsWith("product:", StringComparison.OrdinalIgnoreCase))
+                    products.Add(entity.Substring("product:".Length).Trim());
+                else if (entity.StartsWith("category:", StringComparison.OrdinalIgnoreCase))
+                    categories.Add(entity.Substring("category:".Length).Trim());
+            }
+            var resolved = KnowledgeV2StrategyResolver.Resolve(
+                query.StrategyShopId, record.Policy, products, categories, query.StrategyRules);
+            if (resolved == null || !resolved.IsValid || resolved.Policy == null)
+            {
+                reason = resolved == null ? "策略解析未返回结果" : resolved.RejectionReason;
+                return false;
+            }
+            effectivePolicy = resolved.Policy;
+            return true;
+        }
+
         internal static bool AllowsAutomaticUse(KnowledgeV2Record record, KnowledgeV2Query query, out string reason)
         {
             reason = string.Empty;
-            var policy = record.Policy;
-            if (policy == null) return true;
-            if (!policy.IsValid()) { reason = "知识策略格式无效或版本不受支持"; return false; }
+            KnowledgeV2RecordPolicy policy;
+            if (!TryResolveEffectivePolicy(record, query, out policy, out reason)) return false;
+            if (policy == null || !policy.IsValid())
+            { reason = "知识策略格式无效或版本不受支持"; return false; }
             if (policy.RequireManualReview == true || policy.AllowAutoDirectReply == false)
             { reason = "知识策略要求人工处理"; return false; }
             if (policy.RequireOrderMatch == true)
