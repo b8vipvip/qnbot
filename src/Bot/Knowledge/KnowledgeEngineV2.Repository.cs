@@ -4577,16 +4577,33 @@ internal static int DisableKnowledgeByWithdrawnImageEvidence(
                     IsValid = false, RejectionReason = "策略解析缺少稳定 ShopId"
                 };
 
+            if (query != null && !string.IsNullOrWhiteSpace(query.StrategyRulesLoadError))
+                return new KnowledgeV2ResolvedStrategy
+                {
+                    IsValid = false, RejectionReason = "店铺策略读取失败，拒绝使用默认策略"
+                };
             var productIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var categoryIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var id in record.ProductIds ?? new List<string>())
                 if (!string.IsNullOrWhiteSpace(id)) productIds.Add(id.Trim());
-            foreach (var entity in query == null ? new List<string>() : (query.Entities ?? new List<string>()))
-                if (!string.IsNullOrWhiteSpace(entity) && entity.StartsWith("product:", StringComparison.OrdinalIgnoreCase))
+            foreach (var entity in (record.Entities ?? new List<string>())
+                .Concat(query == null ? Enumerable.Empty<string>() : (query.Entities ?? new List<string>())))
+            {
+                if (string.IsNullOrWhiteSpace(entity)) continue;
+                if (entity.StartsWith("product:", StringComparison.OrdinalIgnoreCase))
                     productIds.Add(entity.Substring("product:".Length).Trim());
+                else if (entity.StartsWith("category:", StringComparison.OrdinalIgnoreCase))
+                    categoryIds.Add(entity.Substring("category:".Length).Trim());
+            }
 
+            var rules = query == null ? null : query.StrategyRules;
+            if (rules == null)
+                return new KnowledgeV2ResolvedStrategy
+                {
+                    IsValid = false, RejectionReason = "当前决策未加载店铺策略快照"
+                };
             var resolved = KnowledgeV2StrategyResolver.Resolve(
-                shop.ShopId, record.Policy, productIds, Enumerable.Empty<string>(),
-                LoadStrategyRules(seller));
+                shop.ShopId, record.Policy, productIds, categoryIds, rules);
             return resolved;
         }
 
