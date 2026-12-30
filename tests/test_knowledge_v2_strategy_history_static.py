@@ -68,3 +68,10 @@ def test_rollback_never_overwrites_an_existing_history_revision():
     assert "actualRevision != expectedRevision" in save
     assert "Revision = actualRevision + 1" in save
     assert "Id = id + \":\" + next.Revision.ToString(System.Globalization.CultureInfo.InvariantCulture)" in save
+
+
+def test_strategy_history_controls_expose_stable_ui_automation_ids():
+    assert 'SetAutomationId(historyButton, "KnowledgeV2.Strategy.History")' in UI
+    assert 'SetAutomationId(historyWindow, "KnowledgeV2.Strategy.HistoryWindow")' in UI
+    assert 'SetAutomationId(historyList, "KnowledgeV2.Strategy.HistoryList")' in UI
+    assert 'SetAutomationId(restore, "KnowledgeV2.Strategy.Restore")' in UI
