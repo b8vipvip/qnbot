@@ -1720,6 +1720,52 @@ namespace Bot.Knowledge
                 recordStatus.IsEnabled = editing;
             };
 
+            var previewBulkPolicy = Btn("预览批量影响", 112);
+            previewBulkPolicy.Visibility = Visibility.Collapsed;
+            previewBulkPolicy.Click += delegate
+            {
+                string previewError;
+                if (!bulkPolicy.ValidateInputs(true, out previewError))
+                {
+                    MessageBox.Show(dialog, previewError, "批量策略预览", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    return;
+                }
+                KnowledgeV2RecordPolicy previewPolicy;
+                try { previewPolicy = bulkPolicy.Read(true); }
+                catch (Exception ex)
+                {
+                    MessageBox.Show(dialog, "无法生成预览：" + ex.Message, "批量策略预览", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    return;
+                }
+                var previewWarnings = targetRecords.Select(record => new
+                {
+                    Record = record,
+                    Warnings = KnowledgeV2RecordPolicy.GetConfigurationWarnings(record, previewPolicy)
+                }).ToList();
+                var affected = previewWarnings.Count(x => x.Warnings.Count > 0);
+                var warningSummary = previewWarnings.SelectMany(x => x.Warnings)
+                    .GroupBy(x => x, StringComparer.Ordinal)
+                    .OrderByDescending(x => x.Count())
+                    .Select(x => x.Key + "：" + x.Count() + " 条");
+                var examples = previewWarnings.Where(x => x.Warnings.Count > 0).Take(12)
+                    .Select(x => "• " + (string.IsNullOrWhiteSpace(x.Record.Title) ? x.Record.Id : x.Record.Title)
+                        + "：" + string.Join("；", x.Warnings));
+                var report = "只读预览（未保存、未修改任何知识）\n"
+                    + "操作范围：" + scopeLabel + "\n"
+                    + "本批知识：" + targetRecords.Count + " 条\n"
+                    + "配置后可能无法通过相应自动适用范围校验：" + affected + " 条\n"
+                    + "预计无上述配置缺口：" + (targetRecords.Count - affected) + " 条\n\n"
+                    + (warningSummary.Any() ? "配置缺口统计：\n" + string.Join("\n", warningSummary)
+                        : "配置检查：未发现适用范围配置缺口")
+                    + (examples.Any() ? "\n\n需要重点检查的知识（最多显示 12 条）：\n" + string.Join("\n", examples) : string.Empty);
+                MessageBox.Show(dialog, report, "批量策略影响预览", MessageBoxButton.OK, MessageBoxImage.Information);
+            };
+
+            operation.SelectionChanged += delegate
+            {
+                previewBulkPolicy.Visibility = GetBulkOptionValue(operation) == "policy" ? Visibility.Visible : Visibility.Collapsed;
+            };
+
             var buttons = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right };
             var cancel = Btn("取消", 76);
             cancel.Click += delegate { dialog.DialogResult = false; };
@@ -1800,6 +1846,7 @@ namespace Bot.Knowledge
                     MessageBox.Show(dialog, "批量操作失败：" + ex.Message, "批量修改", MessageBoxButton.OK, MessageBoxImage.Error);
                 }
             };
+            buttons.Children.Add(previewBulkPolicy);
             buttons.Children.Add(cancel);
             buttons.Children.Add(apply);
             panel.Children.Add(buttons);
