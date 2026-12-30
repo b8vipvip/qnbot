@@ -4490,7 +4490,8 @@ internal static int DisableKnowledgeByWithdrawnImageEvidence(
                     typeof(KnowledgeV2MetaRow),
                     typeof(KnowledgeV2ManualEditRevisionRow),
                     typeof(KnowledgeV2AtomicFactRow),
-                    typeof(KnowledgeV2StrategyRuleRow)
+                    typeof(KnowledgeV2StrategyRuleRow),
+                    typeof(KnowledgeV2StrategyRuleHistoryRow)
                 })
                 {
                     ExternalOperationLock = state.Sync
@@ -4508,6 +4509,7 @@ internal static int DisableKnowledgeByWithdrawnImageEvidence(
                 EnsurePolicyColumn(state);
                 state.Db.Execute("create index if not exists IX_KnowledgeV2ManualEditRevision_KnowledgeOrder on KnowledgeV2ManualEditRevisionRow(KnowledgeId,CreatedAtTicks,Id)");
                 state.Db.Execute("create index if not exists IX_KnowledgeV2StrategyRule_ShopScope on KnowledgeV2StrategyRuleRow(ShopId,Scope,TargetId,Enabled)");
+                state.Db.Execute("create index if not exists IX_KnowledgeV2StrategyRuleHistory_ShopRuleRevision on KnowledgeV2StrategyRuleHistoryRow(ShopId,RuleId,Revision)");
                 var schema = state.Db.ReadOneRecordStrict<KnowledgeV2MetaRow>(x => x.Key == "schema_version");
                 if (schema != null)
                 {
@@ -4665,6 +4667,28 @@ internal static int DisableKnowledgeByWithdrawnImageEvidence(
             }
         }
 
+        // Immutable, shop-isolated strategy history. Runtime reads never consult this table.
+        internal static List<KnowledgeV2StrategyRuleHistoryRow> LoadStrategyRuleHistory(string seller, string scope, string targetId)
+        {
+            var shop = ResolveShopRequired(seller);
+            if (shop == null || !shop.HasStableSellerId || string.IsNullOrWhiteSpace(shop.ShopId))
+                throw new InvalidOperationException("策略历史读取缺少稳定 ShopId，已拒绝跨店访问。");
+            scope = (scope ?? string.Empty).Trim();
+            targetId = (targetId ?? string.Empty).Trim();
+            var ruleId = AtomicHash(shop.ShopId + "|" + scope + "|" + targetId);
+            var state = GetState(shop);
+            EnsureSchemaInitialized(state);
+            lock (state.Sync)
+            {
+                return state.Db.ReadTableStrict<KnowledgeV2StrategyRuleHistoryRow>()
+                    .Where(x => x != null && string.Equals(x.ShopId, shop.ShopId, StringComparison.Ordinal)
+                        && string.Equals(x.RuleId, ruleId, StringComparison.Ordinal))
+                    .OrderByDescending(x => x.Revision)
+                    .Take(100)
+                    .ToList();
+            }
+        }
+
         // Resolve an unsaved editor draft against the current enabled shop rules.
         // This is read-only: it never writes a revision or changes the runtime snapshot.
         internal static KnowledgeV2ResolvedStrategy PreviewStrategyRule(
@@ -4758,7 +4782,17 @@ internal static int DisableKnowledgeByWithdrawnImageEvidence(
                     PolicyHash = AtomicHash(json ?? string.Empty), Enabled = enabled,
                     UpdatedBy = operatorReference, UpdatedAtTicks = DateTime.UtcNow.Ticks
                 };
-                state.Db.SaveRecordsInTransaction(new List<object> { next });
+                var history = new KnowledgeV2StrategyRuleHistoryRow
+                {
+                    Id = id + ":" + next.Revision.ToString(CultureInfo.InvariantCulture),
+                    ShopId = shop.ShopId, RuleId = id, Scope = scope, TargetId = targetId,
+                    Revision = next.Revision, PolicyJson = next.PolicyJson,
+                    PolicyHash = next.PolicyHash, Enabled = next.Enabled,
+                    UpdatedBy = next.UpdatedBy, UpdatedAtTicks = next.UpdatedAtTicks
+                };
+                // Current state and immutable audit snapshot commit atomically. A
+                // history write failure must never leave an unaudited live policy.
+                state.Db.SaveRecordsInTransaction(new List<object> { next, history });
                 newRevision = next.Revision;
                 return true;
             }
