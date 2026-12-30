@@ -1,7 +1,7 @@
 # Knowledge V2 policy gap audit (2026-12-30)
 
 This note records verified implementation boundaries on successor PR #867 at
-`3498b51a6eddd6d79b6b622a65a7677da5e5ada6`. It is an implementation checklist,
+`779a533a2e0b5d01addd8e3f18a9b89b410300a6`. It is an implementation checklist,
 not a claim that the remaining policy work or real-client acceptance is complete.
 
 ## Verified in the current branch
@@ -44,6 +44,7 @@ not a claim that the remaining policy work or real-client acceptance is complete
   a bulk strategy editor.
 - The compiled Windows fact/scope regression fixture now supplies an explicit ShopId and empty loaded strategy snapshot for legacy semantic-only cases. Production code intentionally fails closed when that snapshot is absent; tests no longer rely on an implicit unscoped default.
 - Standalone FAQ re-evaluation after an unresolved working-memory expansion now carries forward the exact ShopId-scoped strategy snapshot from the original decision. It deliberately drops inherited context but does not lose policy authority; missing snapshots still fail closed.
+- The read-only export self-recall audit now initializes the same immutable ShopId policy snapshot required by production recall/applicability. Its empty per-shop rule set exercises inherited defaults rather than accidentally testing the missing-snapshot fail-closed path.
 - Cross-device cloud sync and end-to-end revision audit remain incomplete.
 
 ## Remaining implementation gates
