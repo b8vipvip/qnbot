@@ -34,6 +34,10 @@ try {
         }
     }
     $queryType = $assembly.GetType('Bot.Knowledge.KnowledgeV2Query', $true)
+    $strategyRuleType = $assembly.GetType('Bot.Knowledge.KnowledgeV2StrategyRule', $true)
+    $strategyListType = [System.Collections.Generic.List``1].MakeGenericType($strategyRuleType)
+    $strategyShop = $queryType.GetProperty('StrategyShopId', [Reflection.BindingFlags]'Instance,Public,NonPublic')
+    $strategyRules = $queryType.GetProperty('StrategyRules', [Reflection.BindingFlags]'Instance,Public,NonPublic')
     $ambiguous = $queryType.GetProperty('RecallBudgetAmbiguous', [Reflection.BindingFlags]'Instance,Public,NonPublic')
     $parse = $semantics.GetMethod('Parse', $flags)
     $applicable = $semantics.GetMethod('IsApplicable', $flags)
@@ -87,6 +91,11 @@ try {
             if ($entry.kind -eq 'title') { $summary.title_questions++ } else { $summary.alias_questions++ }
             $query = $parse.Invoke($null,[object[]]@($entry.text,$null))
             if ($null -eq $query) { $summary.parse_failed++; continue }
+            # Production parses attach one immutable ShopId-scoped strategy snapshot
+            # before recall/applicability. Reproduce that boundary for this offline
+            # audit; an empty rule set means inherit the normal shop defaults.
+            $strategyShop.SetValue($query, 'offline-recall-audit', $null)
+            $strategyRules.SetValue($query, [Activator]::CreateInstance($strategyListType), $null)
             $indices = $recall.Invoke($null,[object[]]@('', $snapshot, $query))
             $isRecalled = $indices.Contains($i)
             if ($isRecalled) { $summary.reference_in_recall++ }
