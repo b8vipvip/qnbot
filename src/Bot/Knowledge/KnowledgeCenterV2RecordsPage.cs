@@ -2002,6 +2002,99 @@ namespace Bot.Knowledge
             load();
 
             var buttons = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 16, 0, 0) };
+            var historyButton = new Button { Content = "历史版本/回滚", MinWidth = 112, MinHeight = 32, Margin = new Thickness(4) };
+            historyButton.Click += delegate
+            {
+                var historyScope = (scope.SelectedItem as ComboBoxItem).Tag as string;
+                var historyTarget = historyScope == "shop_default" ? string.Empty : target.Text.Trim();
+                if (historyScope != "shop_default" && historyTarget.Length == 0)
+                {
+                    MessageBox.Show(dialog, "商品或分类策略必须填写精确目标 ID。", "策略历史", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    return;
+                }
+                List<KnowledgeV2StrategyRuleHistoryRow> history;
+                try { history = InShop(() => KnowledgeEngineV2Repository.LoadStrategyRuleHistory(_seller, historyScope, historyTarget)); }
+                catch (Exception ex)
+                {
+                    MessageBox.Show(dialog, "读取策略历史失败：" + ex.Message, "策略历史", MessageBoxButton.OK, MessageBoxImage.Error);
+                    return;
+                }
+                var historyWindow = new Window
+                {
+                    Owner = dialog, Title = "策略历史版本 · " + historyScope,
+                    Width = 660, Height = 440, MinWidth = 560, MinHeight = 320,
+                    WindowStartupLocation = WindowStartupLocation.CenterOwner
+                };
+                KnowledgeV2ControlStyle.ApplyWorkspaceWindow(historyWindow);
+                var historyPanel = new DockPanel { Margin = new Thickness(14) };
+                var historyList = new ListBox { MinHeight = 220 };
+                foreach (var entry in history)
+                {
+                    var when = string.Empty;
+                    try { when = new DateTime(entry.UpdatedAtTicks, DateTimeKind.Utc).ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss"); }
+                    catch { when = "时间不可用"; }
+                    var stateLabel = entry.Enabled ? "启用" : "停用";
+                    historyList.Items.Add(new ListBoxItem
+                    {
+                        Tag = entry,
+                        Content = "revision " + entry.Revision + " · " + stateLabel + " · " + when
+                            + " · 操作人：" + (entry.UpdatedBy ?? "(未记录)")
+                    });
+                }
+                if (historyList.Items.Count > 0) historyList.SelectedIndex = 0;
+                DockPanel.SetDock(historyList, Dock.Top);
+                historyPanel.Children.Add(historyList);
+                var note = new TextBlock
+                {
+                    Text = "历史快照只读。回滚不会删除历史，而是以当前版本号为 CAS 基准创建一个新的 revision；并发版本变化时会拒绝回滚。",
+                    TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 10, 0, 10)
+                };
+                DockPanel.SetDock(note, Dock.Top);
+                historyPanel.Children.Add(note);
+                var historyButtons = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right };
+                var restore = Btn("恢复所选版本", 112);
+                restore.IsEnabled = historyList.Items.Count > 0;
+                restore.Click += delegate
+                {
+                    var selectedItem = historyList.SelectedItem as ListBoxItem;
+                    var selectedHistory = selectedItem == null ? null : selectedItem.Tag as KnowledgeV2StrategyRuleHistoryRow;
+                    if (selectedHistory == null) return;
+                    if (string.IsNullOrWhiteSpace(operatorRef.Text))
+                    {
+                        MessageBox.Show(historyWindow, "请先填写操作审计标识，再执行回滚。", "策略回滚", MessageBoxButton.OK, MessageBoxImage.Warning);
+                        return;
+                    }
+                    if (MessageBox.Show(historyWindow,
+                        "确认将历史 revision " + selectedHistory.Revision + " 恢复为新版本？\n当前预期版本：revision " + expectedRevision
+                        + "\n回滚会保留全部历史，并创建新的 revision。",
+                        "确认策略回滚", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
+                    long restoredRevision = 0; string restoreReason = string.Empty; bool restored;
+                    try
+                    {
+                        restored = InShop(() => KnowledgeEngineV2Repository.TryRestoreStrategyRuleRevision(
+                            _seller, historyScope, historyTarget, selectedHistory.Revision, expectedRevision,
+                            operatorRef.Text.Trim(), out restoredRevision, out restoreReason));
+                    }
+                    catch (Exception ex) { restored = false; restoreReason = ex.Message; }
+                    if (!restored)
+                    {
+                        MessageBox.Show(historyWindow, "回滚失败：" + restoreReason, "策略回滚", MessageBoxButton.OK, MessageBoxImage.Error);
+                        return;
+                    }
+                    MessageBox.Show(historyWindow, "已恢复历史配置，新 revision：" + restoredRevision, "策略回滚", MessageBoxButton.OK, MessageBoxImage.Information);
+                    historyWindow.DialogResult = true;
+                    dialog.DialogResult = true;
+                };
+                var closeHistory = Btn("关闭", 76);
+                closeHistory.Click += delegate { historyWindow.Close(); };
+                historyButtons.Children.Add(restore); historyButtons.Children.Add(closeHistory);
+                DockPanel.SetDock(historyButtons, Dock.Bottom);
+                historyPanel.Children.Add(historyButtons);
+                historyWindow.Content = historyPanel;
+                historyWindow.ShowDialog();
+            };
+            buttons.Children.Add(historyButton);
+
             var preview = new Button { Content = "预览生效策略", MinWidth = 112, MinHeight = 32, Margin = new Thickness(4) };
             preview.Click += delegate
             {
