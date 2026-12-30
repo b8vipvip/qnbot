@@ -1218,6 +1218,16 @@ namespace Bot.Knowledge
             var buyerMessage = GetBuyerAuthoredQuestion(query, query.UserOriginal);
             if (KnowledgeEngineV2Semantics.IsContextDependent(buyerMessage)) return false;
             var standalone = KnowledgeEngineV2Semantics.Parse(buyerMessage, null);
+            if (standalone != null)
+            {
+                // Re-evaluate the buyer-authored question without inherited context,
+                // but retain the exact ShopId-scoped policy snapshot already loaded
+                // for this decision. Parsing with null memory must not erase policy
+                // authority and turn an otherwise safe standalone FAQ into a block.
+                standalone.StrategyShopId = query.StrategyShopId;
+                standalone.StrategyRules = query.StrategyRules;
+                standalone.StrategyRulesLoadError = query.StrategyRulesLoadError;
+            }
             string applicabilityReason;
             return standalone != null
                 && KnowledgeEngineV2Semantics.IsApplicable(record, standalone, out applicabilityReason)
