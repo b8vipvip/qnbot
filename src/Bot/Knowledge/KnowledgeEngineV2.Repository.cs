@@ -3437,6 +3437,15 @@ namespace Bot.Knowledge
         // A received revision can supply provenance to a current projection
         // only if its committed snapshot exactly matches the local parent.
         // Do not replay it onto the active corpus or revive compacted history.
+        private static bool StrategyPolicySnapshotValid(string json, string scope, string targetId)
+        {
+            var policy = KnowledgeV2PolicyJson.Deserialize(json);
+            return policy != null && policy.IsValid()
+                && string.Equals(string.IsNullOrEmpty(policy.StrategyScope) ? "shop_default" : policy.StrategyScope,
+                    scope, StringComparison.Ordinal)
+                && string.Equals(policy.StrategyTargetId ?? string.Empty, targetId ?? string.Empty, StringComparison.Ordinal);
+        }
+
         private static string StrategySyncCheckpointKey(string scope)
         {
             return "strategy_sync:" + AtomicHash(scope ?? string.Empty);
@@ -3455,8 +3464,8 @@ namespace Bot.Knowledge
                 var epoch = (string)checkpoint["epoch"] ?? string.Empty;
                 var ackPrefix = key + ":ack:";
                 var rows = state.Db.Select(typeof(KnowledgeV2StrategyRuleHistoryRow),
-                    "where not exists (select 1 from KnowledgeV2MetaRow m where m.Key = ? || KnowledgeV2StrategyRuleHistoryRow.Id and m.Value = ?) order by Id limit 20",
-                    ackPrefix, epoch).OfType<KnowledgeV2StrategyRuleHistoryRow>().ToList();
+                    "where ShopId = ? and not exists (select 1 from KnowledgeV2MetaRow m where m.Key = ? || KnowledgeV2StrategyRuleHistoryRow.Id and m.Value = ?) order by Id limit 20",
+                    shopId, ackPrefix, epoch).OfType<KnowledgeV2StrategyRuleHistoryRow>().ToList();
                 return new JObject
                 {
                     ["epoch"] = epoch,
@@ -3512,6 +3521,7 @@ namespace Bot.Knowledge
                     if (row == null || string.IsNullOrWhiteSpace(row.Id) || string.IsNullOrWhiteSpace(row.RuleId)
                         || row.Revision <= 0 || row.UpdatedAtTicks <= 0 || row.UpdatedAtTicks > DateTime.MaxValue.Ticks
                         || row.PolicyJson == null || !string.Equals(row.PolicyHash, AtomicHash(row.PolicyJson), StringComparison.Ordinal)
+                        || !StrategyPolicySnapshotValid(row.PolicyJson, row.Scope, row.TargetId)
                         || (row.Scope != "shop_default" && row.Scope != "product" && row.Scope != "category")
                         || (row.Scope == "shop_default" ? !string.IsNullOrEmpty(row.TargetId)
                             : string.IsNullOrWhiteSpace(row.TargetId) || row.TargetId.Length > 160)
