@@ -131,6 +131,21 @@ namespace Bot.Knowledge
             return warnings;
         }
 
+        // Explicit per-record floors override shop-wide defaults; absent values
+        // inherit them. The caller still applies independent semantic, conflict,
+        // risk, identity and physical-send gates.
+        internal static double EffectiveMinSemanticScore(KnowledgeV2RecordPolicy policy, double fallback)
+        {
+            return policy != null && policy.MinSemanticScore.HasValue
+                ? policy.MinSemanticScore.Value : fallback;
+        }
+
+        internal static double EffectiveMinConfidence(KnowledgeV2RecordPolicy policy, double fallback)
+        {
+            return policy != null && policy.MinConfidence.HasValue
+                ? policy.MinConfidence.Value : fallback;
+        }
+
         internal static string ScoreRejectionReason(KnowledgeV2RecordPolicy policy, double score, double confidence)
         {
             if (policy == null) return string.Empty;
