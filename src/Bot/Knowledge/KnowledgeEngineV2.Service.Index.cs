@@ -1242,7 +1242,9 @@ namespace Bot.Knowledge
                 && ShopReceptionPolicy.IsQuarantined(seller, record.Id, record.Title, record.Answer))
                 return false;
             string applicabilityReason;
-            if (!KnowledgeEngineV2Semantics.IsApplicable(record, query, out applicabilityReason))
+            // Conflict witnesses must remain visible even when their own record policy
+            // prohibits automatic replies; only hard scope/identity checks apply.
+            if (!KnowledgeEngineV2Semantics.IsApplicableForConflict(record, query, out applicabilityReason))
                 return false;
 
             var buyerOriginal = GetBuyerAuthoredQuestion(query, query.Original).Trim();
