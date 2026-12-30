@@ -1319,6 +1319,17 @@ def test_record_policy_thresholds_override_shop_defaults_across_decision_paths()
     assert "resolvedStrategy.Revision" in public
 
 
+def test_general_default_leaves_nullable_flags_unset_for_inheritance():
+    policy = read("src/Bot/Knowledge/KnowledgeV2RecordPolicy.cs")
+    resolver = read("src/Bot/Knowledge/KnowledgeV2StrategyResolver.cs")
+    general_default = policy.split("public static KnowledgeV2RecordPolicy GeneralDefault()", 1)[1]
+    general_default = general_default.split("internal static class KnowledgeV2PolicyJson", 1)[0]
+    assert "AllowSemanticMatch = true" not in general_default
+    assert "AllowContextInheritance = true" not in general_default
+    assert "if (source.AllowSemanticMatch.HasValue)" in resolver
+    assert "if (source.AllowContextInheritance.HasValue)" in resolver
+
+
 def test_shop_and_scoped_policies_gate_recall_and_candidate_scoring():
     models = read("src/Bot/Knowledge/KnowledgeEngineV2.Models.cs")
     policy = read("src/Bot/Knowledge/KnowledgeV2RecordPolicy.cs")
