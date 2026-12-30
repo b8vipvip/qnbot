@@ -794,6 +794,7 @@ for ($i = 0; $i -lt 117; $i++) {
 }
 $buyerPriceRecords.Add($unrelatedConflictB)
 $expandedPriceQuery = $parse.Invoke($null, [object[]]@('【买家当前消息是对上一条未解决问题的省略补充或催问】主问题：人工 后续片段：多少钱', $null))
+Set-TestStrategySnapshot $expandedPriceQuery
 $expandedPriceQuery.Intent = 'price'
 $expandedPriceQuery.Predicate = 'price'
 $expandedPriceQuery.UserOriginal = '多少钱'
