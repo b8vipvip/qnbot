@@ -203,6 +203,54 @@ namespace Bot.ChromeNs
             return selected;
         }
 
+        // Explicit policy requires current, same-scope ledger evidence rather than
+        // a heuristic last-order fallback. Verify again after generation before use.
+        internal static bool TryConfirmKnowledgePolicyOrder(string shopKey, string seller, string buyer,
+            CommerceContextSnapshot commerce, string buyerQuestion, out string itemId)
+        {
+            itemId = string.Empty;
+            if (string.IsNullOrWhiteSpace(shopKey) || string.IsNullOrWhiteSpace(seller)
+                || string.IsNullOrWhiteSpace(buyer) || commerce == null || !commerce.HasStructuredOrder
+                || string.IsNullOrWhiteSpace(commerce.OrderId)
+                || !string.Equals(commerce.Seller, seller, StringComparison.OrdinalIgnoreCase)
+                || !string.Equals(commerce.Buyer, buyer, StringComparison.OrdinalIgnoreCase)) return false;
+            var signals = (commerce.SelectionReason ?? string.Empty).Split(';')[0].Split('+');
+            try
+            {
+                var rows = (OrderGuidanceDeliveryGuard.GetRecentOrderSnapshots(seller, buyer, 20, shopKey)
+                    ?? new List<OrderSnapshot>()).Where(x => x != null
+                        && !string.IsNullOrWhiteSpace(x.OrderId)
+                        && string.Equals(x.ShopKey, shopKey, StringComparison.Ordinal)
+                        && string.Equals(x.Seller, seller, StringComparison.OrdinalIgnoreCase)
+                        && string.Equals(x.Buyer, buyer, StringComparison.OrdinalIgnoreCase))
+                    .GroupBy(x => x.OrderId, StringComparer.Ordinal)
+                    .Select(g => g.OrderByDescending(x => x.EventTime).ThenByDescending(x => x.DetectedAt).First()).ToList();
+                var order = rows.SingleOrDefault(x => string.Equals(x.OrderId, commerce.OrderId, StringComparison.Ordinal));
+                if (order == null || !string.Equals(order.ItemId ?? "", commerce.ItemId ?? "", StringComparison.Ordinal)
+                    || !string.Equals(order.SkuId ?? "", commerce.SkuId ?? "", StringComparison.Ordinal)
+                    || !string.Equals(order.TradeStatus ?? "", commerce.TradeStatus ?? "", StringComparison.Ordinal)
+                    || order.IsPaid != commerce.IsPaid || order.EventType.ToString() != commerce.OrderEventType
+                    || (order.EventTime == DateTime.MinValue ? order.DetectedAt : order.EventTime) != commerce.EvidenceTime) return false;
+                Func<string, bool> currentHasId = id => !string.IsNullOrWhiteSpace(id) && id.Length >= 3
+                    && Regex.IsMatch(buyerQuestion ?? "", @"(?<![A-Za-z0-9])" + Regex.Escape(id) + @"(?![A-Za-z0-9])",
+                        RegexOptions.CultureInvariant);
+                var exactOrder = signals.Contains("current_order_id", StringComparer.Ordinal)
+                    && currentHasId(order.OrderId) && rows.Count(x => currentHasId(x.OrderId)) == 1;
+                var uniqueItem = signals.Contains("current_item_id", StringComparer.Ordinal)
+                    && currentHasId(order.ItemId) && rows.Count(x => currentHasId(x.ItemId)) == 1;
+                var uniqueSku = signals.Contains("current_sku_id", StringComparer.Ordinal)
+                    && currentHasId(order.SkuId) && rows.Count(x => currentHasId(x.SkuId)) == 1;
+                if (!exactOrder && !uniqueItem && !uniqueSku) return false;
+                itemId = Bot.Knowledge.KnowledgeEngineV2Semantics.NormalizeProductIds(new[] { order.ItemId }).FirstOrDefault() ?? "";
+                return true;
+            }
+            catch (Exception ex)
+            {
+                Log.ErrorWithMaxCount("知识策略订单证据校验失败：" + ex.GetType().Name, 5);
+                return false;
+            }
+        }
+
         private static bool ContainsSignal(string haystack, string needle, int minLength)
         {
             if (string.IsNullOrWhiteSpace(haystack) || string.IsNullOrWhiteSpace(needle)) return false;

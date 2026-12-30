@@ -87,3 +87,38 @@ def test_safety_checks_use_the_current_buyer_turn_not_context_expansion():
     assert "GetBuyerAuthoredMessage(query, query.Original)" in service
     assert "KnowledgeEngineV2Semantics.IsHighRisk(GetBuyerAuthoredMessage(parent, parent.Original))" in service
     assert "KnowledgeEngineV2Semantics.IsHighRisk(\n                    GetBuyerAuthoredMessage(query, message))" in service
+
+
+def test_unresolved_memory_keeps_independently_grounded_semantic_paraphrases():
+    service = read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Public.cs")
+    helper = service[
+        service.index("private static bool HasSafeIndependentQuestionForSimilarDirect"):
+        service.index("private static bool IsStrongManualReviewedSimilarMatch")
+    ]
+    for token in (
+        "string.IsNullOrWhiteSpace(query.WorkingMemoryReason)",
+        "query.ProductEvidenceConflict",
+        "query.ObjectEvidenceConflict",
+        "query.RecallBudgetAmbiguous",
+        "HasResolvedContextScope(query)",
+        "string.IsNullOrWhiteSpace(query.UserOriginal)",
+        "IsContextDependent(buyerMessage)",
+        "KnowledgeEngineV2Semantics.Parse(buyerMessage, null)",
+        "IsApplicable(record, standalone, out applicabilityReason)",
+        "IsSafeUnscopedSemanticAnswer(standalone, buyerMessage, record)",
+    ):
+        assert token in helper
+    assert service.count("&& !HasSafeIndependentQuestionForSimilarDirect(query, match.Record)") == 3
+
+
+def test_selected_row_policy_bulk_edit_never_widens_to_full_filter():
+    ui = read("src/Bot/Knowledge/KnowledgeCenterV2RecordsPage.cs")
+    assert "SelectionMode = DataGridSelectionMode.Extended" in ui
+    assert "selectedBulkMenuItem.Click += delegate { BulkEditCurrentResults(true); };" in ui
+    assert "BulkEditCurrentResults(false);" in ui
+    assert "scope = _grid.SelectedItems.OfType<KnowledgeV2Record>().Where(x => _view.Contains(x));" in ui
+    assert "当前筛选列表中明确选中的行" in ui
+    assert "if (targetRecords.Count == 0)" in ui
+    assert "var expected = targetRecords.ToDictionary(x => x.Id," in ui
+    assert "warningsByRecord = targetRecords.Select" in ui
+    assert "TryUpdateEditorRecordPolicies(_seller, expected, nextPolicy)" in ui

@@ -1244,6 +1244,29 @@ namespace Bot.ChromeNs
             return false;
         }
 
+        // Independent image verification for opt-in knowledge scopes. No paid
+        // order is required unless the record separately requests order evidence.
+        internal static bool TryConfirmKnowledgePolicyImage(string shopKey, string seller, string buyer,
+            string expectedMessageKey, string expectedKnowledgeId)
+        {
+            if (string.IsNullOrWhiteSpace(shopKey) || string.IsNullOrWhiteSpace(seller)
+                || string.IsNullOrWhiteSpace(buyer) || string.IsNullOrWhiteSpace(expectedMessageKey)
+                || string.IsNullOrWhiteSpace(expectedKnowledgeId)) return false;
+            try
+            {
+                var image = RecentVisualContextService.GetLatestImageObservation(shopKey, seller, buyer);
+                return image != null
+                    && string.Equals(image.MessageKey, expectedMessageKey, StringComparison.Ordinal)
+                    && string.Equals(image.MatchedImageKnowledgeId, expectedKnowledgeId, StringComparison.Ordinal)
+                    && IsImageKnowledgeMatchStillValid(shopKey, seller, image);
+            }
+            catch (Exception ex)
+            {
+                Log.ErrorWithMaxCount("知识策略图片证据校验失败：" + ex.GetType().Name, 5);
+                return false;
+            }
+        }
+
         private static bool IsImageKnowledgeMatchStillValid(
             string shopKey, string seller, VisualKnowledgeObservationEntity image)
         {

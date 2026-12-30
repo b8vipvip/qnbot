@@ -828,12 +828,26 @@ namespace Bot.Knowledge
 
         public static bool IsApplicable(KnowledgeV2Record record, KnowledgeV2Query query, out string reason)
         {
+            return IsApplicableCore(record, query, true, out reason);
+        }
+
+        // A manual-only record is not an automated answer source, but its
+        // applicable contradictions still prohibit misleading automatic answers.
+        internal static bool IsApplicableForConflict(KnowledgeV2Record record, KnowledgeV2Query query, out string reason)
+        {
+            return IsApplicableCore(record, query, false, out reason);
+        }
+
+        private static bool IsApplicableCore(KnowledgeV2Record record, KnowledgeV2Query query, bool forAutomaticUse, out string reason)
+        {
             reason = string.Empty;
             if (record == null || query == null)
             {
                 reason = "知识或查询为空";
                 return false;
             }
+
+            if (forAutomaticUse && !KnowledgeV2RecordPolicy.AllowsAutomaticUse(record, query, out reason)) return false;
 
             // ProductIds is a structured product scope as well as a recall key.
             // A buyer may identify a product by name without supplying its numeric ID,

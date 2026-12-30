@@ -521,7 +521,7 @@ namespace Bot.Knowledge
         internal static string AtomicApplicabilitySignature(KnowledgeV2Record record)
         {
             if (record == null) return "";
-            return AtomicHash(JsonConvert.SerializeObject(new
+            var signature = JsonConvert.SerializeObject(new
             {
                 record.Id, record.Title, record.Type, record.Subject, record.Intent, record.Predicate,
                 record.Entities, record.Aliases, record.Conditions, record.RequiredContext, record.Exclusions,
@@ -529,7 +529,10 @@ namespace Bot.Knowledge
                 record.EvidenceOrderRefs, record.RiskLevel, record.SourceId, record.SourceType,
                 record.Authority, record.Confidence,
                 record.Enabled, record.Status
-            }, Formatting.None));
+            }, Formatting.None);
+            if (record.Policy != null)
+                signature += "|policy=" + KnowledgeV2PolicyJson.Serialize(record.Policy);
+            return AtomicHash(signature);
         }
 
         // Explicitly restoring a historical value is a new operator correction,
@@ -986,6 +989,18 @@ namespace Bot.Knowledge
         internal static bool TryUpdateEditorRecords(string seller, IDictionary<string, string> expected,
             string type, string riskLevel, string status = null)
         {
+            return TryUpdateEditorRecordsCore(seller, expected, type, riskLevel, status, null);
+        }
+
+        internal static bool TryUpdateEditorRecordPolicies(string seller, IDictionary<string, string> expected,
+            KnowledgeV2RecordPolicy policy)
+        {
+            return policy != null && TryUpdateEditorRecordsCore(seller, expected, "", "", null, policy);
+        }
+
+        private static bool TryUpdateEditorRecordsCore(string seller, IDictionary<string, string> expected,
+            string type, string riskLevel, string status, KnowledgeV2RecordPolicy policy)
+        {
             if (expected == null || expected.Count == 0) return false;
             type = (type ?? string.Empty).Trim();
             riskLevel = (riskLevel ?? string.Empty).Trim().ToLowerInvariant();
@@ -997,7 +1012,8 @@ namespace Bot.Knowledge
             }, StringComparer.Ordinal);
             var allowedRisks = new HashSet<string>(new[] { "normal", "low", "medium", "high", "critical" }, StringComparer.Ordinal);
             var allowedStatuses = new HashSet<string>(new[] { "active", "disabled" }, StringComparer.Ordinal);
-            if (type.Length == 0 && riskLevel.Length == 0 && status.Length == 0) return false;
+            if (type.Length == 0 && riskLevel.Length == 0 && status.Length == 0 && policy == null) return false;
+            if (policy != null && !policy.IsValid()) return false;
             if (type.Length > 0 && !allowedTypes.Contains(type)) return false;
             if (riskLevel.Length > 0 && !allowedRisks.Contains(riskLevel)) return false;
             if (status.Length > 0 && !allowedStatuses.Contains(status)) return false;
@@ -1041,6 +1057,7 @@ namespace Bot.Knowledge
                         record.Type = "business_fact";
                     if (type.Length > 0) record.Type = type;
                     if (riskLevel.Length > 0) record.RiskLevel = riskLevel;
+                    if (policy != null) record.Policy = KnowledgeV2RecordPolicy.Copy(policy);
                     if (status == "active")
                     {
                         record.Enabled = true;
@@ -2497,7 +2514,6 @@ namespace Bot.Knowledge
                     || string.Equals(snapshot.Status, "disabled", StringComparison.OrdinalIgnoreCase)
                     || string.Equals(snapshot.Status, "deleted", StringComparison.OrdinalIgnoreCase)))
                     continue;
-
                 if (!string.IsNullOrWhiteSpace(snapshot.SourceId))
                     index.SourceIds.Add(snapshot.SourceId);
                 foreach (var variant in new[] { snapshot.Title }
@@ -4149,7 +4165,7 @@ internal static int DisableKnowledgeByWithdrawnImageEvidence(
                 replacementRows.Add(new KnowledgeV2MetaRow
                 {
                     Key = "schema_version",
-                    Value = KnowledgeEngineV2Constants.SchemaVersion.ToString()
+                    Value = KnowledgeEngineV2Constants.DatabaseSchemaVersion.ToString()
                 });
                 // Full-package imports are destructive replacements too. Keep the old
                 // corpus visible until every imported row and its schema marker commit.
@@ -4163,8 +4179,8 @@ internal static int DisableKnowledgeByWithdrawnImageEvidence(
 
         internal static string ComputeCloudSyncFingerprint(IEnumerable<KnowledgeV2Record> records)
         {
-            var projection=(records??Enumerable.Empty<KnowledgeV2Record>())
-                .Where(x=>x!=null)
+            var source=(records??Enumerable.Empty<KnowledgeV2Record>()).Where(x=>x!=null).ToList();
+            var projection=source
                 .Select(x=>new
                 {
                     Id=x.Id??string.Empty,
@@ -4200,6 +4216,13 @@ internal static int DisableKnowledgeByWithdrawnImageEvidence(
             // The FAQ content hash intentionally removes punctuation, whitespace and case.
             // CAS must compare lossless persisted data, including IDs, conditions and exact answers.
             var json = JsonConvert.SerializeObject(projection, Formatting.None);
+            // Preserve the exact legacy hash for records without a configured
+            // policy. Include a deterministic, ID-bound sidecar only when needed.
+            var policies = source.Where(x => x.Policy != null)
+                .OrderBy(x => x.Id ?? string.Empty, StringComparer.Ordinal)
+                .Select(x => new { Id = x.Id ?? string.Empty, Policy = x.Policy }).ToList();
+            if (policies.Count != 0)
+                json += "\n" + JsonConvert.SerializeObject(policies, Formatting.None);
             using (var sha = SHA256.Create())
             {
                 return BitConverter.ToString(sha.ComputeHash(Encoding.UTF8.GetBytes(json)))
@@ -4318,7 +4341,7 @@ internal static int DisableKnowledgeByWithdrawnImageEvidence(
                 replacementRows.Add(new KnowledgeV2MetaRow
                 {
                     Key = "schema_version",
-                    Value = KnowledgeEngineV2Constants.SchemaVersion.ToString()
+                    Value = KnowledgeEngineV2Constants.DatabaseSchemaVersion.ToString()
                 });
                 var receipt = RemoteMutationReceipt(operationReceipt, "conflict_resolve");
                 if (receipt != null) replacementRows.Add(receipt);
@@ -4481,6 +4504,7 @@ internal static int DisableKnowledgeByWithdrawnImageEvidence(
             lock (state.Sync)
             {
                 EnsureEvidenceColumns(state);
+                EnsurePolicyColumn(state);
                 state.Db.Execute("create index if not exists IX_KnowledgeV2ManualEditRevision_KnowledgeOrder on KnowledgeV2ManualEditRevisionRow(KnowledgeId,CreatedAtTicks,Id)");
                 var schema = state.Db.ReadOneRecordStrict<KnowledgeV2MetaRow>(x => x.Key == "schema_version");
                 if (schema != null)
@@ -4488,22 +4512,21 @@ internal static int DisableKnowledgeByWithdrawnImageEvidence(
                     int currentVersion;
                     if (!int.TryParse(schema.Value, out currentVersion) || currentVersion < 1)
                         throw new InvalidOperationException("Knowledge V2 schema_version 损坏，已停止写入以避免覆盖未知数据。");
-                    if (currentVersion > KnowledgeEngineV2Constants.SchemaVersion)
+                    if (currentVersion > KnowledgeEngineV2Constants.DatabaseSchemaVersion)
                         throw new InvalidOperationException("当前客户端不支持更高版本的 Knowledge V2 数据库，请先升级客户端。");
-                    if (currentVersion == KnowledgeEngineV2Constants.SchemaVersion)
+                    if (currentVersion == KnowledgeEngineV2Constants.DatabaseSchemaVersion)
                     {
                         EnsureV2CandidateStatesNormalized(state);
                         return;
                     }
                 }
-
                 // Knowledge Engine V2 is the only knowledge store. A new or older V2
                 // database is initialized/upgraded in place; no external FAQ store,
                 // legacy DTO, migration, mirror or fallback is read here.
                 state.Db.SaveOneRecord(new KnowledgeV2MetaRow
                 {
                     Key = "schema_version",
-                    Value = KnowledgeEngineV2Constants.SchemaVersion.ToString()
+                    Value = KnowledgeEngineV2Constants.DatabaseSchemaVersion.ToString()
                 });
                 EnsureV2CandidateStatesNormalized(state);
             }
@@ -4527,6 +4550,17 @@ internal static int DisableKnowledgeByWithdrawnImageEvidence(
                     if ((ex.Message ?? string.Empty).IndexOf("duplicate column name", StringComparison.OrdinalIgnoreCase) < 0)
                         throw;
                 }
+            }
+        }
+
+
+        private static void EnsurePolicyColumn(RepositoryState state)
+        {
+            try { state.Db.Execute("alter table KnowledgeV2RecordRow add column PolicyJson text"); }
+            catch (Exception ex)
+            {
+                if ((ex.Message ?? string.Empty).IndexOf("duplicate column name", StringComparison.OrdinalIgnoreCase) < 0)
+                    throw;
             }
         }
 
@@ -4607,6 +4641,8 @@ internal static int DisableKnowledgeByWithdrawnImageEvidence(
 
         private static void NormalizeForSave(KnowledgeV2Record record)
         {
+            if (record.Policy != null && !record.Policy.IsValid())
+                throw new InvalidOperationException("知识策略无效，请在知识中心重新配置。");
             if (string.IsNullOrWhiteSpace(record.Id)) record.Id = Guid.NewGuid().ToString("N");
             record.Type = KnowledgeEngineV2Semantics.NormalizeType(record.Type);
             record.Intent = KnowledgeEngineV2Semantics.NormalizeIntent(record.Intent);
@@ -4678,6 +4714,7 @@ internal static int DisableKnowledgeByWithdrawnImageEvidence(
                 EvidenceImageKnowledgeIdsJson = JsonConvert.SerializeObject(record.EvidenceImageKnowledgeIds ?? new List<string>()),
                 EvidenceImageMessageRefsJson = JsonConvert.SerializeObject(record.EvidenceImageMessageRefs ?? new List<string>()),
                 EvidenceOrderRefsJson = JsonConvert.SerializeObject(record.EvidenceOrderRefs ?? new List<string>()),
+                PolicyJson = KnowledgeV2PolicyJson.Serialize(record.Policy),
                 RiskLevel = record.RiskLevel,
                 SourceType = record.SourceType,
                 SourceId = record.SourceId,
@@ -4733,6 +4770,7 @@ internal static int DisableKnowledgeByWithdrawnImageEvidence(
                 EvidenceImageKnowledgeIds = ParseList(row.EvidenceImageKnowledgeIdsJson),
                 EvidenceImageMessageRefs = ParseList(row.EvidenceImageMessageRefsJson),
                 EvidenceOrderRefs = ParseList(row.EvidenceOrderRefsJson),
+                Policy = KnowledgeV2PolicyJson.Deserialize(row.PolicyJson),
                 RiskLevel = row.RiskLevel,
                 SourceType = row.SourceType,
                 SourceId = row.SourceId,

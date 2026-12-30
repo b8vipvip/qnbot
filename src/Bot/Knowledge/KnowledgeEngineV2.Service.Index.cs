@@ -695,7 +695,7 @@ namespace Bot.Knowledge
                     if (atoms == null || !atoms.TryGetValue(lookupKey, out values)
                         || values.All(claim.Value.Contains)) continue;
                     string reason;
-                    if (!KnowledgeEngineV2Semantics.IsApplicable(record, query, out reason)
+                    if (!KnowledgeEngineV2Semantics.IsApplicableForConflict(record, query, out reason)
                         || !UnboundTopicCompatible(claim.Key, record, selected, query)) continue;
                     if (selected != null && KnowledgeEngineV2Semantics.AreConditionScopesProvablyDisjoint(selected, record))
                         continue;
@@ -942,6 +942,9 @@ namespace Bot.Knowledge
             // Do not consume the lexical budget with wrong-product results
             // before checking applicability. Retain votes for final tie-breaking.
             foreach (var item in gramVotes) result.Add(item.Key);
+            // Hydrate only opt-in evidence before applicability pruning; otherwise
+            // valid scoped candidates disappear when the corpus exceeds the budget.
+            if (query.PolicyEvidenceLoader != null) query.PolicyEvidenceLoader(result);
             query.RecallBudgetAmbiguous = false;
             if (result.Count > 96)
             {
@@ -1182,6 +1185,12 @@ namespace Bot.Knowledge
             var score = Clamp(predicate * 0.34 + entity * 0.25 + intent * 0.17 + alias * 0.16 + confidence * 0.08);
             if (alias >= 0.98) score = Math.Max(score, 0.97);
             else if (predicate >= 0.99 && entity >= 0.66 && intent >= 0.99) score = Math.Max(score, 0.89);
+            var policyScoreReason = KnowledgeV2RecordPolicy.ScoreRejectionReason(record.Policy, score, confidence);
+            if (policyScoreReason.Length != 0)
+            {
+                if (query.PolicyScoreRejectionObserver != null) query.PolicyScoreRejectionObserver(policyScoreReason);
+                return null;
+            }
             return new KnowledgeV2Match
             {
                 Record = record,
@@ -1233,7 +1242,9 @@ namespace Bot.Knowledge
                 && ShopReceptionPolicy.IsQuarantined(seller, record.Id, record.Title, record.Answer))
                 return false;
             string applicabilityReason;
-            if (!KnowledgeEngineV2Semantics.IsApplicable(record, query, out applicabilityReason))
+            // Conflict witnesses must remain visible even when their own record policy
+            // prohibits automatic replies; only hard scope/identity checks apply.
+            if (!KnowledgeEngineV2Semantics.IsApplicableForConflict(record, query, out applicabilityReason))
                 return false;
 
             var buyerOriginal = GetBuyerAuthoredQuestion(query, query.Original).Trim();

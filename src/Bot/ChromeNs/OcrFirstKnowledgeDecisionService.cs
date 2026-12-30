@@ -241,7 +241,8 @@ namespace Bot.ChromeNs
                             task.BuyerNick,
                             question,
                             evidenceText,
-                            evidenceSubject, commerceAuthority == null ? null : commerceAuthority.CommerceContext, ocr.Text);
+                            evidenceSubject, commerceAuthority == null ? null : commerceAuthority.CommerceContext, ocr.Text,
+                            null, null, task.MessageKey, imageKnowledgeMatch.KnowledgeId);
                     cancellationToken.ThrowIfCancellationRequested();
 
                     // Structured orders always require the shared commerce authority.

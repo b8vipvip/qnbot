@@ -1,0 +1,177 @@
+using Newtonsoft.Json;
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Newtonsoft.Json.Linq;
+
+namespace Bot.Knowledge
+{
+    // Null values mean "not configured"; they never imply a hidden business restriction.
+    // ShopId/buyer/session identity and physical send validation remain platform boundaries.
+    public sealed class KnowledgeV2RecordPolicy
+    {
+        public int Version { get; set; }
+        public string Scope { get; set; }
+        public bool? RequireManualReview { get; set; }
+        public bool? AllowAutoDirectReply { get; set; }
+        public bool? AllowSemanticMatch { get; set; }
+        public bool? AllowContextInheritance { get; set; }
+        public string RiskLevel { get; set; }
+        public string ConflictAction { get; set; }
+        public string StrategyScope { get; set; }
+        public string StrategyTargetId { get; set; }
+        public bool? RequireProductMatch { get; set; }
+        public bool? RequireOrderMatch { get; set; }
+        public bool? RequireConditions { get; set; }
+        public bool? RequireImageEvidence { get; set; }
+        [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
+        public List<string> RequiredImageKnowledgeIds { get; set; }
+        public double? MinSemanticScore { get; set; }
+        public double? MinConfidence { get; set; }
+
+        [JsonExtensionData]
+        internal IDictionary<string, JToken> UnknownFields { get; set; }
+
+        internal bool IsValid()
+        {
+            return Version == 1 && (string.IsNullOrEmpty(Scope) || Scope == "general")
+                && (string.IsNullOrEmpty(StrategyScope) || StrategyScope == "shop_default")
+                && string.IsNullOrEmpty(StrategyTargetId) && string.IsNullOrEmpty(ConflictAction)
+                && string.IsNullOrEmpty(RiskLevel)
+                && (UnknownFields == null || UnknownFields.Count == 0)
+                && IsScore(MinSemanticScore) && IsScore(MinConfidence)
+                && (RequiredImageKnowledgeIds == null || (RequiredImageKnowledgeIds.Count <= 32
+                    && RequiredImageKnowledgeIds.All(x => !string.IsNullOrWhiteSpace(x) && x.Length <= 160 && x == x.Trim())));
+        }
+
+        private static bool IsScore(double? value)
+        {
+            return !value.HasValue || (!double.IsNaN(value.Value) && value.Value >= 0 && value.Value <= 1);
+        }
+
+        internal static KnowledgeV2RecordPolicy Copy(KnowledgeV2RecordPolicy policy)
+        {
+            return policy == null ? GeneralDefault() : JsonConvert.DeserializeObject<KnowledgeV2RecordPolicy>(JsonConvert.SerializeObject(policy));
+        }
+
+        internal static bool AllowsAutomaticUse(KnowledgeV2Record record, KnowledgeV2Query query, out string reason)
+        {
+            reason = string.Empty;
+            var policy = record.Policy;
+            if (policy == null) return true;
+            if (!policy.IsValid()) { reason = "知识策略格式无效或版本不受支持"; return false; }
+            if (policy.RequireManualReview == true || policy.AllowAutoDirectReply == false)
+            { reason = "知识策略要求人工处理"; return false; }
+            if (policy.RequireOrderMatch == true)
+            {
+                var boundProducts = KnowledgeEngineV2Semantics.NormalizeProductIds(record.ProductIds);
+                if (!query.PolicyOrderVerified || (boundProducts.Count > 0
+                    && !boundProducts.Contains(query.PolicyOrderItemId ?? string.Empty, StringComparer.OrdinalIgnoreCase)))
+                { reason = "知识策略要求匹配当前已核验订单"; return false; }
+            }
+            if (policy.RequireImageEvidence == true)
+            {
+                var expected = policy.RequiredImageKnowledgeIds != null && policy.RequiredImageKnowledgeIds.Count > 0
+                    ? policy.RequiredImageKnowledgeIds : record.EvidenceImageKnowledgeIds;
+                if (expected == null || expected.Count == 0 || string.IsNullOrEmpty(query.PolicyVerifiedImageId)
+                    || !expected.Contains(query.PolicyVerifiedImageId, StringComparer.Ordinal))
+                { reason = "知识策略要求匹配当前已核验图片知识ID"; return false; }
+            }
+            if (policy.AllowContextInheritance == false && (query.ContextDependent || !string.IsNullOrEmpty(query.WorkingMemoryReason)))
+            { reason = "知识策略不允许继承会话上下文"; return false; }
+            if (policy.AllowSemanticMatch == false)
+            {
+                var question = (!string.IsNullOrWhiteSpace(query.IndependentQuestion) ? query.IndependentQuestion
+                    : !string.IsNullOrWhiteSpace(query.UserOriginal) ? query.UserOriginal : query.Original ?? string.Empty).Trim();
+                if (question.Length == 0 || !(record.Aliases ?? new List<string>()).Concat(new[] { record.Title })
+                    .Any(x => string.Equals(question, (x ?? string.Empty).Trim(), StringComparison.Ordinal)))
+                { reason = "知识策略仅允许精确问法"; return false; }
+            }
+            if (policy.RequireProductMatch == true)
+            {
+                var products = KnowledgeEngineV2Semantics.NormalizeProductIds(record.ProductIds);
+                var queried = KnowledgeEngineV2Semantics.NormalizeProductIds((query.Entities ?? new List<string>())
+                    .Where(x => x != null && x.StartsWith("product:", StringComparison.OrdinalIgnoreCase)));
+                if (products.Count == 0 || queried.Count == 0 || queried.Any(x => !products.Contains(x, StringComparer.OrdinalIgnoreCase)))
+                { reason = "知识策略要求明确匹配已配置商品"; return false; }
+            }
+            if (policy.RequireConditions == true && !(record.Conditions ?? new List<string>())
+                .Concat(record.RequiredContext ?? new List<string>()).Any(x => !string.IsNullOrWhiteSpace(x)))
+            { reason = "知识策略要求适用条件，但尚未配置"; return false; }
+            return true;
+        }
+
+        // Administrative preflight only: these are missing configuration
+        // dependencies, not evidence that a live buyer query satisfies a policy.
+        internal static List<string> GetConfigurationWarnings(KnowledgeV2Record record, KnowledgeV2RecordPolicy policy)
+        {
+            var warnings = new List<string>();
+            if (record == null || policy == null) return warnings;
+            if (!policy.IsValid())
+            {
+                warnings.Add("策略格式或版本无效");
+                return warnings;
+            }
+
+            if (policy.RequireProductMatch == true
+                && KnowledgeEngineV2Semantics.NormalizeProductIds(record.ProductIds).Count == 0)
+                warnings.Add("要求商品匹配，但未绑定商品ID");
+
+            if (policy.RequireConditions == true && !(record.Conditions ?? new List<string>())
+                .Concat(record.RequiredContext ?? new List<string>()).Any(x => !string.IsNullOrWhiteSpace(x)))
+                warnings.Add("要求适用条件，但未填写条件或必要上下文");
+
+            if (policy.RequireImageEvidence == true)
+            {
+                var imageIds = policy.RequiredImageKnowledgeIds != null && policy.RequiredImageKnowledgeIds.Count > 0
+                    ? policy.RequiredImageKnowledgeIds : record.EvidenceImageKnowledgeIds;
+                if (imageIds == null || !imageIds.Any(x => !string.IsNullOrWhiteSpace(x)))
+                    warnings.Add("要求图片核验，但未关联图片知识ID");
+            }
+            return warnings;
+        }
+
+        internal static string ScoreRejectionReason(KnowledgeV2RecordPolicy policy, double score, double confidence)
+        {
+            if (policy == null) return string.Empty;
+            if (policy.MinSemanticScore.HasValue && score < policy.MinSemanticScore.Value)
+                return "知识策略语义匹配分数不足";
+            if (policy.MinConfidence.HasValue && confidence < policy.MinConfidence.Value)
+                return "知识策略候选置信度不足";
+            return string.Empty;
+        }
+
+        public static KnowledgeV2RecordPolicy GeneralDefault()
+        {
+            return new KnowledgeV2RecordPolicy
+            {
+                Version = 1,
+                Scope = "general",
+                StrategyScope = "shop_default",
+                AllowSemanticMatch = true,
+                AllowContextInheritance = true
+            };
+        }
+    }
+
+    internal static class KnowledgeV2PolicyJson
+    {
+        public static string Serialize(KnowledgeV2RecordPolicy policy)
+        {
+            return policy == null ? null : JsonConvert.SerializeObject(policy, Formatting.None);
+        }
+
+        public static KnowledgeV2RecordPolicy Deserialize(string json)
+        {
+            if (string.IsNullOrWhiteSpace(json)) return null;
+            try
+            {
+                var policy = JsonConvert.DeserializeObject<KnowledgeV2RecordPolicy>(json);
+                if (policy != null) return policy;
+            }
+            catch (JsonException) { }
+            // A damaged persisted policy must not silently become unrestricted.
+            return new KnowledgeV2RecordPolicy { Version = -1, RequireManualReview = true };
+        }
+    }
+}

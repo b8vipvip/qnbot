@@ -353,6 +353,46 @@ $safeDirect = $service.GetMethod('IsSafeStandaloneLocalDirect', $flags)
 $strongAutoSimilar = $service.GetMethod('IsStrongAutoPublishedHumanEvidenceSimilarMatch', $flags)
 $strongExplicitHumanSimilar = $service.GetMethod('IsStrongExplicitHumanConfirmationSimilarMatch', $flags)
 
+# An attempted but unresolved working-memory expansion must not suppress
+# independently grounded semantic FAQ paraphrases.
+$independentSimilar = $service.GetMethod('HasSafeIndependentQuestionForSimilarDirect', $flags)
+$unscopedRecord.Entities = [System.Collections.Generic.List[string]]@('会员')
+$unscopedQuery.Entities.Clear()
+$unscopedQuery.WorkingMemoryReason = 'synthetic unresolved memory'
+$unscopedQuery.ContextDependent = $true
+Assert-Equal ($independentSimilar.Invoke($null,@($unscopedQuery,$unscopedRecord))) $true 'unresolved memory does not block standalone semantic FAQ'
+
+$manualSemanticMatch = [Activator]::CreateInstance($matchType, $true)
+$manualSemanticMatch.Record = $unscopedRecord
+$manualSemanticMatch.Score = 0.90
+$manualSemanticMatch.AliasScore = 0.85
+$manualSemanticMatch.PredicateScore = 1.0
+$manualSemanticMatch.IntentScore = 1.0
+$manualSemanticMatch.EntityScore = 0.85
+$manualSemanticMatch.ConfidenceScore = 0.99
+$strongManualSimilar = $service.GetMethod('IsStrongManualReviewedSimilarMatch', $flags)
+Assert-Equal ($strongManualSimilar.Invoke($null,@($manualSemanticMatch,$unscopedQuery))) $true 'strong reviewed paraphrase survives unsuccessful memory expansion'
+$manualSemanticMatch.AliasScore = 0.4
+Assert-Equal ($strongManualSimilar.Invoke($null,@($manualSemanticMatch,$unscopedQuery))) $false 'independent fallback does not lower semantic score floors'
+$manualSemanticMatch.AliasScore = 0.85
+
+$unscopedQuery.UserOriginal = '这个呢'
+Assert-Equal ($independentSimilar.Invoke($null,@($unscopedQuery,$unscopedRecord))) $false 'ambiguous pronoun cannot masquerade as standalone FAQ'
+$unscopedQuery.UserOriginal = '多少钱'
+$independentProductConflict = $queryType.GetProperty('ProductEvidenceConflict', [Reflection.BindingFlags]'Instance,Public,NonPublic')
+$independentProductConflict.SetValue($unscopedQuery, $true, $null)
+Assert-Equal ($independentSimilar.Invoke($null,@($unscopedQuery,$unscopedRecord))) $false 'conflicting product scope never gets independent fallback'
+$independentProductConflict.SetValue($unscopedQuery, $false, $null)
+$unscopedRecord.ProductIds.Add('12345678')
+Assert-Equal ($independentSimilar.Invoke($null,@($unscopedQuery,$unscopedRecord))) $false 'product-bound FAQ cannot borrow an independent unscoped question'
+$unscopedRecord.ProductIds.Clear()
+$unscopedRecord.Entities = [System.Collections.Generic.List[string]]@('电视','会员')
+Assert-Equal ($independentSimilar.Invoke($null,@($unscopedQuery,$unscopedRecord))) $false 'device-specific fact cannot answer a generic standalone question'
+$unscopedRecord.Entities = [System.Collections.Generic.List[string]]@('会员')
+$unscopedQuery.UserOriginal = ''
+Assert-Equal ($independentSimilar.Invoke($null,@($unscopedQuery,$unscopedRecord))) $false 'missing buyer-authored question does not use expanded history'
+
+
 # The exact active history-scanned price FAQ from the 2026-12-07 export must
 # remain eligible for a standalone "多少钱" question, even if retrieval text
 # also contains an older order/refund topic.
@@ -558,6 +598,28 @@ $sorted = @($latencies | Sort-Object)
 $p95 = $sorted[[Math]::Ceiling($sorted.Count * 0.95) - 1]
 $deltaBytes = [GC]::GetTotalMemory($true) - $beforeBytes
 Write-Host ("Synthetic V2 recall: records={0}; build_ms={1}; recall_p95_ms={2:N2}; retained_bytes_delta={3}" -f $records.Count, $buildMs, $p95, $deltaBytes)
+
+# Execute the read-only export audit against a synthetic local file. Never
+# attach real exports, questions or identifiers to the CI job.
+$auditTemp = Join-Path ([IO.Path]::GetTempPath()) ('qnbot-export-audit-' + [Guid]::NewGuid().ToString('N') + '.json')
+try {
+    $auditFixture = @{ Records = @(
+        @{ Id='fixture-active'; Enabled=$true; Status='active'; Title='怎么付款'; Aliases=@('如何付款'); Answer='支持线上付款'; RiskLevel='normal'; Type='business_fact'; SourceType='manual_confirmed'; Confidence=0.99; Authority=0.99 },
+        @{ Id='fixture-inactive'; Enabled=$false; Status='disabled'; Title='如何取消'; Aliases=@(); Answer='请查看说明' }
+    ) }
+    $auditFixture | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $auditTemp -Encoding UTF8
+    $auditScript = Join-Path $PSScriptRoot '..\..\scripts\test-knowledge-v2-export-recall.ps1'
+    $auditResult = (& $auditScript -ExportFile $auditTemp -BotAssembly $BotAssembly | ConvertFrom-Json)
+    Assert-Equal $auditResult.total_records 2 'offline audit reads export'
+    Assert-Equal $auditResult.active_records 1 'offline audit excludes disabled records'
+    Assert-Equal $auditResult.title_questions 1 'offline audit counts titles'
+    Assert-Equal $auditResult.alias_questions 1 'offline audit counts aliases'
+    Assert-Equal $auditResult.reference_in_recall 2 'offline audit uses compiled reference recall'
+    Assert-Equal $auditResult.reference_recalled_and_applicable 2 'offline audit distinguishes scoped applicability'
+} finally {
+    Remove-Item -LiteralPath $auditTemp -Force -ErrorAction SilentlyContinue
+}
+
 
 # Exercise the actual corpus generation fence before any row is published.
 $repoType = $assembly.GetType('Bot.Knowledge.KnowledgeEngineV2Repository', $true)
@@ -2754,4 +2816,97 @@ Assert-Equal ($objectConflictProperty.GetValue($overflowOrdinal,$null)) $true 'o
 $objectScopeValidator = $validator.GetMethod('NamedObjectScopeCompatible',$flags)
 Assert-Equal ($objectScopeValidator.Invoke($null,@('型号:A支持防水','支持防水','型号:A 颜色:红色','型号:A 颜色:红色'))) $true 'composite object attributes can ground a scoped capability claim'
 Assert-Equal ($objectScopeValidator.Invoke($null,@('型号:B支持防水','支持防水','型号:A 颜色:红色','型号:A 颜色:红色'))) $false 'a different model cannot borrow composite object evidence'
+# Opt-in record policy is independent of shop identity and legacy general knowledge.
+$policyType = $assembly.GetType('Bot.Knowledge.KnowledgeV2RecordPolicy', $true)
+$policyJsonType = $assembly.GetType('Bot.Knowledge.KnowledgeV2PolicyJson', $true)
+$policyDefault = $policyType.GetMethod('GeneralDefault', $flags)
+$policyDeserialize = $policyJsonType.GetMethod('Deserialize', $flags)
+$policySerialize = $policyJsonType.GetMethod('Serialize', $flags)
+$scorePolicyReject = $policyType.GetMethod('ScoreRejectionReason', $flags)
+
+$configurationWarnings = $policyType.GetMethod('GetConfigurationWarnings', $flags)
+$configurationRecord = [Activator]::CreateInstance($recordType)
+$configurationPolicy = $policyDefault.Invoke($null,@())
+Assert-Equal (($configurationWarnings.Invoke($null,@($configurationRecord,$configurationPolicy))).Count) 0 'general policy has no mandatory configuration'
+$configurationPolicy.RequireProductMatch = $true
+$configurationPolicy.RequireConditions = $true
+$configurationPolicy.RequireImageEvidence = $true
+$configurationPolicy.RequireOrderMatch = $true
+Assert-Equal (($configurationWarnings.Invoke($null,@($configurationRecord,$configurationPolicy))).Count) 3 'preflight counts each missing configuration but does not require order product binding'
+$configurationRecord.ProductIds.Add('12345678')
+$configurationRecord.Conditions.Add('synthetic condition')
+$configurationRecord.EvidenceImageKnowledgeIds.Add('synthetic-image')
+Assert-Equal (($configurationWarnings.Invoke($null,@($configurationRecord,$configurationPolicy))).Count) 0 'configured dependencies satisfy administrative preflight'
+$configurationRecord.EvidenceImageKnowledgeIds.Clear()
+$configurationPolicy.RequiredImageKnowledgeIds = [System.Collections.Generic.List[string]]@('explicit-image')
+Assert-Equal (($configurationWarnings.Invoke($null,@($configurationRecord,$configurationPolicy))).Count) 0 'explicit policy image ID satisfies administrative preflight'
+
+$scorePolicyFixture = $policyDefault.Invoke($null,@())
+Assert-Equal ($scorePolicyReject.Invoke($null,@($scorePolicyFixture, [double]0.5, [double]0.5))) '' 'default policy does not impose extra score floors'
+$scorePolicyFixture.MinSemanticScore = [double]0.8
+$scorePolicyFixture.MinConfidence = [double]0.9
+Assert-Equal ($scorePolicyReject.Invoke($null,@($scorePolicyFixture, [double]0.7, [double]0.95))) '知识策略语义匹配分数不足' 'semantic floor rejection reason'
+Assert-Equal ($scorePolicyReject.Invoke($null,@($scorePolicyFixture, [double]0.85, [double]0.89))) '知识策略候选置信度不足' 'confidence floor rejection reason'
+Assert-Equal ($scorePolicyReject.Invoke($null,@($scorePolicyFixture, [double]0.8, [double]0.9))) '' 'configured floors are inclusive'
+$policyFingerprint = $repositoryType.GetMethod('EditorRecordFingerprint', $flags)
+$policyRecord = [Activator]::CreateInstance($recordType)
+$policyRecord.Id = 'policy-fixture'
+$policyRecord.Title = '支持哪些付款方式'
+$policyRecord.Answer = '支持线上付款'
+$policyQuery = $parse.Invoke($null, [object[]]@('怎么付款', $null))
+$policyArgs = [object[]]@($policyRecord, $policyQuery, '')
+Assert-Equal ($applicable.Invoke($null,$policyArgs)) $true 'legacy general knowledge has no extra policy gate'
+$legacyFingerprint = $policyFingerprint.Invoke($null,@($policyRecord))
+$policyRecord.Policy = $policyDefault.Invoke($null,@())
+Assert-Equal ($applicable.Invoke($null,$policyArgs)) $true 'explicit general knowledge permits paraphrases'
+$policyRecord.Policy.RequireManualReview = $true
+Assert-Equal ($applicable.Invoke($null,$policyArgs)) $false 'operator manual review excludes automatic evidence use'
+$conflictApplicable = $semantics.GetMethod('IsApplicableForConflict', $flags)
+Assert-Equal ($conflictApplicable.Invoke($null,$policyArgs)) $true 'manual-only policy preserves conflicting fact witness'
+$policyRecord.Policy.AllowAutoDirectReply = $false
+Assert-Equal ($applicable.Invoke($null,$policyArgs)) $false 'direct-reply prohibition denies automated evidence use'
+Assert-Equal ($conflictApplicable.Invoke($null,$policyArgs)) $true 'direct-reply prohibition does not erase conflict witness'
+$policyRecord.Policy.AllowAutoDirectReply = $null
+Assert-Equal ($policyFingerprint.Invoke($null,@($policyRecord)) -ne $legacyFingerprint) $true 'policy-only changes participate in CAS'
+$roundtripPolicy = $policyDeserialize.Invoke($null,@($policySerialize.Invoke($null,@($policyRecord.Policy))))
+Assert-Equal $roundtripPolicy.RequireManualReview $true 'policy survives JSON transport'
+$policyRecord.Policy.RequireManualReview = $false
+$policyRecord.Policy.AllowSemanticMatch = $false
+Assert-Equal ($applicable.Invoke($null,$policyArgs)) $false 'exact-only policy excludes paraphrases'
+$policyRecord.Aliases.Add('怎么付款')
+Assert-Equal ($applicable.Invoke($null,$policyArgs)) $true 'exact-only policy permits configured aliases'
+$policyRecord.Policy.AllowSemanticMatch = $true
+$policyRecord.Policy.RequireProductMatch = $true
+Assert-Equal ($applicable.Invoke($null,$policyArgs)) $false 'configured product requirement rejects missing binding'
+$policyRecord.ProductIds.Add('12345678')
+$policyQuery.Entities.Add('product:12345678')
+Assert-Equal ($applicable.Invoke($null,$policyArgs)) $true 'configured product requirement accepts matching product'
+$policyRecord.Policy.RequireProductMatch = $false
+$policyRecord.Policy.RequireConditions = $true
+Assert-Equal ($applicable.Invoke($null,$policyArgs)) $false 'configured condition requirement rejects absent conditions'
+$policyRecord.Policy.RequireConditions = $false
+$policyRecord.Policy.RequireImageEvidence = $true
+Assert-Equal ($applicable.Invoke($null,$policyArgs)) $false 'unverified image requirement cannot authorize automated evidence'
+$policyQueryFlags = [Reflection.BindingFlags]'Instance,Public,NonPublic'
+$verifiedImageProp = $queryType.GetProperty('PolicyVerifiedImageId', $policyQueryFlags)
+$verifiedImageProp.SetValue($policyQuery, 'image-fixture-a', $null)
+Assert-Equal ($applicable.Invoke($null,$policyArgs)) $false 'verified but unbound image is not an applicable image'
+$policyRecord.Policy.RequiredImageKnowledgeIds = [System.Collections.Generic.List[string]]@('image-fixture-b')
+Assert-Equal ($applicable.Invoke($null,$policyArgs)) $false 'different curated image cannot satisfy record scope'
+$policyRecord.Policy.RequiredImageKnowledgeIds = [System.Collections.Generic.List[string]]@('image-fixture-a')
+Assert-Equal ($applicable.Invoke($null,$policyArgs)) $true 'explicit matching verified image satisfies image-only requirement'
+$policyRecord.Policy.RequireOrderMatch = $true
+Assert-Equal ($applicable.Invoke($null,$policyArgs)) $false 'image cannot satisfy separately configured order requirement'
+$orderVerifiedProp = $queryType.GetProperty('PolicyOrderVerified', $policyQueryFlags)
+$orderProductProp = $queryType.GetProperty('PolicyOrderItemId', $policyQueryFlags)
+$orderVerifiedProp.SetValue($policyQuery, $true, $null)
+$orderProductProp.SetValue($policyQuery, '87654321', $null)
+Assert-Equal ($applicable.Invoke($null,$policyArgs)) $false 'verified order for another product cannot satisfy scope'
+$orderProductProp.SetValue($policyQuery, '12345678', $null)
+Assert-Equal ($applicable.Invoke($null,$policyArgs)) $true 'verified matching order and image satisfy combined requirements'
+$verifiedImageProp.SetValue($policyQuery, $null, $null)
+Assert-Equal ($applicable.Invoke($null,$policyArgs)) $false 'order cannot substitute missing image'
+$policyRecord.Policy = $policyDeserialize.Invoke($null,@('not-json'))
+Assert-Equal ($applicable.Invoke($null,$policyArgs)) $false 'malformed persisted policy never becomes general'
+
 Write-Host 'Knowledge V2 compiled fact and scope regression cases passed.'

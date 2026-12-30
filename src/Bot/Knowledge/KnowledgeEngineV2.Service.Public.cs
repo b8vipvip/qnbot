@@ -310,11 +310,21 @@ namespace Bot.Knowledge
             DateTime? sourceObservedAt,
             string originalBuyerMessage)
         {
+            return ResolveWithCuratedImageKnowledgeEvidence(seller, buyer, message, evidenceText, evidenceSubject,
+                commerce, observedEvidenceText, sourceObservedAt, originalBuyerMessage, null, null);
+        }
+
+        internal static KnowledgeV2Decision ResolveWithCuratedImageKnowledgeEvidence(
+            string seller, string buyer, string message, string evidenceText, string evidenceSubject,
+            CommerceContextSnapshot commerce, string observedEvidenceText, DateTime? sourceObservedAt,
+            string originalBuyerMessage, string verifiedImageMessageKey, string verifiedImageKnowledgeId)
+        {
             var hasCuratedImageKnowledge = !string.IsNullOrWhiteSpace(evidenceText)
                 && evidenceText.IndexOf("【已命中本店人工维护的图片知识】", StringComparison.Ordinal) >= 0;
             return ResolveInternal(
                 seller, buyer, message, false, evidenceText, evidenceSubject, hasCuratedImageKnowledge, commerce,
-                observedEvidenceText ?? string.Empty, sourceObservedAt, originalBuyerMessage);
+                observedEvidenceText ?? string.Empty, sourceObservedAt, originalBuyerMessage,
+                verifiedImageMessageKey, verifiedImageKnowledgeId);
         }
 
         // Simulator-specific safety evaluation: retain every knowledge, conflict,
@@ -440,7 +450,9 @@ namespace Bot.Knowledge
             CommerceContextSnapshot commerce = null,
             string observedEvidenceText = null,
             DateTime? sourceObservedAt = null,
-            string originalBuyerMessage = null)
+            string originalBuyerMessage = null,
+            string verifiedImageMessageKey = null,
+            string verifiedImageKnowledgeId = null)
         {
             var total = Stopwatch.StartNew();
             var settings = GetSettings(seller);
@@ -645,14 +657,72 @@ namespace Bot.Knowledge
                 return decision;
             }
             var recallSw = Stopwatch.StartNew();
-            var candidates = Recall(seller, snapshot, query);
+            var policyRejections = new Dictionary<string, int>(StringComparer.Ordinal);
+            Action<string> recordPolicyRejection = reason =>
+            {
+                int count;
+                policyRejections.TryGetValue(reason, out count);
+                policyRejections[reason] = count + 1;
+            };
+            query.PolicyEvidenceLoader = recalled =>
+            {
+                // Check external evidence only if a recalled record opts in. Neither
+                // a buyer's text nor the curated-image marker is an evidence identity.
+                query.PolicyEvidenceBuyer = buyer;
+                if (recalled.Any(i => snapshot.Records[i]?.Policy?.RequireOrderMatch == true))
+                {
+                    string itemId;
+                    query.PolicyOrderVerified = CommerceContextService.TryConfirmKnowledgePolicyOrder(
+                        shop.ShopKey, seller, buyer, commerce, buyerAuthoredMessage, out itemId);
+                    query.PolicyOrderItemId = itemId;
+                    if (query.PolicyOrderVerified) query.PolicyCommerce = commerce;
+                }
+                if (recalled.Any(i => snapshot.Records[i]?.Policy?.RequireImageEvidence == true)
+                    && ConditionalBusinessAdviceService.TryConfirmKnowledgePolicyImage(
+                        shop.ShopKey, seller, buyer, verifiedImageMessageKey, verifiedImageKnowledgeId))
+                {
+                    query.PolicyVerifiedImageId = verifiedImageKnowledgeId;
+                    query.PolicyImageMessageKey = verifiedImageMessageKey;
+                }
+                // Count configured scope rejections before the ranking budget prunes
+                // them, so a policy-filtered miss cannot look like no recall.
+                decision.RawCandidateCount = recalled.Count();
+                foreach (var index in recalled)
+                {
+                    var record = snapshot.Records[index];
+                    string reason;
+                    if (record != null && record.Policy != null
+                        && KnowledgeV2AuthorityPolicy.IsProductionApproved(record)
+                        && !KnowledgeV2RecordPolicy.AllowsAutomaticUse(record, query, out reason))
+                    {
+                        decision.PolicyScopeRejectedCount++;
+                        recordPolicyRejection(reason);
+                    }
+                }
+            };
+            HashSet<int> candidates;
+            try { candidates = Recall(seller, snapshot, query); }
+            finally { query.PolicyEvidenceLoader = null; }
             decision.CandidateCount = candidates.Count;
             decision.RecallBudgetAmbiguous = query.RecallBudgetAmbiguous;
             decision.HasConflict = query.RecallBudgetAmbiguous;
             decision.RecallMs = recallSw.ElapsedMilliseconds;
 
             var rankSw = Stopwatch.StartNew();
-            var rankedMatches = candidates.Select(i => Score(seller, snapshot.Records[i], query)).Where(x => x != null && x.Score >= 0.30).OrderByDescending(x => x.Score).ThenByDescending(x => x.ConfidenceScore).ToList();
+            List<KnowledgeV2Match> rankedMatches;
+            query.PolicyScoreRejectionObserver = reason =>
+            {
+                decision.PolicyScoreRejectedCount++;
+                recordPolicyRejection(reason);
+            };
+            try
+            {
+                rankedMatches = candidates.Select(i => Score(seller, snapshot.Records[i], query)).Where(x => x != null && x.Score >= 0.30).OrderByDescending(x => x.Score).ThenByDescending(x => x.ConfidenceScore).ToList();
+            }
+            finally { query.PolicyScoreRejectionObserver = null; }
+            decision.RankedCandidateCount = rankedMatches.Count;
+            decision.PolicyRejectionSummary = string.Join("；", policyRejections.OrderByDescending(x => x.Value)
+                .ThenBy(x => x.Key, StringComparer.Ordinal).Take(8).Select(x => x.Key + " (" + x.Value + ")"));
             // AI context has a wider, separately validated candidate set. This does
             // not change allProductionMatches or the local direct-send decision.
             var aiContextCandidates = rankedMatches
@@ -677,6 +747,7 @@ namespace Bot.Knowledge
                 .ThenByDescending(x => x.ConfidenceScore)
                 .ToList();
             var allProductionMatches = rankedMatches.Where(x => IsEligibleProductionMatch(x, query)).ToList();
+            decision.ProductionCandidateCount = allProductionMatches.Count;
             var productionMatches = allProductionMatches.Take(5).ToList();
             // Operator-reviewed direct replies take precedence at the exact question
             // boundary; confidence observations never delay an explicit manual save.
@@ -717,6 +788,13 @@ namespace Bot.Knowledge
                     : (rankedMatches.Count > 0
                         ? "检索到相关候选，但没有候选通过生产授权、数字一致性或自动适用性校验，继续 AI 链路"
                         : "结构化索引没有找到足够相关的候选知识");
+                // Report policy rejections separately from semantic misses.
+                // Do not log customer text or record contents here.
+                if (!string.IsNullOrEmpty(decision.PolicyRejectionSummary))
+                {
+                    decision.SafetyGateReason = "知识策略拒绝候选：" + decision.PolicyRejectionSummary;
+                    decision.Reason += "；" + decision.SafetyGateReason;
+                }
                 Finish(decision, total, decideSw);
                 return decision;
             }
@@ -731,11 +809,15 @@ namespace Bot.Knowledge
             var margin = second == null ? best.Score : best.Score - second.Score;
             var threshold = settings.DirectThreshold;
             var minConfidence = settings.MinConfidence;
-            var highRisk = KnowledgeEngineV2Semantics.IsHighRisk(
-                    GetBuyerAuthoredMessage(query, message))
-                || KnowledgeEngineV2Semantics.IsHighRisk(best.Record.Answer)
-                || string.Equals(best.Record.RiskLevel, "high", StringComparison.OrdinalIgnoreCase)
+            decision.EffectiveRecordPolicy = best.Record.Policy == null ? "legacy-general" : "record-v" + best.Record.Policy.Version;
+            var queryRisk = KnowledgeEngineV2Semantics.IsHighRisk(
+                    GetBuyerAuthoredMessage(query, message));
+            var answerRisk = KnowledgeEngineV2Semantics.IsHighRisk(best.Record.Answer);
+            var recordRisk = string.Equals(best.Record.RiskLevel, "high", StringComparison.OrdinalIgnoreCase)
                 || string.Equals(best.Record.RiskLevel, "critical", StringComparison.OrdinalIgnoreCase);
+            var highRisk = queryRisk || answerRisk || recordRisk;
+            decision.RiskGateSource = string.Join("+", new[] { queryRisk ? "query" : "", answerRisk ? "answer" : "", recordRisk ? "record" : "" }
+                .Where(x => x.Length != 0));
             var sameFactSecond = second != null && string.Equals(KnowledgeEngineV2Semantics.FactKey(best.Record), KnowledgeEngineV2Semantics.FactKey(second.Record), StringComparison.Ordinal);
             var safeConsensus = HasSafeDirectConsensus(best, productionMatches, query, threshold, minConfidence, highRisk);
             var effectiveMargin = (sameFactSecond && AnswersEquivalent(best.Record.Answer, second.Record.Answer)) || safeConsensus ? Math.Max(margin, 0.12) : margin;
@@ -1087,12 +1169,37 @@ namespace Bot.Knowledge
                 || HasResolvedContextScope(query);
         }
 
+        private static bool HasSafeIndependentQuestionForSimilarDirect(
+            KnowledgeV2Query query, KnowledgeV2Record record)
+        {
+            // An unsuccessful memory expansion is not actual dependence on an
+            // earlier question. Apply the same standalone re-evaluation used
+            // by the final direct gate, without borrowing any inherited evidence.
+            if (query == null || record == null
+                || string.IsNullOrWhiteSpace(query.WorkingMemoryReason)
+                || query.ProductEvidenceConflict || query.ObjectEvidenceConflict || query.RecallBudgetAmbiguous
+                || HasResolvedContextScope(query))
+                return false;
+
+            // Do not fall back to expanded retrieval text when the buyer's own
+            // question is unavailable.
+            if (string.IsNullOrWhiteSpace(query.UserOriginal)) return false;
+            var buyerMessage = GetBuyerAuthoredQuestion(query, query.UserOriginal);
+            if (KnowledgeEngineV2Semantics.IsContextDependent(buyerMessage)) return false;
+            var standalone = KnowledgeEngineV2Semantics.Parse(buyerMessage, null);
+            string applicabilityReason;
+            return standalone != null
+                && KnowledgeEngineV2Semantics.IsApplicable(record, standalone, out applicabilityReason)
+                && IsSafeUnscopedSemanticAnswer(standalone, buyerMessage, record);
+        }
+
         private static bool IsStrongManualReviewedSimilarMatch(
             KnowledgeV2Match match,
             KnowledgeV2Query query)
         {
             if (match == null || match.Record == null || query == null
-                || !HasSafeResolvedScopeForSimilarDirect(query))
+                || (!HasSafeResolvedScopeForSimilarDirect(query)
+                    && !HasSafeIndependentQuestionForSimilarDirect(query, match.Record)))
                 return false;
             if (!string.Equals((match.Record.SourceType ?? string.Empty).Trim(),
                     "manual_reviewed_direct", StringComparison.OrdinalIgnoreCase))
@@ -1115,7 +1222,8 @@ namespace Bot.Knowledge
             KnowledgeV2Query query)
         {
             if (match == null || match.Record == null || query == null
-                || !HasSafeResolvedScopeForSimilarDirect(query))
+                || (!HasSafeResolvedScopeForSimilarDirect(query)
+                    && !HasSafeIndependentQuestionForSimilarDirect(query, match.Record)))
                 return false;
 
             var sourceType = (match.Record.SourceType ?? string.Empty).Trim();
@@ -1144,7 +1252,8 @@ namespace Bot.Knowledge
             KnowledgeV2Query query)
         {
             if (match == null || match.Record == null || query == null
-                || !HasSafeResolvedScopeForSimilarDirect(query))
+                || (!HasSafeResolvedScopeForSimilarDirect(query)
+                    && !HasSafeIndependentQuestionForSimilarDirect(query, match.Record)))
                 return false;
             if (!KnowledgeV2AuthorityPolicy.IsAutoPublishedHumanEvidenceSource(match.Record.SourceType))
                 return false;
@@ -1189,7 +1298,19 @@ namespace Bot.Knowledge
 
             if (!string.IsNullOrWhiteSpace(query.WorkingMemoryReason)
                 && !HasResolvedContextScope(query))
-                return false;
+            {
+                // A complete store-wide question is not a pronoun merely because
+                // the memory parser attempted an expansion. Re-evaluate only the
+                // buyer-authored query against genuinely unscoped knowledge.
+                if (query.ProductEvidenceConflict || query.ObjectEvidenceConflict || query.RecallBudgetAmbiguous
+                    || KnowledgeEngineV2Semantics.IsContextDependent(buyerMessage))
+                    return false;
+                var standalone = KnowledgeEngineV2Semantics.Parse(buyerMessage, null);
+                string applicabilityReason;
+                return standalone != null
+                    && KnowledgeEngineV2Semantics.IsApplicable(record, standalone, out applicabilityReason)
+                    && IsSafeUnscopedSemanticAnswer(standalone, buyerMessage, record);
+            }
 
             // A follow-up may use the previous turn only when its own semantic
             // frame is explicit and the resolved product/object scope is unique.
