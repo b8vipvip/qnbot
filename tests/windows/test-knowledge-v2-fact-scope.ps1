@@ -2999,7 +2999,7 @@ $runtimeRules = [Activator]::CreateInstance($runtimeRulesType)
 $runtimeRules.Add((New-StrategyRule 'shop-A' 'shop_default' '' 1 $false))
 $runtimeRules.Add((New-StrategyRule 'shop-A' 'category' 'cat-1' 2 $true))
 $runtimeRules.Add((New-StrategyRule 'shop-A' 'product' 'prod-1' 3 $false))
-$runtimeQuery.GetType().GetProperty('StrategyRules',$flags).SetValue($runtimeQuery,$runtimeRules,$null)
+$runtimeQuery.GetType().GetProperty('StrategyRules',$instanceFlags).SetValue($runtimeQuery,$runtimeRules,$null)
 $effectiveArgs = [object[]]@($runtimeRecord,$runtimeQuery,$null,$null)
 $effectiveOk = $resolveEffectivePolicy.Invoke($null,$effectiveArgs)
 Assert-Equal $effectiveOk $true 'effective policy resolves from loaded shop snapshot'
@@ -3007,7 +3007,7 @@ Assert-Equal $effectiveArgs[2].AllowSemanticMatch $false 'product policy reaches
 $categoryRules = [Activator]::CreateInstance($runtimeRulesType)
 $categoryRules.Add((New-StrategyRule 'shop-A' 'shop_default' '' 1 $false))
 $categoryRules.Add((New-StrategyRule 'shop-A' 'category' 'cat-1' 2 $true))
-$runtimeQuery.GetType().GetProperty('StrategyRules',$flags).SetValue($runtimeQuery,$categoryRules,$null)
+$runtimeQuery.GetType().GetProperty('StrategyRules',$instanceFlags).SetValue($runtimeQuery,$categoryRules,$null)
 $effectiveArgs = [object[]]@($runtimeRecord,$runtimeQuery,$null,$null)
 $effectiveOk = $resolveEffectivePolicy.Invoke($null,$effectiveArgs)
 Assert-Equal $effectiveOk $true 'category policy resolves when product rule is absent'
