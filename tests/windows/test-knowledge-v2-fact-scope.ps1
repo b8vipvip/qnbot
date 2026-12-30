@@ -47,6 +47,19 @@ Assert-Equal ($importIdentity.Invoke($null,@($importA))) ($importIdentity.Invoke
 $importB.Conditions = [System.Collections.Generic.List[string]]@('续费')
 Assert-Equal ($importIdentity.Invoke($null,@($importA)) -ne $importIdentity.Invoke($null,@($importB))) $true 'same answer remains distinct across condition scopes'
 $queryType = $assembly.GetType('Bot.Knowledge.KnowledgeV2Query', $true)
+$strategyRuleType = $assembly.GetType('Bot.Knowledge.KnowledgeV2StrategyRule', $true)
+$strategyListType = [System.Collections.Generic.List``1].MakeGenericType($strategyRuleType)
+function Set-TestStrategySnapshot($query) {
+    if ($null -eq $query) { return }
+    $shopProperty = $query.GetType().GetProperty('StrategyShopId', [Reflection.BindingFlags]'Instance,Public,NonPublic')
+    $rulesProperty = $query.GetType().GetProperty('StrategyRules', [Reflection.BindingFlags]'Instance,Public,NonPublic')
+    if ([string]::IsNullOrWhiteSpace([string]$shopProperty.GetValue($query, $null))) {
+        $shopProperty.SetValue($query, 'test-shop-fixture', $null)
+    }
+    if ($null -eq $rulesProperty.GetValue($query, $null)) {
+        $rulesProperty.SetValue($query, [Activator]::CreateInstance($strategyListType), $null)
+    }
+}
 $matchType = $assembly.GetType('Bot.Knowledge.KnowledgeV2Match', $true)
 $learningType = $assembly.GetType('Bot.ChromeNs.ConversationSessionLearningService', $true)
 $questionSemanticsEquivalent = $learningType.GetMethod('AreQuestionSemanticsEquivalent', $flags)
@@ -62,6 +75,7 @@ Assert-Equal ($questionSemanticsEquivalent.Invoke($null,@('会员价格','会员
 Assert-Equal ($questionSemanticsEquivalent.Invoke($null,@('这个会员支持吗','会员能用吗',$generalQuestionA,$generalQuestionB))) $true 'bounded capability synonyms may share general parser labels'
 $record = [Activator]::CreateInstance($recordType)
 $query = [Activator]::CreateInstance($queryType, $true)
+Set-TestStrategySnapshot $query
 $query.Original = '商品ID:12345678 商品ID:87654321'
 $query.Entities = [System.Collections.Generic.List[string]]@('product:12345678', 'product:87654321')
 $record.ProductIds = [System.Collections.Generic.List[string]]@('12345678')
@@ -1027,18 +1041,23 @@ foreach ($variant in $atomMerged) {
 $record = [Activator]::CreateInstance($recordType)
 $record.RequiredContext = [System.Collections.Generic.List[string]]@('expr: (会员 || VIP资格) && !限时活动')
 $query = $parse.Invoke($null, [object[]]@('我有会员，没有限时活动', $null))
+Set-TestStrategySnapshot $query
 Assert-Equal ($applicable.Invoke($null, [object[]]@($record,$query,''))) $true 'AND OR explicit negative'
 $query = $parse.Invoke($null, [object[]]@('我有会员', $null))
+Set-TestStrategySnapshot $query
 Assert-Equal ($applicable.Invoke($null, [object[]]@($record,$query,''))) $false 'unknown is not negative'
 $query = $parse.Invoke($null, [object[]]@('我有VIP资格，没有限时活动', $null))
+Set-TestStrategySnapshot $query
 Assert-Equal ($applicable.Invoke($null, [object[]]@($record,$query,''))) $true 'configured synonym alternative'
 $query = $parse.Invoke($null, [object[]]@('我有会员，限时活动已开启', $null))
+Set-TestStrategySnapshot $query
 Assert-Equal ($applicable.Invoke($null, [object[]]@($record,$query,''))) $false 'positive negated condition'
 $record.RequiredContext = [System.Collections.Generic.List[string]]@('expr: 会员 && (VIP资格')
 Assert-Equal ($applicable.Invoke($null, [object[]]@($record,$query,''))) $false 'malformed expression fails closed'
 $record.RequiredContext.Clear()
 $record.Exclusions = [System.Collections.Generic.List[string]]@('expr: 限时活动')
 $query = $parse.Invoke($null, [object[]]@('我有会员', $null))
+Set-TestStrategySnapshot $query
 Assert-Equal ($applicable.Invoke($null, [object[]]@($record,$query,''))) $false 'unknown exclusion fails closed'
 
 # Exercise the actual synchronous dispatch critical section on independent threads.
@@ -1282,6 +1301,7 @@ $record = [Activator]::CreateInstance($recordType)
 $record.RequiredContext = [System.Collections.Generic.List[string]]@('会员 并且 数量不少于3件')
 function Test-Applicable([string]$text, [bool]$expected, [string]$label) {
     $parsed = $parse.Invoke($null, [object[]]@($text,$null))
+    Set-TestStrategySnapshot $parsed
     Assert-Equal ($applicable.Invoke($null,[object[]]@($record,$parsed,''))) $expected $label
 }
 Test-Applicable '我有会员，数量3件' $true 'membership and quantity threshold'
@@ -2549,6 +2569,8 @@ $conditionalRecord.Title = '商品ID:12345678 是否支持电视'
 $conditionalRecord.RequiredContext = [System.Collections.Generic.List[string]]@('expr:syn:会员/会员用户')
 $conditionalBuyer = $parse.Invoke($null,@('商品ID:12345678 我有会员',$null))
 $missingConditionBuyer = $parse.Invoke($null,@('商品ID:12345678 是否支持电视',$null))
+Set-TestStrategySnapshot $conditionalBuyer
+Set-TestStrategySnapshot $missingConditionBuyer
 Assert-Equal ($applicable.Invoke($null,@($conditionalRecord,$conditionalBuyer,''))) $true 'conditional record applies to proven buyer status'
 Assert-Equal ($applicable.Invoke($null,@($conditionalRecord,$missingConditionBuyer,''))) $false 'conditional record does not authorize unknown status'
 $conditionalRecordAtoms = $validator.GetMethod('ComparableRecordFactAtoms',$flags)
