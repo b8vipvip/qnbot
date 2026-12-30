@@ -1297,3 +1297,18 @@ def test_v2_context_builder_reports_why_ranked_candidates_were_filtered():
         "confidence_below_0.68", "insufficient_semantic_relevance_components"
     ]:
         assert reason in reasons
+
+
+def test_record_policy_thresholds_override_shop_defaults_across_decision_paths():
+    policy = read("src/Bot/Knowledge/KnowledgeV2RecordPolicy.cs")
+    public = read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Public.cs")
+    bridge = read("src/Bot/ChromeNs/KnowledgeEngineV2RuntimeBridge.cs")
+    assert "EffectiveMinSemanticScore" in policy
+    assert "EffectiveMinConfidence" in policy
+    assert "best.Record.Policy, settings.DirectThreshold" in public
+    assert "best.Record.Policy, settings.MinConfidence" in public
+    assert "match.Record.Policy, 0.68" in public
+    assert "match.Record.Policy, 0.68" in bridge
+    assert "decision.CanDirectReply = !decision.HasConflict" in public
+    assert "&& !highRisk" in public
+    assert "&& standaloneSafe" in public
