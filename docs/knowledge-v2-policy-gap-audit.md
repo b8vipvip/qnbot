@@ -54,11 +54,11 @@ not a claim that the remaining policy work or real-client acceptance is complete
 2. Audit any remaining conditional-advice and pre-send paths for alternate
    candidate entry points. Conflict detection intentionally retains applicable
    manual-only evidence; ensure it cannot be used as answer/context authority.
-3. Extend the first shop strategy editor with product-catalog category
-   resolution, bulk editing, effective-policy
-   preview and validation warnings; add per-record policy bulk preview.
-4. Add policy history/rollback, cross-device cloud sync and durable audit
-   metadata for every change.
+3. Derive product category IDs from the authoritative shop catalog; add safe
+   bulk editing across multiple shop/product/category strategy rules.
+4. Complete cross-device cloud sync for strategy revisions and durable audit
+   reconciliation; local SQLite history/rollback is implemented but has not
+   yet been proven against two live Windows devices.
 5. Add migration and round-trip tests for old clients, unknown versions,
    concurrent revision/CAS writes, rollback and per-ShopId isolation.
 6. Add decision telemetry for retrieval, ranking, policy rejection and
@@ -71,7 +71,10 @@ not a claim that the remaining policy work or real-client acceptance is complete
 
 ## Acceptance status
 
-The CI runs reported for the preceding head are not a substitute for a replay
-of the current 874-record corpus or Windows/千牛 real-client acceptance.
+The strategy history, rollback, and bulk-impact-preview changes are now in the
+branch, but must pass the current-head Windows/API CI and runtime SQLite
+migration/rollback tests. The CI runs reported for earlier heads are not a
+substitute for a replay of the current 874-record corpus or Windows/千牛
+real-client acceptance.
 PR #867 remains draft until those gates have evidence. No release or merge is
 authorized by this audit note.
