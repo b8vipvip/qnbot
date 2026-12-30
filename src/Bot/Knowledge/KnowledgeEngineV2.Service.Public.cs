@@ -807,11 +807,20 @@ namespace Bot.Knowledge
                 || allProductionMatches.Any(x => !ReferenceEquals(x, best) && HasApplicableScopedConflict(best, x, query))
                 || HasApplicableAtomicConflict(snapshot, query, best.Record.Answer, best.Record, seller);
             var margin = second == null ? best.Score : best.Score - second.Score;
-            var threshold = KnowledgeV2RecordPolicy.EffectiveMinSemanticScore(
-                best.Record.Policy, settings.DirectThreshold);
-            var minConfidence = KnowledgeV2RecordPolicy.EffectiveMinConfidence(
-                best.Record.Policy, settings.MinConfidence);
-            decision.EffectiveRecordPolicy = best.Record.Policy == null ? "legacy-general" : "record-v" + best.Record.Policy.Version;
+            var resolvedStrategy = KnowledgeEngineV2Repository.ResolveStrategyForRecord(
+                seller, best.Record, query);
+            var effectivePolicy = resolvedStrategy != null && resolvedStrategy.IsValid
+                ? resolvedStrategy.Policy : null;
+            var strategyValid = resolvedStrategy != null && resolvedStrategy.IsValid;
+            var threshold = strategyValid
+                ? KnowledgeV2RecordPolicy.EffectiveMinSemanticScore(effectivePolicy, settings.DirectThreshold)
+                : 1.0;
+            var minConfidence = strategyValid
+                ? KnowledgeV2RecordPolicy.EffectiveMinConfidence(effectivePolicy, settings.MinConfidence)
+                : 1.0;
+            decision.EffectiveRecordPolicy = strategyValid
+                ? (resolvedStrategy.SourceScope ?? "general") + ":r" + resolvedStrategy.Revision
+                : "invalid:" + (resolvedStrategy == null ? "missing" : resolvedStrategy.RejectionReason);
             var queryRisk = KnowledgeEngineV2Semantics.IsHighRisk(
                     GetBuyerAuthoredMessage(query, message));
             var answerRisk = KnowledgeEngineV2Semantics.IsHighRisk(best.Record.Answer);
@@ -833,7 +842,11 @@ namespace Bot.Knowledge
 
             var approvedExact = manualExact != null && object.ReferenceEquals(best, manualExact);
             var approvedSimilar = manualSimilar != null && object.ReferenceEquals(best, manualSimilar);
-            decision.CanDirectReply = !decision.HasConflict
+            decision.CanDirectReply = strategyValid
+                && effectivePolicy != null
+                && effectivePolicy.AllowAutoDirectReply != false
+                && effectivePolicy.RequireManualReview != true
+                && !decision.HasConflict
                 && !highRisk
                 && standaloneSafe
                 && best.Record.Enabled
