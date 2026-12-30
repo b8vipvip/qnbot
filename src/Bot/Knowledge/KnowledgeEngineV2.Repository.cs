@@ -4566,6 +4566,30 @@ internal static int DisableKnowledgeByWithdrawnImageEvidence(
             }
         }
 
+        internal static KnowledgeV2ResolvedStrategy ResolveStrategyForRecord(
+            string seller, KnowledgeV2Record record, KnowledgeV2Query query)
+        {
+            if (record == null) throw new ArgumentNullException("record");
+            var shop = ResolveShopRequired(seller);
+            if (shop == null || !shop.HasStableSellerId || string.IsNullOrWhiteSpace(shop.ShopId))
+                return new KnowledgeV2ResolvedStrategy
+                {
+                    IsValid = false, RejectionReason = "策略解析缺少稳定 ShopId"
+                };
+
+            var productIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var id in record.ProductIds ?? new List<string>())
+                if (!string.IsNullOrWhiteSpace(id)) productIds.Add(id.Trim());
+            foreach (var entity in query == null ? new List<string>() : (query.Entities ?? new List<string>()))
+                if (!string.IsNullOrWhiteSpace(entity) && entity.StartsWith("product:", StringComparison.OrdinalIgnoreCase))
+                    productIds.Add(entity.Substring("product:".Length).Trim());
+
+            var resolved = KnowledgeV2StrategyResolver.Resolve(
+                shop.ShopId, record.Policy, productIds, Enumerable.Empty<string>(),
+                LoadStrategyRules(seller));
+            return resolved;
+        }
+
         // Strategy rules are stored in the same ShopId-scoped database as the
         // corpus, but in their own table so rule edits never rewrite knowledge rows.
         internal static List<KnowledgeV2StrategyRule> LoadStrategyRules(string seller)
