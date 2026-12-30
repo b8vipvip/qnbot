@@ -1,7 +1,7 @@
 # Knowledge V2 policy gap audit (2026-12-30)
 
 This note records verified implementation boundaries on successor PR #867 at
-`01302444b539ae8edfd2b2b4d5e786c05802f784`. It is an implementation checklist,
+`3498b51a6eddd6d79b6b622a65a7677da5e5ada6`. It is an implementation checklist,
 not a claim that the remaining policy work or real-client acceptance is complete.
 
 ## Verified in the current branch
@@ -37,7 +37,9 @@ not a claim that the remaining policy work or real-client acceptance is complete
   time; supports tri-state inheritance for semantic matching, context,
   auto-reply and manual-review flags; accepts optional score floors; requires
   an operator reference; and saves with revision CAS. The management loader now includes disabled tombstones, and the editor can
-  browse, disable and re-enable existing rules with revision-CAS writes. It
+  browse, disable and re-enable existing rules with revision-CAS writes. The
+  editor also distinguishes an explicit “new strategy” selection from editing
+  an existing shop-default rule, preventing accidental reuse of its revision. It
   still edits one rule at a time and does not yet provide history/rollback or
   a bulk strategy editor.
 - The compiled Windows fact/scope regression fixture now supplies an explicit ShopId and empty loaded strategy snapshot for legacy semantic-only cases. Production code intentionally fails closed when that snapshot is absent; tests no longer rely on an implicit unscoped default.
