@@ -842,3 +842,12 @@ def test_feedback_checks_original_owner_before_page_and_after_body():
     assert feedback.index(guard, loop) < feedback.index("BuildCloudFeedbackRequest", loop)
     body = feedback.index("var contents = await response.Content.ReadAsStringAsync()")
     assert body < feedback.index(guard, body) < feedback.index("ApplyCloudFeedbackResponse", body)
+
+
+def test_strategy_sync_failures_are_exposed_in_read_only_cloud_diagnostics():
+    service = read("src/Bot/Knowledge/KnowledgeV2CloudSyncService.cs")
+    assert 'public string StrategySyncStatus = "not_started";' in service
+    assert 'state.StrategySyncStatus = "synced";' in service
+    assert 'state.StrategySyncStatus = "failed: " + Safe(ex.Message, 160);' in service
+    assert '["strategySyncStatus"]=state.StrategySyncStatus' in service
+    assert 'knowledge-v2-sync-snapshot.json' in service
