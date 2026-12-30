@@ -49,10 +49,13 @@ namespace Bot.Knowledge
                     || (x.Scope == "product" && Contains(productIds, x.TargetId)))
                 .ToList();
 
-            var duplicate = candidates.GroupBy(x => x.Scope + "|" + (x.TargetId ?? string.Empty),
-                StringComparer.Ordinal).FirstOrDefault(g => g.Count() > 1);
-            if (duplicate != null)
-                return Invalid("同一策略范围存在多个生效版本，拒绝猜测");
+            // A message can mention multiple products/categories. If more than one
+            // rule at the same level matches, there is no principled winner.
+            // Do not let lexical ordering silently choose a business policy.
+            var ambiguousLevel = candidates.GroupBy(x => x.Scope, StringComparer.Ordinal)
+                .FirstOrDefault(g => g.Count() > 1);
+            if (ambiguousLevel != null)
+                return Invalid("当前消息匹配到多个同层策略，拒绝猜测");
 
             foreach (var candidate in candidates)
             {
