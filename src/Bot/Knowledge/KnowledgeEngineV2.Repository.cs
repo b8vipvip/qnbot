@@ -4746,11 +4746,13 @@ internal static int DisableKnowledgeByWithdrawnImageEvidence(
             if (expectedRevision < 0 || string.IsNullOrWhiteSpace(operatorReference)
                 || operatorReference.Length > 160)
             { reason = "缺少有效的版本号或操作审计标识"; return false; }
-            if (enabled && (policy == null || !policy.IsValid()
+            if (policy != null && (!policy.IsValid()
                 || !string.Equals(string.IsNullOrEmpty(policy.StrategyScope) ? "shop_default" : policy.StrategyScope,
                     scope, StringComparison.Ordinal)
                 || !string.Equals(policy.StrategyTargetId ?? string.Empty, targetId, StringComparison.Ordinal)))
             { reason = "策略内容无效或范围标识不一致"; return false; }
+            if (enabled && policy == null)
+            { reason = "启用策略必须提供有效策略内容"; return false; }
 
             var id = AtomicHash(shop.ShopId + "|" + scope + "|" + targetId);
             var state = GetState(shop);
@@ -4772,9 +4774,9 @@ internal static int DisableKnowledgeByWithdrawnImageEvidence(
                 if (actualRevision != expectedRevision)
                 { reason = "策略版本已变化，请重新加载后再保存"; return false; }
 
-                var json = enabled ? KnowledgeV2PolicyJson.Serialize(policy) : current.PolicyJson;
-                if (enabled && string.IsNullOrWhiteSpace(json))
-                { reason = "策略序列化失败"; return false; }
+                var json = policy != null ? KnowledgeV2PolicyJson.Serialize(policy) : current == null ? null : current.PolicyJson;
+                if (string.IsNullOrWhiteSpace(json))
+                { reason = "策略序列化失败或缺少可保留的策略快照"; return false; }
                 var next = new KnowledgeV2StrategyRuleRow
                 {
                     Id = id, ShopId = shop.ShopId, Scope = scope, TargetId = targetId,
