@@ -1312,3 +1312,13 @@ def test_record_policy_thresholds_override_shop_defaults_across_decision_paths()
     assert "decision.CanDirectReply = !decision.HasConflict" in public
     assert "&& !highRisk" in public
     assert "&& standaloneSafe" in public
+
+
+def test_strategy_policy_scope_identity_is_validated_before_inheritance():
+    policy = read("src/Bot/Knowledge/KnowledgeV2RecordPolicy.cs")
+    resolver = read("src/Bot/Knowledge/KnowledgeV2StrategyResolver.cs")
+    assert 'strategyScope == "product" || strategyScope == "category"' in policy
+    assert "validStrategyTarget" in policy
+    assert "candidate.Policy.StrategyTargetId" in resolver
+    assert "范围标识不一致" in resolver
+    assert "candidate.Policy.IsValid()" in resolver
