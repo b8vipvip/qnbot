@@ -1,7 +1,7 @@
 # Knowledge V2 policy gap audit (2026-12-30)
 
 This note records verified implementation boundaries on successor PR #867 at
-`74678256a93a6ea639fc2a2f0aa6e579ebe23a75`. It is an implementation checklist,
+`a8ef66ad968c6fb8d1061579d31077f42b316a9b`. It is an implementation checklist,
 not a claim that the remaining policy work or real-client acceptance is complete.
 
 ## Verified in the current branch
@@ -19,6 +19,10 @@ not a claim that the remaining policy work or real-client acceptance is complete
 - The final direct-reply decision also applies the resolved strategy and
   records its source scope/revision.
 - A damaged or unsupported persisted policy fails closed.
+- AI-context and contextual-evidence eligibility now call `AllowsAutomaticUse`
+  against the merged strategy snapshot, so manual-only, no-auto-reply, product,
+  order, image, context and score restrictions cannot be bypassed by these
+  alternate context paths.
 - `IsApplicableForConflict` intentionally bypasses automatic-use permission
   while retaining the shared applicability core. This lets manual-only or
   no-auto-direct-reply knowledge remain visible as contradiction evidence.
@@ -41,9 +45,9 @@ not a claim that the remaining policy work or real-client acceptance is complete
 
 1. Derive product category IDs from the authoritative shop catalog and pass
    only verified category identifiers into strategy resolution.
-2. Apply resolved strategy to all AI-context eligibility and conflict paths;
-   retain conflict evidence while ensuring configured restrictions are not
-   bypassed by alternate candidate paths.
+2. Audit any remaining conditional-advice and pre-send paths for alternate
+   candidate entry points. Conflict detection intentionally retains applicable
+   manual-only evidence; ensure it cannot be used as answer/context authority.
 3. Extend the first shop strategy editor with product-catalog category
    resolution, enabled/disabled rule browsing, bulk editing, effective-policy
    preview and validation warnings; add per-record policy bulk preview.
