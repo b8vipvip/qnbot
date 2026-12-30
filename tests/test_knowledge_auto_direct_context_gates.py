@@ -128,6 +128,9 @@ def test_shop_strategy_editor_is_shop_scoped_and_revision_safe():
     repository = read("src/Bot/Knowledge/KnowledgeEngineV2.Repository.cs")
     assert 'SetAutomationId(strategyButton, "KnowledgeV2.Records.ShopStrategy")' in ui
     assert 'KnowledgeEngineV2Repository.LoadStrategyRules(_seller)' in ui
+    assert 'KnowledgeEngineV2Repository.LoadStrategyRulesForManagement(_seller)' in ui
+    assert 'rule.Enabled' in ui
+    assert 'enabled.IsChecked == true' in ui
     assert 'KnowledgeEngineV2Repository.TrySaveStrategyRule(' in ui
     assert 'expectedRevision,' in ui
     assert 'operatorRef.Text.Trim()' in ui
