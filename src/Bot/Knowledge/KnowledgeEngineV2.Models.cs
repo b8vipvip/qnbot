@@ -286,6 +286,9 @@ namespace Bot.Knowledge
         internal string PolicyImageMessageKey { get; set; }
         internal Action<IEnumerable<int>> PolicyEvidenceLoader { get; set; }
         internal Action<string> PolicyScoreRejectionObserver { get; set; }
+        // One immutable, ShopId-scoped strategy snapshot per decision; never reload per candidate.
+        internal List<KnowledgeV2StrategyRule> StrategyRules { get; set; }
+        internal string StrategyRulesLoadError { get; set; }
         internal bool ProductEvidenceConflict { get; set; }
         // Distinguishes truncated (>10) product scope from a resolvable
         // multi-product ambiguity. An ordinal reference may clear the latter.
