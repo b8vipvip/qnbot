@@ -4630,7 +4630,36 @@ internal static int DisableKnowledgeByWithdrawnImageEvidence(
                         return new KnowledgeV2StrategyRule
                         {
                             ShopId = x.ShopId, Scope = x.Scope, TargetId = x.TargetId,
-                            Revision = x.Revision, Policy = policy
+                            Revision = x.Revision, Enabled = true, Policy = policy
+                        };
+                    }).ToList();
+            }
+        }
+
+
+        // Management-only view includes disabled tombstones so operators can
+        // inspect and re-enable them. Runtime decisions must use LoadStrategyRules.
+        internal static List<KnowledgeV2StrategyRule> LoadStrategyRulesForManagement(string seller)
+        {
+            var shop = ResolveShopRequired(seller);
+            if (shop == null || !shop.HasStableSellerId || string.IsNullOrWhiteSpace(shop.ShopId))
+                throw new InvalidOperationException("策略管理读取缺少稳定 ShopId，已拒绝跨店访问。");
+            var state = GetState(shop);
+            EnsureSchemaInitialized(state);
+            lock (state.Sync)
+            {
+                return state.Db.ReadTableStrict<KnowledgeV2StrategyRuleRow>()
+                    .Where(x => x != null && string.Equals(x.ShopId, shop.ShopId, StringComparison.Ordinal))
+                    .Select(x =>
+                    {
+                        var policy = KnowledgeV2PolicyJson.Deserialize(x.PolicyJson);
+                        if (string.IsNullOrWhiteSpace(x.PolicyHash)
+                            || !string.Equals(x.PolicyHash, AtomicHash(x.PolicyJson ?? string.Empty), StringComparison.Ordinal))
+                            policy = new KnowledgeV2RecordPolicy { Version = -1, RequireManualReview = true };
+                        return new KnowledgeV2StrategyRule
+                        {
+                            ShopId = x.ShopId, Scope = x.Scope, TargetId = x.TargetId,
+                            Revision = x.Revision, Enabled = x.Enabled, Policy = policy
                         };
                     }).ToList();
             }
