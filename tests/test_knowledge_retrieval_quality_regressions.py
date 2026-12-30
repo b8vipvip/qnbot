@@ -1338,3 +1338,18 @@ def test_strategy_rules_are_shop_scoped_durable_and_cas_protected():
     assert "PolicyHash" in repository
     assert "shop.HasStableSellerId" in repository
     assert "string.Equals(x.ShopId, shop.ShopId, StringComparison.Ordinal)" in repository
+
+
+def test_shop_product_strategy_is_resolved_at_runtime_and_fails_closed():
+    repository = read("src/Bot/Knowledge/KnowledgeEngineV2.Repository.cs")
+    public = read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Public.cs")
+    assert "ResolveStrategyForRecord(" in repository
+    assert "KnowledgeV2StrategyResolver.Resolve(" in repository
+    assert "shop.ShopId, record.Policy, productIds" in repository
+    assert "LoadStrategyRules(seller)" in repository
+    assert "resolvedStrategy.IsValid" in public
+    assert '"invalid:"' in public
+    assert "effectivePolicy.AllowAutoDirectReply != false" in public
+    assert "effectivePolicy.RequireManualReview != true" in public
+    assert "resolvedStrategy.SourceScope" in public
+    assert "resolvedStrategy.Revision" in public
