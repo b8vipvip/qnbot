@@ -427,6 +427,7 @@ $historyPriceRecord.Enabled = $true
 $historyPriceRecord.Authority = 0.90
 $historyPriceRecord.Confidence = 0.926
 $historyPriceQuery = [Activator]::CreateInstance($queryType, $true)
+Set-TestStrategySnapshot $historyPriceQuery
 $historyPriceQuery.Original = '历史订单退款话题包含3个月；买家当前追问：多少钱'
 $historyPriceQuery.UserOriginal = '多少钱'
 $historyPriceQuery.Intent = 'price'
