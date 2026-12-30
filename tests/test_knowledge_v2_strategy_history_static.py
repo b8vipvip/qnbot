@@ -50,3 +50,21 @@ def test_strategy_history_ui_requires_operator_and_creates_new_revision():
     assert "TryRestoreStrategyRuleRevision" in history
     assert "回滚会保留全部历史" in history
     assert "expectedRevision" in history
+
+
+def test_disabled_strategy_revision_keeps_the_last_policy_snapshot():
+    start = REPOSITORY.index("internal static bool TrySaveStrategyRule(")
+    end = REPOSITORY.index("private static void EnsureV2CandidateStatesNormalized", start)
+    save = REPOSITORY[start:end]
+    assert "var json = policy != null ? KnowledgeV2PolicyJson.Serialize(policy) : current == null ? null : current.PolicyJson;" in save
+    assert "if (string.IsNullOrWhiteSpace(json))" in save
+    assert "Enabled = enabled" in save
+
+
+def test_rollback_never_overwrites_an_existing_history_revision():
+    start = REPOSITORY.index("internal static bool TrySaveStrategyRule(")
+    end = REPOSITORY.index("private static void EnsureV2CandidateStatesNormalized", start)
+    save = REPOSITORY[start:end]
+    assert "actualRevision != expectedRevision" in save
+    assert "Revision = actualRevision + 1" in save
+    assert "Id = id + \":\" + next.Revision.ToString(System.Globalization.CultureInfo.InvariantCulture)" in save
