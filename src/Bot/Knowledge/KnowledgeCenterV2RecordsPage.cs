@@ -1866,8 +1866,6 @@ namespace Bot.Knowledge
             panel.Children.Add(new TextBlock { Text = "操作审计标识（必填）", Margin = new Thickness(0, 8, 0, 2) });
             var operatorRef = new TextBox { MinHeight = 28, MaxLength = 160 };
             panel.Children.Add(operatorRef);
-            var enabled = new CheckBox { Content = "启用此策略", IsChecked = true, Margin = new Thickness(0, 10, 0, 8) };
-            panel.Children.Add(enabled);
 
             long expectedRevision = 0;
             bool loading = false;
@@ -1891,7 +1889,6 @@ namespace Bot.Knowledge
                     : policy.MinSemanticScore.Value.ToString("0.###", CultureInfo.InvariantCulture);
                 minConfidence.Text = policy == null || !policy.MinConfidence.HasValue ? string.Empty
                     : policy.MinConfidence.Value.ToString("0.###", CultureInfo.InvariantCulture);
-                enabled.IsChecked = rule == null || true;
                 loading = false;
             };
             scope.SelectionChanged += delegate
@@ -1919,7 +1916,6 @@ namespace Bot.Knowledge
                     return;
                 }
                 double? semanticFloor, confidenceFloor;
-                Func<TextBox, out double?> parseScore = null;
                 double parsed;
                 var semanticText = minSemantic.Text.Trim();
                 var confidenceText = minConfidence.Text.Trim();
@@ -1943,13 +1939,13 @@ namespace Bot.Knowledge
                     RequireManualReview = manual.IsChecked,
                     MinSemanticScore = semanticFloor, MinConfidence = confidenceFloor
                 };
-                long nextRevision; string reason;
+                long nextRevision = 0; string reason = string.Empty;
                 bool ok;
                 try
                 {
                     ok = InShop(() => KnowledgeEngineV2Repository.TrySaveStrategyRule(
                         _seller, selectedScope, selectedTarget, policy, expectedRevision,
-                        operatorRef.Text.Trim(), enabled.IsChecked == true, out nextRevision, out reason));
+                        operatorRef.Text.Trim(), true, out nextRevision, out reason));
                 }
                 catch (Exception ex) { ok = false; nextRevision = 0; reason = ex.Message; }
                 if (!ok)
