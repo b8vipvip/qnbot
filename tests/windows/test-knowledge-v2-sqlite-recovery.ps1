@@ -112,6 +112,12 @@ if ($Mode -eq 'startup') {
     Assert-True ($query.Normalized -eq '商品操作说明') 'Startup benchmark question must retain the exact indexed FAQ key'
     $query.ContextDependent = $false
     $query.Entities = [System.Collections.Generic.List[string]]@('product:' + $ProductId)
+    # IsApplicable uses the production policy resolver and therefore needs the
+    # same immutable ShopId-scoped strategy snapshot as the real decision path.
+    $strategyRuleType = $bot.GetType('Bot.Knowledge.KnowledgeV2StrategyRule', $true)
+    $strategyRulesType = [System.Collections.Generic.List``1].MakeGenericType([type[]]@($strategyRuleType))
+    $query.StrategyShopId = $ShopKey
+    $query.StrategyRules = [Activator]::CreateInstance($strategyRulesType)
     $parseMs = $timer.Elapsed.TotalMilliseconds
 
     $timer.Restart()
