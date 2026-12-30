@@ -1807,6 +1807,11 @@ namespace Bot.Knowledge
             dialog.ShowDialog();
         }
 
+        private static string FlagText(bool? value)
+        {
+            return !value.HasValue ? "继承/未设置" : value.Value ? "允许/是" : "禁止/否";
+        }
+
         private void OpenShopStrategyEditor()
         {
             if (!ConfirmDiscardBeforeAction("编辑店铺策略")) return;
@@ -1950,6 +1955,64 @@ namespace Bot.Knowledge
             load();
 
             var buttons = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 16, 0, 0) };
+            var preview = new Button { Content = "预览生效策略", MinWidth = 112, MinHeight = 32, Margin = new Thickness(4) };
+            preview.Click += delegate
+            {
+                var previewScope = (scope.SelectedItem as ComboBoxItem).Tag as string;
+                var previewTarget = previewScope == "shop_default" ? string.Empty : target.Text.Trim();
+                if (previewScope != "shop_default" && previewTarget.Length == 0)
+                {
+                    MessageBox.Show(dialog, "商品或分类策略必须填写精确目标 ID 后才能预览。", "策略预览", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    return;
+                }
+                double? semanticValue = null, confidenceValue = null;
+                double parsedValue;
+                var semanticInput = minSemantic.Text.Trim();
+                var confidenceInput = minConfidence.Text.Trim();
+                if ((semanticInput.Length > 0 && (!double.TryParse(semanticInput, NumberStyles.Float, CultureInfo.InvariantCulture, out parsedValue) || double.IsNaN(parsedValue) || parsedValue < 0 || parsedValue > 1))
+                    || (confidenceInput.Length > 0 && (!double.TryParse(confidenceInput, NumberStyles.Float, CultureInfo.InvariantCulture, out parsedValue) || double.IsNaN(parsedValue) || parsedValue < 0 || parsedValue > 1)))
+                {
+                    MessageBox.Show(dialog, "分数必须是 0～1 的数字，或留空继承。", "策略预览", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    return;
+                }
+                if (semanticInput.Length > 0) semanticValue = double.Parse(semanticInput, CultureInfo.InvariantCulture);
+                if (confidenceInput.Length > 0) confidenceValue = double.Parse(confidenceInput, CultureInfo.InvariantCulture);
+                var draft = new KnowledgeV2RecordPolicy
+                {
+                    Version = 1, Scope = "general", StrategyScope = previewScope, StrategyTargetId = previewTarget,
+                    AllowSemanticMatch = semantic.IsChecked, AllowContextInheritance = context.IsChecked,
+                    AllowAutoDirectReply = autoReply.IsChecked, RequireManualReview = manual.IsChecked,
+                    MinSemanticScore = semanticValue, MinConfidence = confidenceValue
+                };
+                try
+                {
+                    var resolved = InShop(() => KnowledgeEngineV2Repository.PreviewStrategyRule(
+                        _seller, previewScope, previewTarget, draft, enabled.IsChecked == true));
+                    if (resolved == null || !resolved.IsValid)
+                    {
+                        MessageBox.Show(dialog, "当前配置无法安全解析：\n" + (resolved == null ? "无预览结果" : resolved.RejectionReason),
+                            "策略预览", MessageBoxButton.OK, MessageBoxImage.Warning);
+                        return;
+                    }
+                    var effective = resolved.Policy ?? KnowledgeV2RecordPolicy.GeneralDefault();
+                    var source = (resolved.SourceScope ?? "general") + (string.IsNullOrWhiteSpace(resolved.SourceTargetId) ? string.Empty : " · " + resolved.SourceTargetId);
+                    MessageBox.Show(dialog,
+                        "只读预览（未保存、未改变运行时策略）\n生效来源：" + source + "\n来源版本：" + resolved.Revision
+                        + "\n允许语义匹配：" + FlagText(effective.AllowSemanticMatch)
+                        + "\n允许上下文继承：" + FlagText(effective.AllowContextInheritance)
+                        + "\n允许自动回复：" + FlagText(effective.AllowAutoDirectReply)
+                        + "\n必须人工处理：" + FlagText(effective.RequireManualReview)
+                        + "\n最低语义分数：" + (effective.MinSemanticScore.HasValue ? effective.MinSemanticScore.Value.ToString("0.###", CultureInfo.InvariantCulture) : "未限制")
+                        + "\n最低置信度：" + (effective.MinConfidence.HasValue ? effective.MinConfidence.Value.ToString("0.###", CultureInfo.InvariantCulture) : "未限制"),
+                        "策略生效预览", MessageBoxButton.OK, MessageBoxImage.Information);
+                }
+                catch (Exception ex)
+                {
+                    MessageBox.Show(dialog, "预览失败，未修改任何策略：" + ex.Message, "策略预览", MessageBoxButton.OK, MessageBoxImage.Error);
+                }
+            };
+            buttons.Children.Add(preview);
+
             var save = new Button { Content = "保存策略", MinWidth = 96, MinHeight = 32, Margin = new Thickness(4) };
             save.Click += delegate
             {
