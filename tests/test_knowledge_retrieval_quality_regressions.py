@@ -1322,3 +1322,19 @@ def test_strategy_policy_scope_identity_is_validated_before_inheritance():
     assert "candidate.Policy.StrategyTargetId" in resolver
     assert "范围标识不一致" in resolver
     assert "candidate.Policy.IsValid()" in resolver
+
+
+def test_strategy_rules_are_shop_scoped_durable_and_cas_protected():
+    models = read("src/Bot/Knowledge/KnowledgeEngineV2.Models.cs")
+    repository = read("src/Bot/Knowledge/KnowledgeEngineV2.Repository.cs")
+    assert "DatabaseSchemaVersion = 4" in models
+    assert "class KnowledgeV2StrategyRuleRow" in models
+    assert "[Indexed]\n        public string ShopId" in models
+    assert "typeof(KnowledgeV2StrategyRuleRow)" in repository
+    assert "IX_KnowledgeV2StrategyRule_ShopScope" in repository
+    assert "LoadStrategyRules(string seller)" in repository
+    assert "TrySaveStrategyRule(" in repository
+    assert "actualRevision != expectedRevision" in repository
+    assert "PolicyHash" in repository
+    assert "shop.HasStableSellerId" in repository
+    assert "string.Equals(x.ShopId, shop.ShopId, StringComparison.Ordinal)" in repository
