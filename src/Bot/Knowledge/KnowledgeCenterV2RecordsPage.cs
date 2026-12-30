@@ -1956,7 +1956,6 @@ namespace Bot.Knowledge
                 MessageBox.Show(dialog, "策略已保存，revision " + nextRevision + "。新消息决策将加载新策略快照。", "店铺策略",
                     MessageBoxButton.OK, MessageBoxImage.Information);
                 dialog.DialogResult = true;
-                dialog.Close();
             };
             var cancel = new Button { Content = "关闭", MinWidth = 76, MinHeight = 32, Margin = new Thickness(4) };
             cancel.Click += delegate { dialog.Close(); };
