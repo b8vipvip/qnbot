@@ -1305,13 +1305,18 @@ def test_record_policy_thresholds_override_shop_defaults_across_decision_paths()
     bridge = read("src/Bot/ChromeNs/KnowledgeEngineV2RuntimeBridge.cs")
     assert "EffectiveMinSemanticScore" in policy
     assert "EffectiveMinConfidence" in policy
-    assert "best.Record.Policy, settings.DirectThreshold" in public
-    assert "best.Record.Policy, settings.MinConfidence" in public
+    assert "effectivePolicy, settings.DirectThreshold" in public
+    assert "effectivePolicy, settings.MinConfidence" in public
     assert "match.Record.Policy, 0.68" in public
     assert "match.Record.Policy, 0.68" in bridge
-    assert "decision.CanDirectReply = !decision.HasConflict" in public
+    assert "decision.CanDirectReply = strategyValid" in public
     assert "&& !highRisk" in public
     assert "&& standaloneSafe" in public
+    assert "ResolveStrategyForRecord(" in public
+    assert "effectivePolicy.AllowAutoDirectReply != false" in public
+    assert "effectivePolicy.RequireManualReview != true" in public
+    assert "resolvedStrategy.SourceScope" in public
+    assert "resolvedStrategy.Revision" in public
 
 
 def test_strategy_policy_scope_identity_is_validated_before_inheritance():
