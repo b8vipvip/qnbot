@@ -82,6 +82,10 @@ namespace Bot.Knowledge
             if (recordOverride != null)
             {
                 if (!recordOverride.IsValid()) return Invalid("单条知识覆盖策略无效");
+                if ((!string.IsNullOrEmpty(recordOverride.StrategyScope)
+                        && recordOverride.StrategyScope != "shop_default")
+                    || !string.IsNullOrEmpty(recordOverride.StrategyTargetId))
+                    return Invalid("单条知识覆盖策略必须使用记录自身范围，不能伪装成店铺/商品/分类策略");
                 Merge(effective, recordOverride);
             }
 
