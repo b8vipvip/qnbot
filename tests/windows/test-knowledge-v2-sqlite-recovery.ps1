@@ -106,6 +106,10 @@ if ($Mode -eq 'startup') {
 
     $timer.Restart()
     $query = $parseSnapshotQuery.Invoke($null, [object[]]@(("商品ID:" + $ProductId + " 商品操作说明"), $null))
+    # This isolated benchmark passes product identity as explicit buyer context;
+    # the parser intentionally does not infer a trusted product scope from a bare
+    # numeric label in synthetic text. Keep the fixture's scope evidence explicit.
+    $query.Entities = [System.Collections.Generic.List[string]]@('product:' + $ProductId)
     $parseMs = $timer.Elapsed.TotalMilliseconds
 
     $timer.Restart()
