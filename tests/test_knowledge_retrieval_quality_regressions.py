@@ -938,6 +938,13 @@ def test_exact_aliases_survive_broad_recall_budget_for_conflict_detection():
     assert "private static bool HasPrunedMeaningfulConflict" in index
     assert "private static bool HasPrunedQueryRelevantConflict" in index
     assert "IsMeaningfulConflictPair(snapshot.Records[retainedId], pruned)" in index
+    meaningful = index.split("private static bool HasPrunedMeaningfulConflict", 1)[1].split(
+        "private static bool HasPrunedQueryRelevantConflict", 1
+    )[0]
+    assert "retainedAnswersByPredicate" in meaningful
+    assert "retainedAnswers.Count == 1 && retainedAnswers.Contains(pruned.Answer ?? string.Empty)" in meaningful
+    assert meaningful.index("retainedAnswersByPredicate") < meaningful.index("var byFactKey")
+    assert meaningful.index("retainedAnswers.Count == 1") < meaningful.index("var possibleConflicts")
     relevant = index.split("private static bool HasPrunedQueryRelevantConflict", 1)[1].split(
         "private static void AddConflictIndexEntry", 1
     )[0]
