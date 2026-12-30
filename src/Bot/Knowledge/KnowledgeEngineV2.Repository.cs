@@ -3465,7 +3465,7 @@ namespace Bot.Knowledge
                 var ackPrefix = key + ":ack:";
                 var rows = state.Db.Select(typeof(KnowledgeV2StrategyRuleHistoryRow),
                     "where ShopId = ? and not exists (select 1 from KnowledgeV2MetaRow m where m.Key = ? || KnowledgeV2StrategyRuleHistoryRow.Id and m.Value = ?) order by Id limit 20",
-                    shopId, ackPrefix, epoch).OfType<KnowledgeV2StrategyRuleHistoryRow>().ToList();
+                    shop.ShopId, ackPrefix, epoch).OfType<KnowledgeV2StrategyRuleHistoryRow>().ToList();
                 return new JObject
                 {
                     ["epoch"] = epoch,
