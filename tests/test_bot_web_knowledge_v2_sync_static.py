@@ -1635,7 +1635,8 @@ def test_strategy_history_sync_is_tenant_scoped_idempotent_and_cursor_paged(tmp_
     assert replay["rows"] == []
     assert replay["ack_ids"] == [row["Id"]]
 
-    # A different ShopId has a different tenant ledger and must not see this rule.
+    # A second authorized client bound to a different ShopId must see only its own tenant ledger.
+    module.bot_web_console._runtime_client = lambda request=None: {"id": 2}
     other_shop = module.runtime_strategy_sync(model(device_id="b" * 32), None, "shop-b")
     assert other_shop["rows"] == []
 
