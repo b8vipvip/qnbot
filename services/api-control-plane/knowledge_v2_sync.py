@@ -754,6 +754,9 @@ def runtime_strategy_sync(payload: KnowledgeV2StrategySyncInput, request: Reques
                 ON CONFLICT(tenant_id,device_id) DO UPDATE SET last_seen_at=excluded.last_seen_at
                 WHERE registered_client_id=excluded.registered_client_id""",
                 (tenant_id,device_id,client_id,_cp.iso_now()))
+        conn.execute("""UPDATE bot_knowledge_v2_tenant_devices SET last_seen_at=?
+            WHERE tenant_id=? AND device_id=? AND registered_client_id=?""",
+            (_cp.iso_now(),tenant_id,device_id,client_id))
         seed=conn.execute("SELECT epoch FROM bot_knowledge_v2_feedback_epoch WHERE id=1").fetchone()["epoch"]
         epoch=uuid.uuid5(uuid.UUID(hex=seed),f"strategy:{tenant_id}:{shop_key}").hex
         cursor=payload.cursor if payload.epoch==epoch else 0
