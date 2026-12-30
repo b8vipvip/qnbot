@@ -115,6 +115,16 @@ if ($Mode -eq 'startup') {
     $parseMs = $timer.Elapsed.TotalMilliseconds
 
     $timer.Restart()
+    $exactIndex = $snapshot.GetType().GetField('Exact').GetValue($snapshot)
+    $exactBucketCount = 0
+    if ($exactIndex.ContainsKey($query.Normalized)) { $exactBucketCount = $exactIndex[$query.Normalized].Count }
+    $applicableMethod = $semantics.GetMethod('IsApplicable', $flags)
+    $applicableArgs = [object[]]::new(3)
+    $applicableArgs[0] = $records[0]
+    $applicableArgs[1] = $query
+    $applicableArgs[2] = $null
+    $sampleApplicable = [bool]$applicableMethod.Invoke($null, $applicableArgs)
+    Write-Host ("startup_probe shop={0}; normalized={1}; context_dependent={2}; product_conflict={3}; product_overflow={4}; exact_bucket={5}; scope_count={6}; sample_applicable={7}; applicability_reason={8}" -f $ShopKey,$query.Normalized,$query.ContextDependent,$query.ProductEvidenceConflict,$query.ProductReferenceOverflow,$exactBucketCount,$scope.Count,$sampleApplicable,$applicableArgs[2])
     $matches = $recallSnapshot.Invoke($null, [object[]]@('', $snapshot, $query))
     $recallMs = $timer.Elapsed.TotalMilliseconds
     $ambiguousProperty = $query.GetType().GetProperty('RecallBudgetAmbiguous', [Reflection.BindingFlags]'Instance,Public,NonPublic')
