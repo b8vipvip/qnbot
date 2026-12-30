@@ -124,7 +124,7 @@ if ($Mode -eq 'startup') {
     $applicableArgs[1] = $query
     $applicableArgs[2] = $null
     $sampleApplicable = [bool]$applicableMethod.Invoke($null, $applicableArgs)
-    Write-Host ("startup_probe shop={0}; normalized={1}; context_dependent={2}; product_conflict={3}; product_overflow={4}; exact_bucket={5}; scope_count={6}; sample_applicable={7}; applicability_reason={8}" -f $ShopKey,$query.Normalized,$query.ContextDependent,$query.ProductEvidenceConflict,$query.ProductReferenceOverflow,$exactBucketCount,$scope.Count,$sampleApplicable,$applicableArgs[2])
+    Write-Host ("startup_probe shop={0}; normalized={1}; context_dependent={2}; product_conflict={3}; product_overflow={4}; exact_bucket={5}; sample_applicable={6}; applicability_reason={7}" -f $ShopKey,$query.Normalized,$query.ContextDependent,$query.ProductEvidenceConflict,$query.ProductReferenceOverflow,$exactBucketCount,$sampleApplicable,$applicableArgs[2])
     $matches = $recallSnapshot.Invoke($null, [object[]]@('', $snapshot, $query))
     $recallMs = $timer.Elapsed.TotalMilliseconds
     $ambiguousProperty = $query.GetType().GetProperty('RecallBudgetAmbiguous', [Reflection.BindingFlags]'Instance,Public,NonPublic')
