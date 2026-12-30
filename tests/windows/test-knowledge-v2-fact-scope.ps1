@@ -2848,6 +2848,15 @@ $scorePolicyFixture.MinConfidence = [double]0.9
 Assert-Equal ($scorePolicyReject.Invoke($null,@($scorePolicyFixture, [double]0.7, [double]0.95))) '知识策略语义匹配分数不足' 'semantic floor rejection reason'
 Assert-Equal ($scorePolicyReject.Invoke($null,@($scorePolicyFixture, [double]0.85, [double]0.89))) '知识策略候选置信度不足' 'confidence floor rejection reason'
 Assert-Equal ($scorePolicyReject.Invoke($null,@($scorePolicyFixture, [double]0.8, [double]0.9))) '' 'configured floors are inclusive'
+$effectiveSemantic = $policyType.GetMethod('EffectiveMinSemanticScore', $flags)
+$effectiveConfidence = $policyType.GetMethod('EffectiveMinConfidence', $flags)
+Assert-Equal ($effectiveSemantic.Invoke($null,@($null,[double]0.82))) ([double]0.82) 'absent record semantic floor inherits shop default'
+Assert-Equal ($effectiveConfidence.Invoke($null,@($null,[double]0.68))) ([double]0.68) 'absent record confidence floor inherits shop default'
+$scorePolicyFixture.MinSemanticScore = [double]0.73
+$scorePolicyFixture.MinConfidence = [double]0.61
+Assert-Equal ($effectiveSemantic.Invoke($null,@($scorePolicyFixture,[double]0.82))) ([double]0.73) 'explicit record semantic floor overrides shop default'
+Assert-Equal ($effectiveConfidence.Invoke($null,@($scorePolicyFixture,[double]0.68))) ([double]0.61) 'explicit record confidence floor overrides shop default'
+
 $policyFingerprint = $repositoryType.GetMethod('EditorRecordFingerprint', $flags)
 $policyRecord = [Activator]::CreateInstance($recordType)
 $policyRecord.Id = 'policy-fixture'
