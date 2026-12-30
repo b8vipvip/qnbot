@@ -1885,12 +1885,13 @@ namespace Bot.Knowledge
 
             long expectedRevision = 0;
             bool loading = false;
+            bool creatingNew = true;
             Action load = () =>
             {
                 loading = true;
                 var selectedScope = (scope.SelectedItem as ComboBoxItem).Tag as string;
                 var selectedTarget = selectedScope == "shop_default" ? string.Empty : target.Text.Trim();
-                var rule = rules.FirstOrDefault(x => x != null
+                var rule = creatingNew ? null : rules.FirstOrDefault(x => x != null
                     && string.Equals(x.Scope, selectedScope, StringComparison.Ordinal)
                     && string.Equals(x.TargetId ?? string.Empty, selectedTarget, StringComparison.Ordinal));
                 var policy = rule == null ? null : rule.Policy;
@@ -1911,17 +1912,24 @@ namespace Bot.Knowledge
             scope.SelectionChanged += delegate
             {
                 if (loading) return;
+                creatingNew = true;
                 var selectedScope = (scope.SelectedItem as ComboBoxItem).Tag as string;
                 target.IsEnabled = selectedScope != "shop_default";
                 if (!target.IsEnabled) target.Text = string.Empty;
                 load();
             };
-            target.TextChanged += delegate { if (!loading && target.IsEnabled) load(); };
+            target.TextChanged += delegate
+            {
+                if (loading || !target.IsEnabled) return;
+                creatingNew = true;
+                load();
+            };
             existing.SelectionChanged += delegate
             {
                 if (loading) return;
                 var item = existing.SelectedItem as ComboBoxItem;
                 var selectedRule = item == null ? null : item.Tag as KnowledgeV2StrategyRule;
+                creatingNew = selectedRule == null;
                 loading = true;
                 if (selectedRule == null)
                 {
