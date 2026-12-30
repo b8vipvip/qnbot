@@ -1007,6 +1007,26 @@ namespace Bot.Knowledge
                 .Distinct().ToList();
             if (retained.Count == 0) return false;
 
+            // Most large exact-question buckets are duplicate imports with the
+            // same approved answer. If every retained answer for a predicate is
+            // identical, omitted rows with that same predicate/answer cannot be
+            // a meaningful conflict. Detect this before building question/fact
+            // indexes so 50k-row cold-start recall does not perform millions of
+            // redundant pair comparisons.
+            var retainedAnswersByPredicate = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
+            foreach (var id in retained)
+            {
+                var record = snapshot.Records[id];
+                var predicate = RecordPredicateForMatching(record) ?? string.Empty;
+                HashSet<string> answers;
+                if (!retainedAnswersByPredicate.TryGetValue(predicate, out answers))
+                {
+                    answers = new HashSet<string>(StringComparer.Ordinal);
+                    retainedAnswersByPredicate[predicate] = answers;
+                }
+                answers.Add(record.Answer ?? string.Empty);
+            }
+
             var byFactKey = new Dictionary<string, List<int>>(StringComparer.Ordinal);
             var byQuestion = new Dictionary<string, List<int>>(StringComparer.Ordinal);
             foreach (var id in retained)
@@ -1029,6 +1049,11 @@ namespace Bot.Knowledge
                 if (prunedId < 0 || prunedId >= snapshot.Records.Count) continue;
                 var pruned = snapshot.Records[prunedId];
                 if (!KnowledgeV2AuthorityPolicy.IsProductionApproved(pruned)) continue;
+                HashSet<string> retainedAnswers;
+                var predicate = RecordPredicateForMatching(pruned) ?? string.Empty;
+                if (!retainedAnswersByPredicate.TryGetValue(predicate, out retainedAnswers)
+                    || (retainedAnswers.Count == 1 && retainedAnswers.Contains(pruned.Answer ?? string.Empty)))
+                    continue;
                 var possibleConflicts = new HashSet<int>();
                 List<int> matches;
                 var factKey = KnowledgeEngineV2Semantics.FactKey(pruned);
