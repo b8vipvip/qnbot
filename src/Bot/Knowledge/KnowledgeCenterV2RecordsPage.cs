@@ -2003,6 +2003,7 @@ namespace Bot.Knowledge
 
             var buttons = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 16, 0, 0) };
             var historyButton = new Button { Content = "历史版本/回滚", MinWidth = 112, MinHeight = 32, Margin = new Thickness(4) };
+            System.Windows.Automation.AutomationProperties.SetAutomationId(historyButton, "KnowledgeV2.Strategy.History");
             historyButton.Click += delegate
             {
                 var historyScope = (scope.SelectedItem as ComboBoxItem).Tag as string;
@@ -2025,9 +2026,11 @@ namespace Bot.Knowledge
                     Width = 660, Height = 440, MinWidth = 560, MinHeight = 320,
                     WindowStartupLocation = WindowStartupLocation.CenterOwner
                 };
+                System.Windows.Automation.AutomationProperties.SetAutomationId(historyWindow, "KnowledgeV2.Strategy.HistoryWindow");
                 KnowledgeV2ControlStyle.ApplyWorkspaceWindow(historyWindow);
                 var historyPanel = new DockPanel { Margin = new Thickness(14) };
                 var historyList = new ListBox { MinHeight = 220 };
+                System.Windows.Automation.AutomationProperties.SetAutomationId(historyList, "KnowledgeV2.Strategy.HistoryList");
                 foreach (var entry in history)
                 {
                     var when = string.Empty;
@@ -2053,6 +2056,7 @@ namespace Bot.Knowledge
                 historyPanel.Children.Add(note);
                 var historyButtons = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right };
                 var restore = Btn("恢复所选版本", 112);
+                System.Windows.Automation.AutomationProperties.SetAutomationId(restore, "KnowledgeV2.Strategy.Restore");
                 restore.IsEnabled = historyList.Items.Count > 0;
                 restore.Click += delegate
                 {
