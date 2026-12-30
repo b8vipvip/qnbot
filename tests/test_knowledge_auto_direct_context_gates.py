@@ -126,7 +126,7 @@ def test_selected_row_policy_bulk_edit_never_widens_to_full_filter():
 def test_shop_strategy_editor_is_shop_scoped_and_revision_safe():
     ui = read("src/Bot/Knowledge/KnowledgeCenterV2RecordsPage.cs")
     repository = read("src/Bot/Knowledge/KnowledgeEngineV2.Repository.cs")
-    assert 'AutomationId(strategyButton, "KnowledgeV2.Records.ShopStrategy")' in ui
+    assert 'SetAutomationId(strategyButton, "KnowledgeV2.Records.ShopStrategy")' in ui
     assert 'KnowledgeEngineV2Repository.LoadStrategyRules(_seller)' in ui
     assert 'KnowledgeEngineV2Repository.TrySaveStrategyRule(' in ui
     assert 'expectedRevision,' in ui
