@@ -1922,12 +1922,20 @@ namespace Bot.Knowledge
                 if (loading) return;
                 var item = existing.SelectedItem as ComboBoxItem;
                 var selectedRule = item == null ? null : item.Tag as KnowledgeV2StrategyRule;
-                if (selectedRule == null) return;
                 loading = true;
-                scope.SelectedItem = scope.Items.Cast<ComboBoxItem>()
-                    .FirstOrDefault(x => string.Equals(x.Tag as string, selectedRule.Scope, StringComparison.Ordinal));
-                target.IsEnabled = selectedRule.Scope != "shop_default";
-                target.Text = selectedRule.TargetId ?? string.Empty;
+                if (selectedRule == null)
+                {
+                    scope.SelectedIndex = 0;
+                    target.IsEnabled = false;
+                    target.Text = string.Empty;
+                }
+                else
+                {
+                    scope.SelectedItem = scope.Items.Cast<ComboBoxItem>()
+                        .FirstOrDefault(x => string.Equals(x.Tag as string, selectedRule.Scope, StringComparison.Ordinal));
+                    target.IsEnabled = selectedRule.Scope != "shop_default";
+                    target.Text = selectedRule.TargetId ?? string.Empty;
+                }
                 loading = false;
                 load();
             };
