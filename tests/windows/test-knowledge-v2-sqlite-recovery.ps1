@@ -106,9 +106,11 @@ if ($Mode -eq 'startup') {
 
     $timer.Restart()
     $query = $parseSnapshotQuery.Invoke($null, [object[]]@('商品操作说明', $null))
-    # The buyer query is the exact indexed FAQ; product identity is independent,
-    # trusted session context and must be supplied as a structured entity rather
-    # than embedded in synthetic natural-language text.
+    # The fixture represents a complete standalone FAQ question, not a contextual
+    # fragment. Keep the exact indexed buyer wording and pass product identity as
+    # independent, trusted session context rather than synthetic natural language.
+    Assert-True ($query.Normalized -eq '商品操作说明') 'Startup benchmark question must retain the exact indexed FAQ key'
+    $query.ContextDependent = $false
     $query.Entities = [System.Collections.Generic.List[string]]@('product:' + $ProductId)
     $parseMs = $timer.Elapsed.TotalMilliseconds
 
