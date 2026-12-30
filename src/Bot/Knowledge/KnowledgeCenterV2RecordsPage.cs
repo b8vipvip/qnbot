@@ -285,6 +285,12 @@ namespace Bot.Knowledge
             add.Click += delegate { NewRecord(); };
             toolbar.Children.Add(add);
 
+            var strategyButton = Btn("店铺策略", 86);
+            System.Windows.Automation.AutomationProperties.SetAutomationId(strategyButton, "KnowledgeV2.Records.ShopStrategy");
+            strategyButton.ToolTip = "管理当前店铺的默认、商品和分类策略；策略变更按版本号保存。";
+            strategyButton.Click += delegate { OpenShopStrategyEditor(); };
+            toolbar.Children.Add(strategyButton);
+
             if (_mode == KnowledgeV2RecordsPageMode.All)
             {
                 var smartImport = Btn("批量智能导入", 112);
@@ -1799,6 +1805,170 @@ namespace Bot.Knowledge
             panel.Children.Add(buttons);
             dialog.Content = new ScrollViewer { Content = panel, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
             dialog.ShowDialog();
+        }
+
+        private void OpenShopStrategyEditor()
+        {
+            if (!ConfirmDiscardBeforeAction("编辑店铺策略")) return;
+            List<KnowledgeV2StrategyRule> rules;
+            try { rules = InShop(() => KnowledgeEngineV2Repository.LoadStrategyRules(_seller)); }
+            catch (Exception ex)
+            {
+                MessageBox.Show(_owner, "读取店铺策略失败，未修改任何配置：" + ex.Message,
+                    "店铺策略", MessageBoxButton.OK, MessageBoxImage.Error);
+                return;
+            }
+
+            var dialog = new Window
+            {
+                Owner = _owner, Title = "店铺策略管理", Width = 540, Height = 680,
+                WindowStartupLocation = WindowStartupLocation.CenterOwner,
+                ResizeMode = ResizeMode.CanResize
+            };
+            var panel = new StackPanel { Margin = new Thickness(18) };
+            panel.Children.Add(new TextBlock
+            {
+                Text = "策略按 店铺默认 → 分类 → 商品 继承。单项选择“继承”时沿用上一级；保存时使用版本号防止覆盖他人更新。",
+                TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 12)
+            });
+            panel.Children.Add(new TextBlock { Text = "策略范围" });
+            var scope = new ComboBox { MinHeight = 30, Margin = new Thickness(0, 3, 0, 8) };
+            scope.Items.Add(new ComboBoxItem { Content = "店铺默认", Tag = "shop_default" });
+            scope.Items.Add(new ComboBoxItem { Content = "商品", Tag = "product" });
+            scope.Items.Add(new ComboBoxItem { Content = "分类", Tag = "category" });
+            scope.SelectedIndex = 0;
+            panel.Children.Add(scope);
+            panel.Children.Add(new TextBlock { Text = "目标 ID（店铺默认留空；商品/分类填写精确 ID）" });
+            var target = new TextBox { MinHeight = 30, Margin = new Thickness(0, 3, 0, 8), IsEnabled = false };
+            panel.Children.Add(target);
+            var current = new TextBlock { Text = "当前版本：新建（revision 0）", Margin = new Thickness(0, 0, 0, 10) };
+            panel.Children.Add(current);
+
+            Func<string, CheckBox> addFlag = label =>
+            {
+                var box = new CheckBox { Content = label, IsThreeState = true, Margin = new Thickness(0, 5, 0, 5) };
+                panel.Children.Add(box);
+                return box;
+            };
+            var semantic = addFlag("允许语义相似匹配（未设置则继承）");
+            var context = addFlag("允许继承对话上下文（未设置则继承）");
+            var autoReply = addFlag("允许自动回复（未设置则继承）");
+            var manual = addFlag("必须人工处理（未设置则继承）");
+            Func<string, TextBox> addScore = label =>
+            {
+                panel.Children.Add(new TextBlock { Text = label, Margin = new Thickness(0, 7, 0, 2) });
+                var box = new TextBox { MinHeight = 28 };
+                panel.Children.Add(box);
+                return box;
+            };
+            var minSemantic = addScore("最低语义匹配分数（0～1，留空继承）");
+            var minConfidence = addScore("最低候选置信度（0～1，留空继承）");
+            panel.Children.Add(new TextBlock { Text = "操作审计标识（必填）", Margin = new Thickness(0, 8, 0, 2) });
+            var operatorRef = new TextBox { MinHeight = 28, MaxLength = 160 };
+            panel.Children.Add(operatorRef);
+            var enabled = new CheckBox { Content = "启用此策略", IsChecked = true, Margin = new Thickness(0, 10, 0, 8) };
+            panel.Children.Add(enabled);
+
+            long expectedRevision = 0;
+            bool loading = false;
+            Action load = () =>
+            {
+                loading = true;
+                var selectedScope = (scope.SelectedItem as ComboBoxItem).Tag as string;
+                var selectedTarget = selectedScope == "shop_default" ? string.Empty : target.Text.Trim();
+                var rule = rules.FirstOrDefault(x => x != null
+                    && string.Equals(x.Scope, selectedScope, StringComparison.Ordinal)
+                    && string.Equals(x.TargetId ?? string.Empty, selectedTarget, StringComparison.Ordinal));
+                var policy = rule == null ? null : rule.Policy;
+                expectedRevision = rule == null ? 0 : rule.Revision;
+                current.Text = rule == null ? "当前版本：新建（revision 0）"
+                    : "当前版本：revision " + rule.Revision;
+                semantic.IsChecked = policy == null ? (bool?)null : policy.AllowSemanticMatch;
+                context.IsChecked = policy == null ? (bool?)null : policy.AllowContextInheritance;
+                autoReply.IsChecked = policy == null ? (bool?)null : policy.AllowAutoDirectReply;
+                manual.IsChecked = policy == null ? (bool?)null : policy.RequireManualReview;
+                minSemantic.Text = policy == null || !policy.MinSemanticScore.HasValue ? string.Empty
+                    : policy.MinSemanticScore.Value.ToString("0.###", CultureInfo.InvariantCulture);
+                minConfidence.Text = policy == null || !policy.MinConfidence.HasValue ? string.Empty
+                    : policy.MinConfidence.Value.ToString("0.###", CultureInfo.InvariantCulture);
+                enabled.IsChecked = rule == null || true;
+                loading = false;
+            };
+            scope.SelectionChanged += delegate
+            {
+                var selectedScope = (scope.SelectedItem as ComboBoxItem).Tag as string;
+                target.IsEnabled = selectedScope != "shop_default";
+                if (!target.IsEnabled) target.Text = string.Empty;
+                load();
+            };
+            target.TextChanged += delegate { if (!loading && target.IsEnabled) load(); };
+            load();
+
+            var buttons = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 16, 0, 0) };
+            var save = new Button { Content = "保存策略", MinWidth = 96, MinHeight = 32, Margin = new Thickness(4) };
+            save.Click += delegate
+            {
+                if (target.IsEnabled && string.IsNullOrWhiteSpace(target.Text))
+                {
+                    MessageBox.Show(dialog, "商品或分类策略必须填写精确目标 ID。", "店铺策略", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    return;
+                }
+                if (string.IsNullOrWhiteSpace(operatorRef.Text))
+                {
+                    MessageBox.Show(dialog, "请填写操作审计标识。", "店铺策略", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    return;
+                }
+                double? semanticFloor, confidenceFloor;
+                Func<TextBox, out double?> parseScore = null;
+                double parsed;
+                var semanticText = minSemantic.Text.Trim();
+                var confidenceText = minConfidence.Text.Trim();
+                if ((semanticText.Length > 0 && (!double.TryParse(semanticText, NumberStyles.Float, CultureInfo.InvariantCulture, out parsed) || double.IsNaN(parsed) || parsed < 0 || parsed > 1))
+                    || (confidenceText.Length > 0 && (!double.TryParse(confidenceText, NumberStyles.Float, CultureInfo.InvariantCulture, out parsed) || double.IsNaN(parsed) || parsed < 0 || parsed > 1)))
+                {
+                    MessageBox.Show(dialog, "分数必须是 0～1 的数字，或留空继承。", "店铺策略", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    return;
+                }
+                semanticFloor = semanticText.Length == 0 ? (double?)null : double.Parse(semanticText, CultureInfo.InvariantCulture);
+                confidenceFloor = confidenceText.Length == 0 ? (double?)null : double.Parse(confidenceText, CultureInfo.InvariantCulture);
+                var selectedScope = (scope.SelectedItem as ComboBoxItem).Tag as string;
+                var selectedTarget = selectedScope == "shop_default" ? string.Empty : target.Text.Trim();
+                var policy = new KnowledgeV2RecordPolicy
+                {
+                    Version = 1, Scope = "general", StrategyScope = selectedScope,
+                    StrategyTargetId = selectedTarget,
+                    AllowSemanticMatch = semantic.IsChecked,
+                    AllowContextInheritance = context.IsChecked,
+                    AllowAutoDirectReply = autoReply.IsChecked,
+                    RequireManualReview = manual.IsChecked,
+                    MinSemanticScore = semanticFloor, MinConfidence = confidenceFloor
+                };
+                long nextRevision; string reason;
+                bool ok;
+                try
+                {
+                    ok = InShop(() => KnowledgeEngineV2Repository.TrySaveStrategyRule(
+                        _seller, selectedScope, selectedTarget, policy, expectedRevision,
+                        operatorRef.Text.Trim(), enabled.IsChecked == true, out nextRevision, out reason));
+                }
+                catch (Exception ex) { ok = false; nextRevision = 0; reason = ex.Message; }
+                if (!ok)
+                {
+                    MessageBox.Show(dialog, "保存失败：" + reason, "店铺策略", MessageBoxButton.OK, MessageBoxImage.Error);
+                    return;
+                }
+                MessageBox.Show(dialog, "策略已保存，revision " + nextRevision + "。新消息决策将加载新策略快照。", "店铺策略",
+                    MessageBoxButton.OK, MessageBoxImage.Information);
+                dialog.DialogResult = true;
+                dialog.Close();
+            };
+            var cancel = new Button { Content = "关闭", MinWidth = 76, MinHeight = 32, Margin = new Thickness(4) };
+            cancel.Click += delegate { dialog.Close(); };
+            buttons.Children.Add(save); buttons.Children.Add(cancel);
+            panel.Children.Add(buttons);
+            dialog.Content = new ScrollViewer { Content = panel, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+            dialog.ShowDialog();
+            if (dialog.DialogResult == true) RefreshView();
         }
 
         private sealed class RecordPolicyEditor
