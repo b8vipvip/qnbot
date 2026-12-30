@@ -53,8 +53,12 @@ namespace Bot.Knowledge
                     || (candidate.Scope == "shop_default"
                         ? !string.IsNullOrEmpty(candidate.TargetId)
                         : string.IsNullOrWhiteSpace(candidate.TargetId))
-                    || candidate.Policy == null || !candidate.Policy.IsValid())
-                    return Invalid("店铺策略配置无效，拒绝回退到宽松默认值");
+                    || candidate.Policy == null || !candidate.Policy.IsValid()
+                    || !string.Equals(string.IsNullOrEmpty(candidate.Policy.StrategyScope)
+                        ? "shop_default" : candidate.Policy.StrategyScope, candidate.Scope, StringComparison.Ordinal)
+                    || !string.Equals(candidate.Policy.StrategyTargetId ?? string.Empty,
+                        candidate.TargetId ?? string.Empty, StringComparison.Ordinal))
+                    return Invalid("店铺策略配置无效或范围标识不一致，拒绝回退到宽松默认值");
             }
 
             var candidates = shopRules.Where(x => x.Scope == "shop_default"
