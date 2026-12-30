@@ -1635,9 +1635,19 @@ def test_strategy_history_sync_is_tenant_scoped_idempotent_and_cursor_paged(tmp_
     assert replay["rows"] == []
     assert replay["ack_ids"] == [row["Id"]]
 
-    # A second authorized client bound to a different ShopId must see only its own tenant ledger.
+    # A second client bound to the same ShopId must receive the first device's immutable history.
+    with module._cp.db() as conn:
+        conn.execute("INSERT OR IGNORE INTO client_tokens(id) VALUES(3)")
+        conn.execute("UPDATE bot_client_shop_binding SET shop_key='shop-a' WHERE client_id=2")
+        conn.execute("INSERT OR REPLACE INTO bot_client_shop_binding(client_id,shop_key) VALUES(3,'shop-b')")
     module.bot_web_console._runtime_client = lambda request=None: {"id": 2}
-    other_shop = module.runtime_strategy_sync(model(device_id="b" * 32), None, "shop-b")
+    second_device = module.runtime_strategy_sync(model(device_id="b" * 32), None, "shop-a")
+    assert second_device["rows"] == [row]
+    assert second_device["cursor"] == first["cursor"]
+
+    # A separately authorized tenant must not see another ShopId's strategy history.
+    module.bot_web_console._runtime_client = lambda request=None: {"id": 3}
+    other_shop = module.runtime_strategy_sync(model(device_id="d" * 32), None, "shop-b")
     assert other_shop["rows"] == []
 
 
