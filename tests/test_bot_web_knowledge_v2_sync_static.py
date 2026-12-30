@@ -1657,6 +1657,11 @@ def test_strategy_history_sync_rejects_hash_tampering_and_event_id_reuse(tmp_pat
 
     row["PolicyHash"] = hashlib.sha256(policy_json.encode("utf-8")).hexdigest()
     module.runtime_strategy_sync(model(device_id=device, rows=[row]), None, "shop-a")
+    mismatched_scope = dict(row, PolicyJson='{"Version":1,"Scope":"general","StrategyScope":"product","StrategyTargetId":"123"}')
+    mismatched_scope["PolicyHash"] = hashlib.sha256(mismatched_scope["PolicyJson"].encode("utf-8")).hexdigest()
+    with pytest.raises(HTTPException) as scope_error:
+        module.runtime_strategy_sync(model(device_id=device, rows=[mismatched_scope]), None, "shop-a")
+    assert scope_error.value.status_code == 400
     conflicting = dict(row, PolicyJson='{"Version":1,"Scope":"general","StrategyScope":"shop_default","StrategyTargetId":"","MinConfidence":0.8}')
     conflicting["PolicyHash"] = hashlib.sha256(conflicting["PolicyJson"].encode("utf-8")).hexdigest()
     with pytest.raises(HTTPException) as conflict:
