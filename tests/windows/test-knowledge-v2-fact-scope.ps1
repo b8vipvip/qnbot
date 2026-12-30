@@ -2909,4 +2909,47 @@ Assert-Equal ($applicable.Invoke($null,$policyArgs)) $false 'order cannot substi
 $policyRecord.Policy = $policyDeserialize.Invoke($null,@('not-json'))
 Assert-Equal ($applicable.Invoke($null,$policyArgs)) $false 'malformed persisted policy never becomes general'
 
+
+# Strategy inheritance is deterministic and strictly ShopId-scoped.
+$strategyRuleType = $assembly.GetType('Bot.Knowledge.KnowledgeV2StrategyRule', $true)
+$strategyResolverType = $assembly.GetType('Bot.Knowledge.KnowledgeV2StrategyResolver', $true)
+$strategyResolvedType = $assembly.GetType('Bot.Knowledge.KnowledgeV2ResolvedStrategy', $true)
+$strategyResolve = $strategyResolverType.GetMethod('Resolve', $flags)
+function New-StrategyRule([string]$shop,[string]$scope,[string]$target,[long]$revision,[bool]$allowSemantic) {
+    $rule = [Activator]::CreateInstance($strategyRuleType, $true)
+    $rule.ShopId = $shop
+    $rule.Scope = $scope
+    $rule.TargetId = $target
+    $rule.Revision = $revision
+    $rule.Policy = $policyDefault.Invoke($null,@())
+    $rule.Policy.AllowSemanticMatch = $allowSemantic
+    return $rule
+}
+$rules = [Array]::CreateInstance($strategyRuleType, 3)
+$rules.SetValue((New-StrategyRule 'shop-A' 'shop_default' '' 1 $false),0)
+$rules.SetValue((New-StrategyRule 'shop-A' 'category' 'cat-1' 2 $true),1)
+$rules.SetValue((New-StrategyRule 'shop-A' 'product' 'prod-1' 3 $false),2)
+$productIds = [string[]]@('prod-1')
+$categoryIds = [string[]]@('cat-1')
+$resolved = $strategyResolve.Invoke($null,[object[]]@('shop-A',$null,$productIds,$categoryIds,$rules))
+Assert-Equal $resolved.IsValid $true 'valid layered strategy resolves'
+Assert-Equal $resolved.Policy.AllowSemanticMatch $false 'product policy overrides category and shop policy'
+Assert-Equal $resolved.SourceScope 'product' 'resolved strategy records winning scope'
+$resolvedOtherShop = $strategyResolve.Invoke($null,[object[]]@('shop-B',$null,$productIds,$categoryIds,$rules))
+Assert-Equal $resolvedOtherShop.IsValid $true 'other shop does not inherit foreign rules'
+Assert-Equal $resolvedOtherShop.Policy.AllowSemanticMatch $true 'foreign shop rules are ignored in favor of general default'
+$recordOverride = $policyDefault.Invoke($null,@())
+$recordOverride.AllowSemanticMatch = $true
+$resolvedRecord = $strategyResolve.Invoke($null,[object[]]@('shop-A',$recordOverride,$productIds,$categoryIds,$rules))
+Assert-Equal $resolvedRecord.Policy.AllowSemanticMatch $true 'record override has highest priority'
+Assert-Equal $resolvedRecord.SourceScope 'record' 'record override source is recorded'
+$ambiguousRules = [Array]::CreateInstance($strategyRuleType, 2)
+$ambiguousRules.SetValue((New-StrategyRule 'shop-A' 'product' 'prod-1' 3 $false),0)
+$ambiguousRules.SetValue((New-StrategyRule 'shop-A' 'product' 'prod-2' 4 $true),1)
+$ambiguousProducts = [string[]]@('prod-1','prod-2')
+$ambiguous = $strategyResolve.Invoke($null,[object[]]@('shop-A',$null,$ambiguousProducts,[string[]]@(),$ambiguousRules))
+Assert-Equal $ambiguous.IsValid $false 'multiple matching product policies fail closed'
+$missingShop = $strategyResolve.Invoke($null,[object[]]@('', $null, $productIds, $categoryIds, $rules))
+Assert-Equal $missingShop.IsValid $false 'strategy resolution requires stable ShopId'
+
 Write-Host 'Knowledge V2 compiled fact and scope regression cases passed.'
