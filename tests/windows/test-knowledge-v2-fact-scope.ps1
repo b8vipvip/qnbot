@@ -2861,6 +2861,12 @@ $policyRecord.Policy = $policyDefault.Invoke($null,@())
 Assert-Equal ($applicable.Invoke($null,$policyArgs)) $true 'explicit general knowledge permits paraphrases'
 $policyRecord.Policy.RequireManualReview = $true
 Assert-Equal ($applicable.Invoke($null,$policyArgs)) $false 'operator manual review excludes automatic evidence use'
+$conflictApplicable = $semantics.GetMethod('IsApplicableForConflict', $flags)
+Assert-Equal ($conflictApplicable.Invoke($null,$policyArgs)) $true 'manual-only policy preserves conflicting fact witness'
+$policyRecord.Policy.AllowAutoDirectReply = $false
+Assert-Equal ($applicable.Invoke($null,$policyArgs)) $false 'direct-reply prohibition denies automated evidence use'
+Assert-Equal ($conflictApplicable.Invoke($null,$policyArgs)) $true 'direct-reply prohibition does not erase conflict witness'
+$policyRecord.Policy.AllowAutoDirectReply = $null
 Assert-Equal ($policyFingerprint.Invoke($null,@($policyRecord)) -ne $legacyFingerprint) $true 'policy-only changes participate in CAS'
 $roundtripPolicy = $policyDeserialize.Invoke($null,@($policySerialize.Invoke($null,@($policyRecord.Policy))))
 Assert-Equal $roundtripPolicy.RequireManualReview $true 'policy survives JSON transport'
