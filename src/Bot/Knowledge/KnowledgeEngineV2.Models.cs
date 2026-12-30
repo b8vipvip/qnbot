@@ -124,6 +124,26 @@ namespace Bot.Knowledge
         public long UpdatedAtTicks { get; set; }
     }
 
+    // Immutable append-only snapshots for shop strategy changes. The composite
+    // identity (RuleId, Revision) makes every accepted CAS update auditable.
+    internal sealed class KnowledgeV2StrategyRuleHistoryRow
+    {
+        [PrimaryKey]
+        public string Id { get; set; }
+        [Indexed]
+        public string ShopId { get; set; }
+        [Indexed]
+        public string RuleId { get; set; }
+        public string Scope { get; set; }
+        public string TargetId { get; set; }
+        public long Revision { get; set; }
+        public string PolicyJson { get; set; }
+        public string PolicyHash { get; set; }
+        public bool Enabled { get; set; }
+        public string UpdatedBy { get; set; }
+        public long UpdatedAtTicks { get; set; }
+    }
+
     public sealed class KnowledgeV2Record
     {
         private double _confidence;
