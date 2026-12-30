@@ -807,8 +807,10 @@ namespace Bot.Knowledge
                 || allProductionMatches.Any(x => !ReferenceEquals(x, best) && HasApplicableScopedConflict(best, x, query))
                 || HasApplicableAtomicConflict(snapshot, query, best.Record.Answer, best.Record, seller);
             var margin = second == null ? best.Score : best.Score - second.Score;
-            var threshold = settings.DirectThreshold;
-            var minConfidence = settings.MinConfidence;
+            var threshold = KnowledgeV2RecordPolicy.EffectiveMinSemanticScore(
+                best.Record.Policy, settings.DirectThreshold);
+            var minConfidence = KnowledgeV2RecordPolicy.EffectiveMinConfidence(
+                best.Record.Policy, settings.MinConfidence);
             decision.EffectiveRecordPolicy = best.Record.Policy == null ? "legacy-general" : "record-v" + best.Record.Policy.Version;
             var queryRisk = KnowledgeEngineV2Semantics.IsHighRisk(
                     GetBuyerAuthoredMessage(query, message));
@@ -980,7 +982,7 @@ namespace Bot.Knowledge
                     // removing this independently verified product label.
                     match.AliasScore = 1;
                     match.Score = Math.Max(match.Score, 0.97);
-                    if (match.ConfidenceScore >= 0.68 && IsEligibleContextMatch(match, parent))
+                    if (match.ConfidenceScore >= KnowledgeV2RecordPolicy.EffectiveMinConfidence(match.Record.Policy, 0.68)\n                        && IsEligibleContextMatch(match, parent))
                         eligible.Add(match);
                 }
                 var best = eligible.OrderByDescending(x => x.ConfidenceScore)
@@ -1068,7 +1070,7 @@ namespace Bot.Knowledge
             KnowledgeV2Match match, KnowledgeV2Query query)
         {
             if (match == null || match.Record == null || query == null
-                || match.Score < 0.30 || match.ConfidenceScore < 0.68)
+                || match.Score < 0.30 || match.ConfidenceScore < KnowledgeV2RecordPolicy.EffectiveMinConfidence(match.Record.Policy, 0.68))
                 return false;
             var queryPredicate = KnowledgeEngineV2Semantics.NormalizePredicate(query.Predicate);
             if (queryPredicate != "device_support" && queryPredicate != "feature_support"
