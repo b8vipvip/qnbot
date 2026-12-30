@@ -3505,6 +3505,7 @@ namespace Bot.Knowledge
                 var writes = new List<object>();
                 var confirmedIds = new HashSet<string>(ack.Values<string>(), StringComparer.Ordinal);
                 var receivedIds = new HashSet<string>(StringComparer.Ordinal);
+                var projectedRules = new Dictionary<string, KnowledgeV2StrategyRuleRow>(StringComparer.Ordinal);
                 foreach (var token in incoming)
                 {
                     var row = token.ToObject<KnowledgeV2StrategyRuleHistoryRow>();
@@ -3524,7 +3525,9 @@ namespace Bot.Knowledge
                         throw new InvalidDataException("同一策略历史ID内容冲突");
                     if (prior == null) writes.Add(row);
 
-                    var current = state.Db.ReadOneRecordStrict<KnowledgeV2StrategyRuleRow>(x => x.Id == row.RuleId);
+                    KnowledgeV2StrategyRuleRow current;
+                    if (!projectedRules.TryGetValue(row.RuleId, out current))
+                        current = state.Db.ReadOneRecordStrict<KnowledgeV2StrategyRuleRow>(x => x.Id == row.RuleId);
                     if (current != null && !string.Equals(current.ShopId, shop.ShopId, StringComparison.Ordinal))
                         throw new InvalidDataException("远端策略主键与当前店铺不一致");
                     if (current != null && current.Revision == row.Revision
@@ -3532,15 +3535,16 @@ namespace Bot.Knowledge
                         throw new InvalidDataException("两个设备修改了同一策略版本，需先解决版本冲突");
                     if (current == null || row.Revision > current.Revision)
                     {
-                        writes.Add(new KnowledgeV2StrategyRuleRow
+                        projectedRules[row.RuleId] = new KnowledgeV2StrategyRuleRow
                         {
                             Id = row.RuleId, ShopId = shop.ShopId, Scope = row.Scope, TargetId = row.TargetId,
                             Revision = row.Revision, PolicyJson = row.PolicyJson, PolicyHash = row.PolicyHash,
                             Enabled = row.Enabled, UpdatedBy = row.UpdatedBy, UpdatedAtTicks = row.UpdatedAtTicks
-                        });
+                        };
                     }
                     confirmedIds.Add(row.Id);
                 }
+                foreach (var projected in projectedRules.Values) writes.Add(projected);
                 foreach (var id in confirmedIds)
                     writes.Add(new KnowledgeV2MetaRow { Key = key + ":ack:" + id, Value = epoch });
                 writes.Add(new KnowledgeV2MetaRow
