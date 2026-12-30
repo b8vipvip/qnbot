@@ -184,7 +184,7 @@ def test_v2_context_handoff_excludes_conflict_candidate_and_high_risk_records():
     assert "IsProductionApproved(match.Record)" in helper
     assert "match.Score >= 0.52" in helper
     assert "match.Score >= 0.40" in helper
-    assert "match.ConfidenceScore >= 0.68" in helper
+    assert "KnowledgeV2RecordPolicy.EffectiveMinConfidence(match.Record.Policy, 0.68)" in helper
     assert "KnowledgeEngineV2Service.IsEligibleContextMatch(match, decision.Query)" in helper
     assert "KnowledgeEngineV2Service.IsEligibleAiContextMatch(match, decision.Query)" in helper
     assert "KnowledgeEngineV2Service.HasContextConflict(matches)" in helper
