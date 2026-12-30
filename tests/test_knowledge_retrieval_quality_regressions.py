@@ -1319,6 +1319,20 @@ def test_record_policy_thresholds_override_shop_defaults_across_decision_paths()
     assert "resolvedStrategy.Revision" in public
 
 
+def test_shop_and_scoped_policies_gate_recall_and_candidate_scoring():
+    models = read("src/Bot/Knowledge/KnowledgeEngineV2.Models.cs")
+    policy = read("src/Bot/Knowledge/KnowledgeV2RecordPolicy.cs")
+    index = read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Index.cs")
+    public = read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Public.cs")
+    assert "List<KnowledgeV2StrategyRule> StrategyRules" in models
+    assert "TryResolveEffectivePolicy(" in policy
+    assert "KnowledgeV2StrategyResolver.Resolve(" in policy
+    assert "TryResolveEffectivePolicy(record, query, out policy, out reason)" in policy
+    assert "ScoreRejectionReason(effectivePolicy, score, confidence)" in index
+    assert "query.StrategyRulesLoadError = \"策略配置读取失败\"" in public
+    assert "店铺策略快照不可用，拒绝使用宽松默认值" in policy
+
+
 def test_strategy_policy_scope_identity_is_validated_before_inheritance():
     policy = read("src/Bot/Knowledge/KnowledgeV2RecordPolicy.cs")
     resolver = read("src/Bot/Knowledge/KnowledgeV2StrategyResolver.cs")
@@ -1351,7 +1365,9 @@ def test_shop_product_strategy_is_resolved_at_runtime_and_fails_closed():
     assert "ResolveStrategyForRecord(" in repository
     assert "KnowledgeV2StrategyResolver.Resolve(" in repository
     assert "shop.ShopId, record.Policy, productIds" in repository
-    assert "LoadStrategyRules(seller)" in repository
+    assert "LoadStrategyRules(seller)" in public
+    assert "query.StrategyRules = KnowledgeEngineV2Repository.LoadStrategyRules(seller)" in public
+    assert "query.StrategyShopId = shop.ShopId" in public
     assert "resolvedStrategy.IsValid" in public
     assert '"invalid:"' in public
     assert "effectivePolicy.AllowAutoDirectReply != false" in public
