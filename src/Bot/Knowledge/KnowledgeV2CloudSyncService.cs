@@ -449,6 +449,15 @@ namespace Bot.Knowledge
                     Log.ErrorWithMaxCount("Knowledge V2修订历史同步失败：" + Safe(ex.Message, 180), 10);
                 }
 
+                // Shop policy snapshots are append-only and synced independently
+                // from record edits. A stale/equal-revision conflict is rejected by
+                // the repository instead of silently replacing a local policy.
+                try { await SyncStrategyHistoryOnce(shop, url, token, state).ConfigureAwait(false); }
+                catch (Exception ex)
+                {
+                    Log.ErrorWithMaxCount("Knowledge V2策略历史同步失败：" + Safe(ex.Message, 180), 10);
+                }
+
                 if (!KeepCurrentCorpusSyncState(shop.ShopKey, state)) return;
 
                 // Maintenance is bounded and independent of corpus authority.
@@ -1005,6 +1014,47 @@ namespace Bot.Knowledge
                         if (!KeepCurrentCorpusSyncState(shop.ShopKey, state)) return;
                         var body = JObject.Parse(contents);
                         if (!KnowledgeEngineV2Repository.ApplyRevisionSyncResponse(shop.DisplayName, scope, payload, body)) break;
+                    }
+                }
+            }
+        }
+
+        private static async Task SyncStrategyHistoryOnce(ShopContext shop, string url, string token, State state)
+        {
+            var scope = url.TrimEnd('/').ToLowerInvariant() + "|" + shop.ShopKey;
+            using (var handler = new HttpClientHandler { UseProxy = true, Proxy = WebRequest.DefaultWebProxy })
+            using (var http = new HttpClient(handler))
+            {
+                http.Timeout = TimeSpan.FromSeconds(15);
+                for (var i = 0; i < 4; i++)
+                {
+                    if (!KeepCurrentCorpusSyncState(shop.ShopKey, state)) return;
+                    var payload = KnowledgeEngineV2Repository.BuildStrategySyncRequest(shop.DisplayName, scope);
+                    payload["device_id"] = BotWebConsoleSyncService.LocalKnowledgeDeviceId;
+                    using (var response = await ShopRuntimeCredentialAuthority.SendWithUnauthorizedRecoveryAsync(
+                        shop, token, async requestToken =>
+                        {
+                            using (var request = new HttpRequestMessage(HttpMethod.Post,
+                                url.TrimEnd('/') + "/api/runtime/v1/bot-web/knowledge-v2-strategy-sync"))
+                            {
+                                request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", requestToken);
+                                request.Headers.TryAddWithoutValidation("X-Shop-Id", shop.ShopId);
+                                request.Headers.TryAddWithoutValidation("X-Shop-Key", shop.ShopId);
+                                request.Content = new StringContent(payload.ToString(Formatting.None), Encoding.UTF8, "application/json");
+                                return await http.SendAsync(request).ConfigureAwait(false);
+                            }
+                        }))
+                    {
+                        if (!response.IsSuccessStatusCode)
+                        {
+                            var errorBody = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+                            throw new InvalidOperationException("策略历史同步 HTTP " + (int)response.StatusCode
+                                + " " + Safe(errorBody, 240));
+                        }
+                        var contents = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+                        if (!KeepCurrentCorpusSyncState(shop.ShopKey, state)) return;
+                        var body = JObject.Parse(contents);
+                        if (!KnowledgeEngineV2Repository.ApplyStrategySyncResponse(shop.DisplayName, scope, payload, body)) break;
                     }
                 }
             }
