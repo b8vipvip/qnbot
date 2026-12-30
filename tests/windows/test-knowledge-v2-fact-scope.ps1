@@ -2931,6 +2931,8 @@ function New-StrategyRule([string]$shop,[string]$scope,[string]$target,[long]$re
     $rule.TargetId = $target
     $rule.Revision = $revision
     $rule.Policy = $policyDefault.Invoke($null,@())
+    $rule.Policy.StrategyScope = $scope
+    $rule.Policy.StrategyTargetId = $target
     $rule.Policy.AllowSemanticMatch = $allowSemantic
     return $rule
 }
