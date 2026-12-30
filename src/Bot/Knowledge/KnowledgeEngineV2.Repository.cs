@@ -4689,6 +4689,36 @@ internal static int DisableKnowledgeByWithdrawnImageEvidence(
             }
         }
 
+        internal static bool TryRestoreStrategyRuleRevision(
+            string seller, string scope, string targetId, long sourceRevision, long expectedCurrentRevision,
+            string operatorReference, out long newRevision, out string reason)
+        {
+            newRevision = 0;
+            reason = string.Empty;
+            var shop = ResolveShopRequired(seller);
+            if (shop == null || !shop.HasStableSellerId || string.IsNullOrWhiteSpace(shop.ShopId))
+            { reason = "缺少稳定 ShopId"; return false; }
+            var ruleId = AtomicHash(shop.ShopId + "|" + (scope ?? string.Empty).Trim() + "|" + (targetId ?? string.Empty).Trim());
+            var state = GetState(shop);
+            EnsureSchemaInitialized(state);
+            KnowledgeV2StrategyRuleHistoryRow snapshot;
+            lock (state.Sync)
+            {
+                snapshot = state.Db.ReadTableStrict<KnowledgeV2StrategyRuleHistoryRow>()
+                    .FirstOrDefault(x => x != null && string.Equals(x.ShopId, shop.ShopId, StringComparison.Ordinal)
+                        && string.Equals(x.RuleId, ruleId, StringComparison.Ordinal) && x.Revision == sourceRevision);
+            }
+            if (snapshot == null || string.IsNullOrWhiteSpace(snapshot.PolicyJson)
+                || string.IsNullOrWhiteSpace(snapshot.PolicyHash)
+                || !string.Equals(snapshot.PolicyHash, AtomicHash(snapshot.PolicyJson), StringComparison.Ordinal))
+            { reason = "历史策略快照不存在或完整性校验失败"; return false; }
+            var policy = KnowledgeV2PolicyJson.Deserialize(snapshot.PolicyJson);
+            if (policy == null || !policy.IsValid())
+            { reason = "历史策略内容无效，拒绝回滚"; return false; }
+            return TrySaveStrategyRule(seller, snapshot.Scope, snapshot.TargetId, policy,
+                expectedCurrentRevision, operatorReference, snapshot.Enabled, out newRevision, out reason);
+        }
+
         // Resolve an unsaved editor draft against the current enabled shop rules.
         // This is read-only: it never writes a revision or changes the runtime snapshot.
         internal static KnowledgeV2ResolvedStrategy PreviewStrategyRule(
