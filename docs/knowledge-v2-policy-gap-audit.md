@@ -135,4 +135,6 @@ The compiled offline export self-recall script is available, but its self-recall
 
 The follow-up hardening adds the missing `AllowsAutomaticUse` check to `IsEligibleAiContextMatch`, preventing AI-context candidates from bypassing explicit record/shop policy. A targeted static regression was added. Its Actions attempts were cancelled while the branch head was being updated; the latest head still needs a fresh completed CI result.
 
+The next review found a second authority-boundary issue in `RequiresEvidenceGate`: a non-null `SelectedMatch` was trusted without verifying that it was an approved, eligible production match. Since the visible match list may include diagnostic candidates, an ineligible selected candidate could suppress a typed evidence gate. The helper now validates `SelectedMatch` through the same production eligibility check and falls back only to approved, eligible matches. A targeted static regression covers this path. Commits: `1ead25063a8ec94daccbbd80405216b0491dd6bf` (fix), `ee82749de60f3800bfc1207f65c68d18f88b53b8` (test). The new head needs fresh CI before this follow-up is treated as validated.
+
 PR #867 remains Draft; Issue #864 remains open. Do not merge, publish, or close until the remaining gates above have evidence.
