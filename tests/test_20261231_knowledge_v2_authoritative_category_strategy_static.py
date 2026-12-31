@@ -13,6 +13,7 @@ def test_category_policy_uses_only_authoritative_shop_catalog_ids():
     policy = read("src/Bot/Knowledge/KnowledgeV2RecordPolicy.cs")
     repository = read("src/Bot/Knowledge/KnowledgeEngineV2.Repository.cs")
     resolver = read("src/Bot/Knowledge/KnowledgeV2StrategyResolver.cs")
+    index = read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Index.cs")
 
     assert 'CategoryId = NormalizeCategoryId(Value(Read(value,' in parser
     assert '"categoryId", "category_id", "leafCategoryId", "leaf_category_id", "catId", "cat_id"' in parser
@@ -33,6 +34,10 @@ def test_category_policy_uses_only_authoritative_shop_catalog_ids():
     assert "KnowledgeV2StrategyResolver.Resolve(" in policy
     assert "ResolveStrategyForRecord(" in repository
     assert "x != null && x.Enabled" in resolver
+    assert "CalculateAliasSimilarity(record, query)" in index
+    assert "if (!IsQuestionLikeBuyerText(aliasQuestion))" in index
+    assert "alias = Math.Min(alias, 0.90)" in index
+    assert "Explicit interrogatives" in index
 
 
 def test_category_policy_never_infers_ids_from_titles_or_partial_catalogs():
@@ -43,5 +48,6 @@ def test_category_policy_never_infers_ids_from_titles_or_partial_catalogs():
     assert "ProductCategoryName" not in catalog
     assert "snapshot.Partial" in catalog
     assert "rawIds.Any" in catalog
+    assert "IsQuestionLikeBuyerText" in index
     assert "CategoryId.Any(value => value != '0')" in catalog
     assert "return false;" in catalog
