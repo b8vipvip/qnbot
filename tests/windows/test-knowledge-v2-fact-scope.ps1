@@ -830,6 +830,10 @@ Set-TestStrategySnapshot $genericBroadQuery
 # exact for the expanded key, not for the buyer-authored question.
 $genericBroadQuery.Normalized = '电视'
 $genericBroadQuery.ContextDependent = $false
+# Keep the independently recalled candidate's typed retrieval signals explicit;
+# changing only Normalized must not leave the fixture relying on parser inference.
+$genericBroadQuery.Intent = 'how_to'
+$genericBroadQuery.Predicate = 'installation'
 $genericBroadQuery.Entities = [System.Collections.Generic.List[string]]@('电视')
 $genericBroadSnapshot = $buildSnapshot.Invoke($null, [object[]]@('generic-broad-overflow', $genericAliasRecords))
 $genericBroadRecalled = $recall.Invoke($null, [object[]]@('', $genericBroadSnapshot, $genericBroadQuery))
