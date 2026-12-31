@@ -76,6 +76,8 @@ namespace Bot.ChromeNs
             new ConcurrentDictionary<string, DateTime>(StringComparer.Ordinal);
         private static readonly ConcurrentDictionary<string, Timer> Pollers =
             new ConcurrentDictionary<string, Timer>(StringComparer.Ordinal);
+        private static readonly ConcurrentDictionary<string, Tuple<DateTime, Dictionary<string, List<string>>>> CategoryIndexes =
+            new ConcurrentDictionary<string, Tuple<DateTime, Dictionary<string, List<string>>>>(StringComparer.Ordinal);
 
         private static ShopContext ResolveShopForSeller(string seller)
         {
@@ -122,20 +124,29 @@ namespace Bot.ChromeNs
 
             using (ShopSettingsScope.Enter(shop, false))
             {
-                var snapshot = Load(string.Empty);
-                var products = (snapshot.Products ?? new List<ShopCatalogProduct>())
-                    .Where(x => x != null && !x.ManuallyAdded
-                        && !string.IsNullOrWhiteSpace(x.ItemId)
-                        && !string.IsNullOrWhiteSpace(x.CategoryId)
-                        && x.CategoryId.Length <= 20 && x.CategoryId.All(char.IsDigit))
-                    .GroupBy(x => x.ItemId, StringComparer.Ordinal)
-                    .ToDictionary(g => g.Key, g => g.Select(x => x.CategoryId)
-                        .Distinct(StringComparer.Ordinal).ToList(), StringComparer.Ordinal);
+                var path = CachePath(string.Empty);
+                var modified = File.Exists(path) ? File.GetLastWriteTimeUtc(path) : DateTime.MinValue;
+                Tuple<DateTime, Dictionary<string, List<string>>> cached;
+                if (!CategoryIndexes.TryGetValue(shop.ShopId, out cached) || cached.Item1 != modified)
+                {
+                    var snapshot = Load(string.Empty);
+                    var products = (snapshot.Products ?? new List<ShopCatalogProduct>())
+                        .Where(x => x != null && !x.ManuallyAdded
+                            && !string.IsNullOrWhiteSpace(x.ItemId)
+                            && !string.IsNullOrWhiteSpace(x.CategoryId)
+                            && x.CategoryId.Length <= 20 && x.CategoryId.All(char.IsDigit))
+                        .GroupBy(x => x.ItemId, StringComparer.Ordinal)
+                        .ToDictionary(g => g.Key, g => g.Select(x => x.CategoryId)
+                            .Distinct(StringComparer.Ordinal).ToList(), StringComparer.Ordinal);
+                    cached = CategoryIndexes.AddOrUpdate(shop.ShopId,
+                        _ => Tuple.Create(modified, products),
+                        (_, prior) => prior.Item1 == modified ? prior : Tuple.Create(modified, products));
+                }
 
                 foreach (var id in ids)
                 {
                     List<string> mapped;
-                    if (!products.TryGetValue(id, out mapped) || mapped.Count != 1)
+                    if (!cached.Item2.TryGetValue(id, out mapped) || mapped.Count != 1)
                         return false;
                     categoryIds.Add(mapped[0]);
                 }
