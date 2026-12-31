@@ -4750,38 +4750,6 @@ internal static int DisableKnowledgeByWithdrawnImageEvidence(
                     IsValid = false, RejectionReason = "当前决策未加载店铺策略快照"
                 };
 
-            // Category policies are evaluated only against category IDs parsed
-            // from the seller-side catalog and scoped by the same ShopKey. A
-            // product/category mismatch or missing catalog row is fail-closed:
-            // never silently skip a configured category restriction.
-            if (rules.Any(x => x != null && x.Enabled && x.Scope == "category")
-                && productIds.Count > 0)
-            {
-                List<string> resolvedCategoryIds;
-                bool complete;
-                try
-                {
-                    complete = ShopProductCatalogService.TryResolveCategoryIds(
-                        seller, productIds, out resolvedCategoryIds);
-                }
-                catch
-                {
-                    return new KnowledgeV2ResolvedStrategy
-                    {
-                        IsValid = false,
-                        RejectionReason = "商品类目目录读取失败，拒绝绕过类目策略"
-                    };
-                }
-                if (!complete)
-                    return new KnowledgeV2ResolvedStrategy
-                    {
-                        IsValid = false,
-                        RejectionReason = "商品未能映射到唯一的本店权威类目，拒绝绕过类目策略"
-                    };
-                foreach (var categoryId in resolvedCategoryIds)
-                    categoryIds.Add(categoryId);
-            }
-
             var resolved = KnowledgeV2StrategyResolver.Resolve(
                 shop.ShopId, record.Policy, productIds, categoryIds, rules);
             return resolved;
