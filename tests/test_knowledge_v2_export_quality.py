@@ -43,6 +43,38 @@ class KnowledgeExportAuditTests(unittest.TestCase):
         self.assertNotIn("private-1", repr(result))
         self.assertNotIn("这是一个问题", repr(result))
 
+    def test_reports_collision_scope_and_risk_as_aggregate_only_counts(self):
+        records = [
+            {
+                "Id": "secret-a", "Title": "账号怎么绑定？", "Aliases": ["通用别名"],
+                "Answer": "答案甲", "Intent": "how_to", "Predicate": "binding",
+                "Subject": "电视", "RiskLevel": "normal", "Enabled": True, "Status": "active",
+            },
+            {
+                "Id": "secret-b", "Title": "会员如何绑定？", "Aliases": ["通用别名"],
+                "Answer": "答案乙", "Intent": "purchase", "Predicate": "purchase_channel",
+                "Subject": "手机", "RiskLevel": "high", "Enabled": True, "Status": "active",
+            },
+            {
+                "Id": "secret-c", "Title": "另一个问题？", "Aliases": ["通用别名"],
+                "Answer": "答案丙", "Intent": "purchase", "Predicate": "purchase_channel",
+                "Subject": "平板", "RiskLevel": "critical", "Enabled": True, "Status": "active",
+            },
+        ]
+        result = audit_export({"Records": records})
+        signals = result["review_signals"]
+        self.assertEqual(signals["shared_question_key_groups"], 1)
+        self.assertEqual(signals["conflicting_question_key_groups"], 1)
+        self.assertEqual(signals["records_in_conflicting_question_groups"], 3)
+        self.assertEqual(signals["conflicting_groups_cross_intent"], 1)
+        self.assertEqual(signals["conflicting_groups_cross_predicate"], 1)
+        self.assertEqual(signals["conflicting_groups_cross_subject"], 1)
+        self.assertEqual(signals["conflicting_groups_with_high_risk_records"], 1)
+        self.assertEqual(signals["conflicting_groups_high_risk_only"], 0)
+        serialized = repr(result)
+        for private_value in ("secret-a", "secret-b", "答案甲", "通用别名"):
+            self.assertNotIn(private_value, serialized)
+
     def test_invalid_records_shape_is_rejected(self):
         with self.assertRaises(ValueError):
             audit_export({"Records": {}})
