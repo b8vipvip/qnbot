@@ -92,3 +92,11 @@ def test_incomplete_direct_answer_opens_full_scoped_knowledge_editor():
     assert "record.Conditions.Count == 0" in records
     assert "record.RequiredContext.Count == 0" in records
     assert "record.ProductIds.Count == 0" in records
+
+    save_start = records.index("private void SaveCurrent()")
+    save_end = records.index("private void ", save_start + len("private void SaveCurrent()"))
+    save = records[save_start:save_end]
+    assert "_requireDirectAnswerScopeCompletion" in save
+    assert "KnowledgeEngineV2Semantics.IsHighRisk(record.Title)" in save
+    assert "KnowledgeEngineV2Semantics.IsHighRisk(record.Answer)" in save
+    assert '"禁止设置自动直答"' in save
