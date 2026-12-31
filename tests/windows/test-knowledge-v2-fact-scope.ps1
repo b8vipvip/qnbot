@@ -56,6 +56,10 @@ $aliasRecord.Title = '多少钱'
 $aliasRecord.Aliases = [System.Collections.Generic.List[string]]@('多少钱')
 $aliasQuery = $parse.Invoke($null,@('多少钱',$null))
 Assert-Equal $aliasScoreMethod.Invoke($null,@($aliasRecord,$aliasQuery)) 1.0 'short price question retains exact alias score'
+$exactQuestionMethod = $serviceType.GetMethod('ExactQuestionMatches', $flags)
+Assert-Equal $exactQuestionMethod.Invoke($null,@('账号绑定','账号绑定')) $false 'bare topic alias is not an exact conflict question'
+Assert-Equal $exactQuestionMethod.Invoke($null,@('怎么绑定账号','怎么绑定账号')) $true 'explicit how-to alias can anchor exact conflict'
+Assert-Equal $exactQuestionMethod.Invoke($null,@('多少钱','多少钱')) $true 'short price question can anchor exact conflict'
 $repositoryType = $assembly.GetType('Bot.Knowledge.KnowledgeEngineV2Repository', $true)
 $importIdentity = $repositoryType.GetMethod('HistoryImportIdentityHash', $flags)
 $importA = [Activator]::CreateInstance($recordType)
