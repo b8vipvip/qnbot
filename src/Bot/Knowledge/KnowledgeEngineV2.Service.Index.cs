@@ -1194,6 +1194,41 @@ namespace Bot.Knowledge
             values.Add(id);
         }
 
+        private static double CalculateAliasSimilarity(
+            KnowledgeV2Record record, KnowledgeV2Query query)
+        {
+            if (record == null || query == null) return 0;
+            var buyerOriginal = GetBuyerAuthoredQuestion(query, query.Original).Trim();
+            var aliasQuestion = buyerOriginal.Length > 0
+                && buyerOriginal.IndexOfAny(new[] { '\r', '\n' }) < 0
+                && KnowledgeEngineV2Semantics.HasExplicitSemanticFrame(buyerOriginal)
+                    ? buyerOriginal
+                    : query.Original;
+            var alias = (record.Aliases ?? new List<string>()).Concat(new[] { record.Title })
+                .Where(x => !string.IsNullOrWhiteSpace(x))
+                .Select(x => SameAnswerNumbers(aliasQuestion, x)
+                    ? KnowledgeEngineV2Semantics.TextSimilarity(aliasQuestion, x) : 0)
+                .DefaultIfEmpty(0).Max();
+
+            // Bare topic/operation aliases ("账号绑定", "会员充值", "电视端")
+            // are useful recall hints, but are not exact buyer questions. Do not
+            // let them trigger the exact-alias score boost or bypass the candidate
+            // margin gate. Explicit interrogatives such as "多少钱" and "怎么绑定"
+            // retain full exact-match weight.
+            if (!IsQuestionLikeBuyerText(aliasQuestion))
+                alias = Math.Min(alias, 0.90);
+            return alias;
+        }
+
+        private static bool IsQuestionLikeBuyerText(string value)
+        {
+            if (string.IsNullOrWhiteSpace(value)) return false;
+            if (value.IndexOfAny(new[] { '?', '？' }) >= 0) return true;
+            return Regex.IsMatch(value,
+                @"吗|么|呢|怎么|如何|是否|能否|可不可以|能不能|有没有|有无|多少|多久|什么时候|为什么|哪里|哪儿|哪个|哪种|怎样|可否|会不会",
+                RegexOptions.IgnoreCase);
+        }
+
         private static KnowledgeV2Match Score(string seller, KnowledgeV2Record record, KnowledgeV2Query query)
         {
             if (record == null || query == null) return null;
@@ -1208,17 +1243,7 @@ namespace Bot.Knowledge
             // prepended for AI/model understanding. This preserves exact aliases on
             // short but meaningful questions such as "多少钱" without discarding
             // the resolved conversation scope used by applicability checks.
-            var buyerOriginal = GetBuyerAuthoredQuestion(query, query.Original).Trim();
-            var aliasQuestion = buyerOriginal.Length > 0
-                && buyerOriginal.IndexOfAny(new[] { '\r', '\n' }) < 0
-                && KnowledgeEngineV2Semantics.HasExplicitSemanticFrame(buyerOriginal)
-                    ? buyerOriginal
-                    : query.Original;
-            var alias = (record.Aliases ?? new List<string>()).Concat(new[] { record.Title })
-                .Where(x => !string.IsNullOrWhiteSpace(x))
-                .Select(x => SameAnswerNumbers(aliasQuestion, x)
-                    ? KnowledgeEngineV2Semantics.TextSimilarity(aliasQuestion, x) : 0)
-                .DefaultIfEmpty(0).Max();
+            var alias = CalculateAliasSimilarity(record, query);
             var semanticPredicate = RecordPredicateForMatching(record);
             var semanticIntent = RecordIntentForMatching(record);
             var semanticEntities = RecordEntities(record).ToList();
