@@ -970,6 +970,7 @@ namespace Bot.Knowledge
                     // A context-expanded retrieval key (for example, "电视") must not
                     // inherit the full 96-slot exact reserve from the buyer's longer
                     // question. The buyer's own exact bucket is retained separately.
+                    && string.Equals(query.Normalized, KnowledgeEngineV2Semantics.Compact(query.Original), StringComparison.Ordinal)
                     && string.Equals(query.Normalized, KnowledgeEngineV2Semantics.Compact(buyerOriginal), StringComparison.Ordinal)
                     && KnowledgeEngineV2Semantics.HasExplicitSemanticFrame(buyerOriginal)
                     && IsQuestionLikeBuyerText(buyerOriginal);
