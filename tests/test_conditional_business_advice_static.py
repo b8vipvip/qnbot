@@ -562,3 +562,16 @@ def test_conditional_advice_auth_boundary_uses_shop_context_shop_id():
     assert 'request.Headers.TryAddWithoutValidation("X-Shop-Id", shop.ShopId)' in boundary
     assert 'request.Headers.TryAddWithoutValidation("X-Shop-Key", shop.ShopId)' in boundary
     assert "shop.ShopKey" not in boundary
+
+
+def test_selected_debug_candidate_cannot_suppress_typed_evidence_gate():
+    source = read("src/Bot/ChromeNs/ConditionalBusinessAdviceService.cs")
+    helper = source[
+        source.index("public static bool RequiresEvidenceGate"):
+        source.index("public static bool TryAuthorizeRefundSuggestion")
+    ]
+    assert "var selected = decision.SelectedMatch;" in helper
+    assert "KnowledgeEngineV2Service.IsEligibleProductionMatch(selected, decision.Query)" in helper
+    assert "KnowledgeV2AuthorityPolicy.IsProductionApproved(x.Record)" in helper
+    assert "KnowledgeEngineV2Service.IsEligibleProductionMatch(x, decision.Query)" in helper
+    assert helper.index("IsEligibleProductionMatch(selected, decision.Query)") < helper.index("return selected != null")
