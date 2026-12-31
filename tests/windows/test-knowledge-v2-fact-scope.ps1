@@ -825,6 +825,11 @@ $genericAliasRecords.Add($genericBroadRecord)
 $genericBroadQuery = $parse.Invoke($null, [object[]]@('电视', $null))
 Set-TestStrategySnapshot $genericBroadQuery
 $genericBroadQuery.ContextDependent = $false
+# Model an independently classified semantic intent: the broad entity posting
+# must be able to compete with the dense exact alias bucket.
+$genericBroadQuery.Intent = 'how_to'
+$genericBroadQuery.Predicate = 'installation'
+$genericBroadQuery.Subject = '电视'
 $genericBroadQuery.Entities = [System.Collections.Generic.List[string]]@('电视')
 $genericBroadSnapshot = $buildSnapshot.Invoke($null, [object[]]@('generic-broad-overflow', $genericAliasRecords))
 $genericBroadRecalled = $recall.Invoke($null, [object[]]@('', $genericBroadSnapshot, $genericBroadQuery))
