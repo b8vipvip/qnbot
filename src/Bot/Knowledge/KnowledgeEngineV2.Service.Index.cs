@@ -1198,17 +1198,7 @@ namespace Bot.Knowledge
             KnowledgeV2Record record, KnowledgeV2Query query)
         {
             if (record == null || query == null) return 0;
-            var buyerOriginal = GetBuyerAuthoredQuestion(query, query.Original).Trim();
-            var aliasQuestion = buyerOriginal.Length > 0
-                && buyerOriginal.IndexOfAny(new[] { '\r', '\n' }) < 0
-                && KnowledgeEngineV2Semantics.HasExplicitSemanticFrame(buyerOriginal)
-                    ? buyerOriginal
-                    : query.Original;
-            var alias = (record.Aliases ?? new List<string>()).Concat(new[] { record.Title })
-                .Where(x => !string.IsNullOrWhiteSpace(x))
-                .Select(x => SameAnswerNumbers(aliasQuestion, x)
-                    ? KnowledgeEngineV2Semantics.TextSimilarity(aliasQuestion, x) : 0)
-                .DefaultIfEmpty(0).Max();
+            var alias = CalculateAliasSimilarity(record, query);
 
             // Bare topic/operation aliases ("账号绑定", "会员充值", "电视端")
             // are useful recall hints, but are not exact buyer questions. Do not
