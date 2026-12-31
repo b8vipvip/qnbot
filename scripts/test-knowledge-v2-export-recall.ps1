@@ -43,7 +43,8 @@ try {
     $applicable = $semantics.GetMethod('IsApplicable', $flags)
     $build = $service.GetMethod('BuildSnapshot', $flags)
     $recall = $service.GetMethod('Recall', $flags)
-    if ($null -eq $parse -or $null -eq $applicable -or $null -eq $build -or $null -eq $recall) {
+    $score = $service.GetMethod('Score', $flags)
+    if ($null -eq $parse -or $null -eq $applicable -or $null -eq $build -or $null -eq $recall -or $null -eq $score) {
         throw 'Unsupported compiled engine'
     }
     $snapshot = $build.Invoke($null,[object[]]@('offline-recall-audit', $records))
@@ -60,8 +61,16 @@ try {
         reference_applicable = 0
         reference_recalled_and_applicable = 0
         reference_not_applicable = 0
+        scored_questions = 0
+        reference_scored = 0
+        reference_top1 = 0
+        reference_top5 = 0
+        reference_top10 = 0
+        reciprocal_rank_sum = 0.0
+        mean_reciprocal_rank = 0.0
         ambiguous_recall = 0
         no_candidates = 0
+        score_filtered_candidates = 0
         alias_limit_per_record = $MaxAliasesPerRecord
         question_limit = $MaxQuestions
         question_limit_reached = $false
@@ -101,6 +110,33 @@ try {
             if ($isRecalled) { $summary.reference_in_recall++ }
             if ($indices.Count -eq 0) { $summary.no_candidates++ }
             if ($null -ne $ambiguous -and $ambiguous.GetValue($query,$null)) { $summary.ambiguous_recall++ }
+
+            # Recall returns an unordered HashSet. Re-score its candidates with
+            # the production Score method and apply a deterministic score/ID sort
+            # to measure self-query ranking (title/alias -> source record).
+            $ranked = New-Object 'System.Collections.Generic.List[object]'
+            foreach ($candidateId in $indices) {
+                if ($candidateId -lt 0 -or $candidateId -ge $records.Count) { continue }
+                $candidate = $records[$candidateId]
+                $match = $score.Invoke($null,[object[]]@('', $candidate, $query))
+                if ($null -ne $match) {
+                    $ranked.Add([pscustomobject]@{ Id=[int]$candidateId; Score=[double]$match.Score })
+                } else { $summary.score_filtered_candidates++ }
+            }
+            $summary.scored_questions++
+            $ranked = @($ranked | Sort-Object @{Expression='Score';Descending=$true}, @{Expression='Id';Descending=$false})
+            $referenceRank = 0
+            for ($rankIndex = 0; $rankIndex -lt $ranked.Count; $rankIndex++) {
+                if ($ranked[$rankIndex].Id -eq $i) { $referenceRank = $rankIndex + 1; break }
+            }
+            if ($referenceRank -gt 0) {
+                $summary.reference_scored++
+                $summary.reciprocal_rank_sum += (1.0 / $referenceRank)
+                if ($referenceRank -eq 1) { $summary.reference_top1++ }
+                if ($referenceRank -le 5) { $summary.reference_top5++ }
+                if ($referenceRank -le 10) { $summary.reference_top10++ }
+            }
+
             $argsForScope = [object[]]@($record,$query,'')
             $scopeOkay = $applicable.Invoke($null,$argsForScope)
             if ($scopeOkay) {
@@ -109,6 +145,9 @@ try {
             } else { $summary.reference_not_applicable++ }
         }
         if ($summary.question_limit_reached) { break }
+    }
+    if ($summary.scored_questions -gt 0) {
+        $summary.mean_reciprocal_rank = [Math]::Round($summary.reciprocal_rank_sum / $summary.scored_questions, 6)
     }
     $summary | ConvertTo-Json -Depth 3
 } catch {
