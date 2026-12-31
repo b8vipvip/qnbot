@@ -1158,12 +1158,17 @@ def test_context_expansion_preserves_the_exact_alias_from_the_current_buyer_mess
     assert "var conflictAnchors = exactIds.Count > 0 ? exactIds : selected;" in recall
     assert "seller, snapshot, conflictAnchors, overflow, query" in recall
 
+    alias_score = index.split("private static double CalculateAliasSimilarity", 1)[1].split(
+        "private static bool IsQuestionLikeBuyerText", 1
+    )[0]
+    assert "var aliasQuestion = buyerOriginal.Length > 0" in alias_score
+    assert "HasExplicitSemanticFrame(buyerOriginal)" in alias_score
+    assert "TextSimilarity(aliasQuestion, x)" in alias_score
+    assert "alias = Math.Min(alias, 0.90)" in alias_score
     score = index.split("private static KnowledgeV2Match Score", 1)[1].split(
         "private static double PreliminaryScore", 1
     )[0]
-    assert "var aliasQuestion = buyerOriginal.Length > 0" in score
-    assert "HasExplicitSemanticFrame(buyerOriginal)" in score
-    assert "TextSimilarity(aliasQuestion, x)" in score
+    assert "CalculateAliasSimilarity(record, query)" in score
 
 
 def test_handoff_messages_are_not_saved_as_semantic_continuation_anchors():
