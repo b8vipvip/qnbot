@@ -1056,7 +1056,13 @@ namespace Bot.AssistWindow.Widget.Robot
             // explicitly supply and approve an answer; nothing is sent to Qianniu.
             var editor = new ConversationEditWindow(question, string.Empty, true);
             if (owner != null) editor.Owner = owner;
-            if (editor.ShowDialog() != true) return;
+            if (editor.ShowDialog() != true)
+            {
+                if (editor.RequiresKnowledgeEditor)
+                    KnowledgeV2RecordsPage.OpenReviewedDirectAnswerEditor(
+                        owner, seller, editor.EditedQuestion, editor.EditedAnswer, sourceMessageId);
+                return;
+            }
 
             // Snapshot input and seller before the async DB write, so a chat
             // switch cannot attach the approved answer to a different store.
