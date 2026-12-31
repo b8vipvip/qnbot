@@ -24,6 +24,7 @@ def test_category_policy_uses_only_authoritative_shop_catalog_ids():
     assert '"mtop.tmall.sell.pc.manage.async"' in catalog
     assert "!x.ManuallyAdded" in catalog
     assert "CategoryIndexes" in catalog
+    assert "rawIds.Any(x => x.Length < 6 || x.Length > 20 || !x.All(char.IsDigit))" in catalog
     assert "query.StrategyRules.Any(x => x != null && x.Enabled && x.Scope == \"category\")" in policy
     assert "拒绝绕过类目策略" in policy
     assert 'var entity = "category:" + categoryId' in policy
@@ -38,4 +39,5 @@ def test_category_policy_never_infers_ids_from_titles_or_partial_catalogs():
     assert "ProductCategory" not in catalog
     assert "ProductCategoryName" not in catalog
     assert "snapshot.Partial" in catalog
+    assert "rawIds.Any" in catalog
     assert "return false;" in catalog
