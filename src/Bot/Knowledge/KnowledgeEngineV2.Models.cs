@@ -310,6 +310,9 @@ namespace Bot.Knowledge
         internal List<KnowledgeV2StrategyRule> StrategyRules { get; set; }
         internal string StrategyShopId { get; set; }
         internal string StrategyRulesLoadError { get; set; }
+        // True when a product-scoped turn could not be mapped to one verified
+        // category per product from this exact shop's seller catalog.
+        internal bool ProductCategoryResolutionIncomplete { get; set; }
         internal bool ProductEvidenceConflict { get; set; }
         // Distinguishes truncated (>10) product scope from a resolvable
         // multi-product ambiguity. An ordinal reference may clear the latter.
