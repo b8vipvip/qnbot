@@ -663,6 +663,12 @@ try {
     Assert-Equal $auditResult.alias_questions 1 'offline audit counts aliases'
     Assert-Equal $auditResult.reference_in_recall 2 'offline audit uses compiled reference recall'
     Assert-Equal $auditResult.reference_recalled_and_applicable 2 'offline audit distinguishes scoped applicability'
+    Assert-Equal $auditResult.scored_questions 2 'offline audit scores each title/alias query'
+    Assert-Equal $auditResult.reference_scored 2 'offline audit ranks the source record'
+    Assert-Equal $auditResult.reference_top1 2 'offline audit top-1 self retrieval'
+    Assert-Equal $auditResult.reference_top5 2 'offline audit top-5 self retrieval'
+    Assert-Equal $auditResult.reference_top10 2 'offline audit top-10 self retrieval'
+    Assert-Equal $auditResult.mean_reciprocal_rank 1.0 'offline audit reciprocal rank'
 } finally {
     Remove-Item -LiteralPath $auditTemp -Force -ErrorAction SilentlyContinue
 }
