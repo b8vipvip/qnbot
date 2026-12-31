@@ -2069,7 +2069,6 @@ namespace Bot.Knowledge
                         : "批量操作成功，更新 " + updatedCount + " 条策略；每条均创建了新的历史 revision。",
                         "批量策略", MessageBoxButton.OK, MessageBoxImage.Information);
                     bulkDialog.DialogResult = true;
-                    dialog.DialogResult = true;
                 };
                 var enableBulk = Btn("批量启用", 96);
                 System.Windows.Automation.AutomationProperties.SetAutomationId(enableBulk, "KnowledgeV2.Strategy.BulkEnable");
@@ -2085,6 +2084,7 @@ namespace Bot.Knowledge
                 bulkPanel.Children.Add(bulkButtons);
                 bulkDialog.Content = bulkPanel;
                 bulkDialog.ShowDialog();
+                if (bulkDialog.DialogResult == true) dialog.DialogResult = true;
             };
             panel.Children.Add(bulkStrategyButton);
 
