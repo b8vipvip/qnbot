@@ -121,30 +121,16 @@ for those release gates. The script emits aggregate counts only.
 
 ## Acceptance status
 
-Latest code head `dabfe6f2db1aea6e972723a8f48fbff5bce6471e` passed all three
-current-head workflows:
+Latest code head `dc912f5cf4653694d61804974aee0c14a9ca4ccb` passed all three current-head workflows on 2026-12-31:
 
-- Windows x64 release build `52897528784`: success, including ShopKey and
-  conversation-learning regressions, generic image-evidence and conditional
-  advice regressions, Windows lifecycle/updater tests, Knowledge V2 two-device
-  comparator runtime tests, x64 application build, compiled Knowledge V2
-  fact/scope regressions, 50,001-record SQLite/crash-recovery soak, package
-  assembly and package verification.
-- API Control Plane CI `52897528758`: success; Fast Gate, Windows Static Gate,
-  and Full Gate / Build Package all passed.
-- GPTAuto Observer `52897528771`: success.
+- Windows x64 release build `52923878474`: success. The compiled Knowledge V2 fact/scope regressions passed, as did the WPF Knowledge Center operation acceptance, persisted SQLite/crash-recovery regressions, concurrency, updater/lifecycle checks, complete package assembly and package verification. The complete x64 package artifact was produced (SHA-256 digest `f64c94b63c34beb6ed9a580f20ba97863b9773b86a828c10d4a9a87ffd808fa4`).
+- API Control Plane CI `52923878470`: success. Fast Gate, Windows Static Gate, Full Gate / Build Package, Knowledge V2 bridge integration regressions and Ubuntu container startup/OCR smoke tests passed.
+- GPTAuto Observer `52923878480`: success.
 
-The buyer-message “add direct answer” flow routes incomplete/context-dependent
-questions from the short dialog into the full Knowledge V2 record editor,
-pre-populating the buyer question and operator answer. The dedicated path
-requires a business subject or at least one explicit applicability condition,
-required context or bound product ID before saving. It now re-checks the final
-edited question and answer for high-risk content at save time, preventing edits
-inside the full editor from bypassing the initial high-risk gate. Static
-regressions cover the handoff, preservation of the question/answer/shop scope,
-and the final save-time risk check. This is CI acceptance, not a claim of live
-千牛 device acceptance.
+This is a clean CI/build result for the current PR head, not a formal release and not live-device acceptance. The PR remains Draft and no release tag has been created from this head.
 
-No semantic paraphrase replay against an independently labeled buyer-question
-set or real Windows/千牛 device acceptance has been performed. PR #867 remains
-Draft; no merge or release is authorized until the remaining gates have evidence.
+The dedicated buyer-message “add direct answer” flow routes incomplete/context-dependent questions from the short dialog into the full Knowledge V2 record editor, pre-populating the buyer question and operator answer. The dedicated path requires a business subject or at least one explicit applicability condition, required context or bound product ID before saving. It re-checks the final edited question and answer for high-risk content at save time. Static regressions cover the handoff, preservation of question/answer/shop scope and the final save-time risk check.
+
+The compiled offline export self-recall script is available, but its self-recall metrics are not a substitute for an independently labeled semantic paraphrase set. The retained 874-record export has aggregate collision/scope statistics recorded above; a fresh full compiled recall replay and independent buyer-question set have not been run in this acceptance cycle. The currently connected SentinelX host is an Ubuntu tunnel host, and the Termix host list exposes only the Ubuntu MCP host; no live Windows 千牛 test device is currently reachable through these connections. Consequently, live seller-catalog category fixtures, two-live-device cloud sync/conflict recovery, and real buyer-message recall-to-send-to-echo acceptance remain unverified.
+
+PR #867 remains Draft; Issue #864 remains open. Do not merge, publish, or close until the remaining gates above have evidence.
