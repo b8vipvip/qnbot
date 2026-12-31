@@ -2976,6 +2976,7 @@ $strategyResolve = $strategyResolverType.GetMethod('Resolve', $flags)
 function New-StrategyRule([string]$shop,[string]$scope,[string]$target,[long]$revision,[bool]$allowSemantic) {
     $rule = [Activator]::CreateInstance($strategyRuleType, $true)
     $rule.ShopId = $shop
+    $rule.Enabled = $true
     $rule.Scope = $scope
     $rule.TargetId = $target
     $rule.Revision = $revision
@@ -3041,5 +3042,10 @@ $ambiguous = $strategyResolve.Invoke($null,[object[]]@('shop-A',$null,$ambiguous
 Assert-Equal $ambiguous.IsValid $false 'multiple matching product policies fail closed'
 $missingShop = $strategyResolve.Invoke($null,[object[]]@('', $null, $productIds, $categoryIds, $rules))
 Assert-Equal $missingShop.IsValid $false 'strategy resolution requires stable ShopId'
+$disabledRule = New-StrategyRule 'shop-A' 'category' 'cat-1' 9 $false
+$disabledRule.Enabled = $false
+$disabledResult = $strategyResolve.Invoke($null,[object[]]@('shop-A',$null,[string[]]@(),$categoryIds,@($disabledRule)))
+Assert-Equal $disabledResult.IsValid $true 'disabled strategy tombstone does not invalidate runtime policy'
+Assert-Equal $disabledResult.Policy.AllowSemanticMatch $null 'disabled category policy is ignored'
 
 Write-Host 'Knowledge V2 compiled fact and scope regression cases passed.'
