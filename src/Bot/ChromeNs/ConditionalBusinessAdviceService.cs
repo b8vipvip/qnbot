@@ -342,11 +342,22 @@ namespace Bot.ChromeNs
         {
             if (decision == null || decision.Matches == null || decision.Matches.Count == 0)
                 return false;
-            var selected = decision.SelectedMatch ?? decision.Matches
-                .Where(x => x != null && x.Record != null
-                    && KnowledgeV2AuthorityPolicy.IsProductionApproved(x.Record))
-                .OrderByDescending(x => x.Score)
-                .FirstOrDefault();
+            // SelectedMatch is a presentation/decision hint, not an authority
+            // boundary. Validate it exactly like every fallback candidate so an
+            // ineligible debug candidate cannot suppress a required evidence gate.
+            var selected = decision.SelectedMatch;
+            if (selected == null || selected.Record == null
+                || !KnowledgeV2AuthorityPolicy.IsProductionApproved(selected.Record)
+                || !KnowledgeEngineV2Service.IsEligibleProductionMatch(selected, decision.Query))
+            {
+                selected = decision.Matches
+                    .Where(x => x != null && x.Record != null
+                        && KnowledgeV2AuthorityPolicy.IsProductionApproved(x.Record)
+                        && KnowledgeEngineV2Service.IsEligibleProductionMatch(x, decision.Query))
+                    .OrderByDescending(x => x.Score)
+                    .ThenBy(x => x.Record.Id, StringComparer.Ordinal)
+                    .FirstOrDefault();
+            }
             return selected != null && (selected.Record.RequiredContext ?? new List<string>())
                 .Any(IsEvidenceRequirement);
         }
