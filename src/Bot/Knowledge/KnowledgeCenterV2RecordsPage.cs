@@ -1997,6 +1997,97 @@ namespace Bot.Knowledge
             existing.SelectedIndex = 0;
             panel.Children.Add(existing);
 
+            var bulkStrategyButton = Btn("批量启用/停用策略", 142);
+            System.Windows.Automation.AutomationProperties.SetAutomationId(bulkStrategyButton, "KnowledgeV2.Strategy.BulkToggle");
+            bulkStrategyButton.ToolTip = "跨店铺默认、商品和分类规则批量启用或停用；整批使用版本校验和单事务保存。";
+            bulkStrategyButton.Click += delegate
+            {
+                var bulkDialog = new Window
+                {
+                    Owner = dialog, Title = "批量启用/停用策略", Width = 560, Height = 560,
+                    MinWidth = 480, MinHeight = 420,
+                    WindowStartupLocation = WindowStartupLocation.CenterOwner,
+                    ResizeMode = ResizeMode.CanResize
+                };
+                KnowledgeV2ControlStyle.ApplyWorkspaceWindow(bulkDialog);
+                var bulkPanel = new StackPanel { Margin = new Thickness(16) };
+                bulkPanel.Children.Add(new TextBlock
+                {
+                    Text = "按住 Ctrl/Shift 多选策略，可跨店铺默认、商品和分类范围。执行前会校验每条策略的 ShopId、当前 revision 和快照完整性；任意一条冲突都会整批拒绝。",
+                    TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 10)
+                });
+                var bulkList = new ListBox { SelectionMode = SelectionMode.Extended, MinHeight = 240 };
+                System.Windows.Automation.AutomationProperties.SetAutomationId(bulkList, "KnowledgeV2.Strategy.BulkList");
+                foreach (var rule in rules.OrderBy(x => x.Scope, StringComparer.Ordinal).ThenBy(x => x.TargetId, StringComparer.Ordinal))
+                {
+                    var scopeLabel = rule.Scope == "shop_default" ? "店铺默认" : rule.Scope == "category" ? "分类" : "商品";
+                    bulkList.Items.Add(new ListBoxItem
+                    {
+                        Tag = rule,
+                        Content = scopeLabel + " · " + (string.IsNullOrWhiteSpace(rule.TargetId) ? "全部" : rule.TargetId)
+                            + " · revision " + rule.Revision + (rule.Enabled ? " · 已启用" : " · 已停用")
+                    });
+                }
+                bulkPanel.Children.Add(bulkList);
+                bulkPanel.Children.Add(new TextBlock { Text = "操作审计标识（必填）", Margin = new Thickness(0, 10, 0, 3) });
+                var bulkOperator = new TextBox { MinHeight = 30, MaxLength = 160 };
+                bulkPanel.Children.Add(bulkOperator);
+                var bulkButtons = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 14, 0, 0) };
+                Action<bool> applyBulkToggle = turnOn =>
+                {
+                    var selectedRules = bulkList.SelectedItems.Cast<ListBoxItem>()
+                        .Select(x => x.Tag as KnowledgeV2StrategyRule).Where(x => x != null).ToList();
+                    if (selectedRules.Count == 0)
+                    {
+                        MessageBox.Show(bulkDialog, "请至少选择一条策略。", "批量策略", MessageBoxButton.OK, MessageBoxImage.Information);
+                        return;
+                    }
+                    if (string.IsNullOrWhiteSpace(bulkOperator.Text))
+                    {
+                        MessageBox.Show(bulkDialog, "请填写操作审计标识。", "批量策略", MessageBoxButton.OK, MessageBoxImage.Warning);
+                        return;
+                    }
+                    var actionLabel = turnOn ? "启用" : "停用";
+                    if (MessageBox.Show(bulkDialog,
+                        "确认" + actionLabel + "选中的 " + selectedRules.Count + " 条策略？所有策略及历史快照将作为一个事务提交。",
+                        "确认批量策略操作", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
+                    int updatedCount = 0; string reason = string.Empty; bool ok;
+                    try
+                    {
+                        ok = InShop(() => KnowledgeEngineV2Repository.TrySetStrategyRulesEnabledBatch(
+                            _seller, selectedRules, turnOn, bulkOperator.Text.Trim(), out updatedCount, out reason));
+                    }
+                    catch (Exception ex) { ok = false; reason = ex.Message; }
+                    if (!ok)
+                    {
+                        MessageBox.Show(bulkDialog, "批量操作失败，未修改任何策略：" + reason,
+                            "批量策略", MessageBoxButton.OK, MessageBoxImage.Error);
+                        return;
+                    }
+                    MessageBox.Show(bulkDialog, updatedCount == 0
+                        ? "所选策略已全部处于目标状态，没有产生新版本。"
+                        : "批量操作成功，更新 " + updatedCount + " 条策略；每条均创建了新的历史 revision。",
+                        "批量策略", MessageBoxButton.OK, MessageBoxImage.Information);
+                    bulkDialog.DialogResult = true;
+                    dialog.DialogResult = true;
+                };
+                var enableBulk = Btn("批量启用", 96);
+                System.Windows.Automation.AutomationProperties.SetAutomationId(enableBulk, "KnowledgeV2.Strategy.BulkEnable");
+                enableBulk.Click += delegate { applyBulkToggle(true); };
+                var disableBulk = Btn("批量停用", 96);
+                System.Windows.Automation.AutomationProperties.SetAutomationId(disableBulk, "KnowledgeV2.Strategy.BulkDisable");
+                disableBulk.Click += delegate { applyBulkToggle(false); };
+                var closeBulk = Btn("取消", 76);
+                closeBulk.Click += delegate { bulkDialog.Close(); };
+                bulkButtons.Children.Add(enableBulk);
+                bulkButtons.Children.Add(disableBulk);
+                bulkButtons.Children.Add(closeBulk);
+                bulkPanel.Children.Add(bulkButtons);
+                bulkDialog.Content = bulkPanel;
+                bulkDialog.ShowDialog();
+            };
+            panel.Children.Add(bulkStrategyButton);
+
             panel.Children.Add(new TextBlock { Text = "策略范围" });
             var scope = new ComboBox { MinHeight = 30, Margin = new Thickness(0, 3, 0, 8) };
             scope.Items.Add(new ComboBoxItem { Content = "店铺默认", Tag = "shop_default" });
