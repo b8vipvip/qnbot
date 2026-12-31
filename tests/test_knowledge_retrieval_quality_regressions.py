@@ -1407,7 +1407,7 @@ def test_export_self_recall_audit_reports_deterministic_production_score_ranking
     script = read("scripts/test-knowledge-v2-export-recall.ps1")
     assert "$service.GetMethod('Score', $flags)" in script
     assert "$score.Invoke($null" in script
-    assert "Sort-Object @{Expression='Score';Descending=\$true}" in script
+    assert "Sort-Object @{Expression='Score';Descending=$true}" in script
     assert "reference_top1" in script
     assert "reference_top5" in script
     assert "reference_top10" in script
