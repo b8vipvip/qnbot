@@ -53,6 +53,35 @@ not a claim that the remaining policy work or real-client acceptance is complete
 - The read-only export self-recall audit now initializes the same immutable ShopId policy snapshot required by production recall/applicability. Its empty per-shop rule set exercises inherited defaults rather than accidentally testing the missing-snapshot fail-closed path.
 - Cross-device cloud sync and end-to-end revision audit remain incomplete.
 
+## 874-record export aggregate audit (read-only; 2026-12-31)
+
+The retained private export was materialized locally for aggregate-only inspection.
+No title, alias, answer, record ID or customer content was copied into this
+repository or GitHub comments.
+
+- 874 total records; 862 enabled/active and 12 inactive.
+- The active set contains 6,148 aliases (7.13 per active record); all 862 have
+  at least one alias. 86 records have more than 10 aliases.
+- 861/862 active records have no ProductIds; no active record has populated
+  Conditions, RequiredContext, image evidence or order evidence. This is
+  consistent with the intended default-general migration.
+- There is one normalized title-key collision with different answers, but
+  421 normalized alias keys are shared by records with distinct answers. The
+  most frequent are broad topic/entity labels such as “电视”, “酷狗音乐”,
+  “账号”, “充值” and “会员”. These are collision candidates, not proven
+  business contradictions; the production conflict/applicability engine must
+  distinguish them using intent, predicate, subject and scope.
+- The aggregate audit strengthens the next retrieval gate: generic topic
+  aliases must not independently trigger the exact-question score boost or
+  bypass the candidate-margin check. The scorer now caps alias similarity at
+  0.90 for non-interrogative buyer turns while retaining full exact weight for
+  explicit question forms such as “多少钱” and “怎么绑定”. The Windows
+  reflection regression covers both paths.
+
+This is an aggregate data-quality audit only. It is not the compiled production
+engine replay and does not establish Recall@K, Top-1 accuracy, false-hit or
+false-block rates. Those remain release gates.
+
 ## Remaining implementation gates
 
 1. Capture and test real seller-catalog response fixtures to verify which
