@@ -3096,6 +3096,28 @@ $bulkOk = $bulkToggle.Invoke($null,$bulkArgs)
 Assert-Equal $bulkOk $false 'bulk strategy toggle rejects a missing operator audit reference'
 Assert-Equal $bulkArgs[4] 0 'missing operator does not report writes'
 Assert-Equal $bulkArgs[5] '缺少有效的操作审计标识' 'missing operator returns actionable validation'
+$bulkArgs = [object[]]@('shop-A',$oneStrategyList,$true,(('x' * 161)),0,'')
+$bulkOk = $bulkToggle.Invoke($null,$bulkArgs)
+Assert-Equal $bulkOk $false 'bulk strategy toggle rejects an oversized operator audit reference'
+Assert-Equal $bulkArgs[4] 0 'oversized operator does not report writes'
+$oneStrategy.Scope = 'unknown_scope'
+$bulkArgs = [object[]]@('shop-A',$oneStrategyList,$true,'operator-fixture',0,'')
+$bulkOk = $bulkToggle.Invoke($null,$bulkArgs)
+Assert-Equal $bulkOk $false 'bulk strategy toggle rejects an unsupported scope before resolving the shop'
+Assert-Equal $bulkArgs[4] 0 'unsupported scope does not report writes'
+$oneStrategy.Scope = 'product'
+$oneStrategy.TargetId = ''
+$bulkArgs = [object[]]@('shop-A',$oneStrategyList,$true,'operator-fixture',0,'')
+$bulkOk = $bulkToggle.Invoke($null,$bulkArgs)
+Assert-Equal $bulkOk $false 'bulk strategy toggle rejects a product rule without a target'
+Assert-Equal $bulkArgs[4] 0 'invalid product target does not report writes'
+$oneStrategy.TargetId = 'product-fixture'
+$oneStrategy.Revision = 0
+$bulkArgs = [object[]]@('shop-A',$oneStrategyList,$true,'operator-fixture',0,'')
+$bulkOk = $bulkToggle.Invoke($null,$bulkArgs)
+Assert-Equal $bulkOk $false 'bulk strategy toggle rejects a non-positive expected revision'
+Assert-Equal $bulkArgs[4] 0 'invalid expected revision does not report writes'
+$oneStrategy.Revision = 1
 $strategyResolverType = $assembly.GetType('Bot.Knowledge.KnowledgeV2StrategyResolver', $true)
 $strategyResolvedType = $assembly.GetType('Bot.Knowledge.KnowledgeV2ResolvedStrategy', $true)
 $strategyResolve = $strategyResolverType.GetMethod('Resolve', $flags)
