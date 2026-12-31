@@ -111,15 +111,26 @@ for those release gates. The script emits aggregate counts only.
 
 ## Acceptance status
 
-Baseline head `7f2b0b53c1d23bd0479c556d1fb650c7a7e316ac` passed Windows x64,
-API Control Plane and GPTAuto Observer CI (runs 52880517443, 52880517439 and
-52880517493). Latest head `7922d25a9432cdfdf83da812d2efab4b5cd35767` has passed
-API Control Plane Full Gate `52889246873`, GPTAuto Observer `52889246876`,
-Windows x64 compile, WPF UI acceptance, compiled Knowledge V2 fact/scope
-reflection (including the offline self-recall Top-1/5/10 and MRR fixture). The
-Windows job is still running the 50,001-record SQLite/crash-recovery soak and
-package verification; do not call the current-head Windows job green until it
-finishes. No semantic paraphrase replay or real Windows/千牛 device acceptance
-has been performed.
-PR #867 remains draft until those gates have evidence. No release or merge is
-authorized by this audit note.
+The previous policy/runtime baseline passed Windows x64, API Control Plane and
+GPTAuto Observer CI. The latest head `ec0b54cea4bdc04ea673b41dc0d7a6b5d972ed4e`
+also passed all three current-head workflows:
+
+- Windows x64 release build `52893289420`: complete success, including the
+  compiled Knowledge V2 fact/scope regressions, 50,001-record SQLite/crash
+  recovery soak, package assembly and package verification.
+- GPTAuto Observer `52893289444`: success.
+- API Control Plane CI `52893289449`: Fast Gate, Windows Static Gate and
+  Full Gate/Build Package all success.
+
+The buyer-message “add direct answer” flow now routes incomplete/context-dependent
+questions from the short dialog into the full Knowledge V2 record editor,
+pre-populating the buyer question and operator answer. The editor requires a
+business subject or at least one explicit applicability condition, required
+context or bound product ID before saving this direct-answer draft. High-risk
+question/answer content remains blocked from automatic direct answer. Static
+regressions cover the routing and field preservation; this is CI acceptance, not
+a claim of live 千牛 device acceptance.
+
+No semantic paraphrase replay against an independently labeled buyer-question
+set or real Windows/千牛 device acceptance has been performed. PR #867 remains
+Draft; no merge or release is authorized until the remaining gates have evidence.
