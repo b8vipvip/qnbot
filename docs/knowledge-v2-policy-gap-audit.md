@@ -121,20 +121,74 @@ for those release gates. The script emits aggregate counts only.
 
 ## Acceptance status
 
-Latest fully validated code head `dc912f5cf4653694d61804974aee0c14a9ca4ccb` passed all three workflows on 2026-12-31. Follow-up policy hardening is now on head `7d7fd56c0b2ae476039111d14f58f5fb2c0bd666` and must pass a fresh, non-cancelled workflow set before it is treated as validated:
+The latest completed validation head before the export-audit follow-up is
+`401b2f30031de6dfeb1d43e76ab8ef6cfcc58831`. All three workflows completed
+successfully on 2026-12-31:
 
-- Windows x64 release build `52923878474`: success. The compiled Knowledge V2 fact/scope regressions passed, as did the WPF Knowledge Center operation acceptance, persisted SQLite/crash-recovery regressions, concurrency, updater/lifecycle checks, complete package assembly and package verification. The complete x64 package artifact was produced (SHA-256 digest `f64c94b63c34beb6ed9a580f20ba97863b9773b86a828c10d4a9a87ffd808fa4`).
-- API Control Plane CI `52923878470`: success. Fast Gate, Windows Static Gate, Full Gate / Build Package, Knowledge V2 bridge integration regressions and Ubuntu container startup/OCR smoke tests passed.
-- GPTAuto Observer `52923878480`: success.
+- API Control Plane CI `52951260343`: success. Fast Gate, Windows Static
+  Gate, Full Gate / Build Package, control-plane tests, Knowledge V2 bridge
+  integration regressions, Ubuntu container startup and OCR smoke test passed.
+  Fast Gate reported 3,119 passed and 84 skipped.
+- Windows x64 release build `52951260365`: success. Compiled Knowledge V2
+  fact/scope regressions, WPF Knowledge Center operation acceptance, persisted
+  SQLite/crash-recovery regressions, concurrency, lifecycle checks, complete
+  package assembly and package verification passed.
+- GPTAuto Observer `52951260319`: success.
 
-This is a clean CI/build result for the current PR head, not a formal release and not live-device acceptance. The PR remains Draft and no release tag has been created from this head.
+The complete x64 package is available as Actions artifact
+`18325520075` (13,047,910 bytes). Its downloaded archive SHA-256 is
+`50d6b56793745d21294767202c9fa27b4f36d1f703176d51535f5d7131abc36f`.
+This is a CI-verified package artifact, not a formal release and not live
+千牛-device acceptance.
 
-The dedicated buyer-message “add direct answer” flow routes incomplete/context-dependent questions from the short dialog into the full Knowledge V2 record editor, pre-populating the buyer question and operator answer. The dedicated path requires a business subject or at least one explicit applicability condition, required context or bound product ID before saving. It re-checks the final edited question and answer for high-risk content at save time. Static regressions cover the handoff, preservation of question/answer/shop scope and the final save-time risk check.
+### Retained export follow-up
 
-The compiled offline export self-recall script is available, but its self-recall metrics are not a substitute for an independently labeled semantic paraphrase set. The retained 874-record export has aggregate collision/scope statistics recorded above; a fresh full compiled recall replay and independent buyer-question set have not been run in this acceptance cycle. The currently connected SentinelX host is an Ubuntu tunnel host, and the Termix host list exposes only the Ubuntu MCP host; no live Windows 千牛 test device is currently reachable through these connections. Consequently, live seller-catalog category fixtures, two-live-device cloud sync/conflict recovery, and real buyer-message recall-to-send-to-echo acceptance remain unverified.
+A fresh aggregate-only inspection of the retained export
+`qianniu-knowledge-center-v2-20261229-155857.json` (exported 2026-12-29)
+confirmed 874 total records, 862 enabled/active and 12 inactive. The active
+set has 6,148 aliases, 1,978 normalized title/alias keys, 428 shared-key
+groups, 421 groups with distinct normalized answers, and 809 records in those
+conflicting groups. Eight keys exceed the 96-candidate recall budget; the
+largest posting group contains 397 records. The active set has 751 normal and
+111 high-risk records; only one active record has a ProductId, and no active
+record has Conditions, RequiredContext, image evidence or order evidence.
+These are aggregate collision signals, not instructions to disable records.
 
-The follow-up hardening adds the missing `AllowsAutomaticUse` check to `IsEligibleAiContextMatch`, preventing AI-context candidates from bypassing explicit record/shop policy. A targeted static regression was added. Its Actions attempts were cancelled while the branch head was being updated; the latest head still needs a fresh completed CI result.
+The source metadata contains known localized values (including 历史聊天扫描,
+智能导入, 视觉AI and 人工修改). The audit script previously bucketed these
+known labels as `(other)`; the follow-up commit adds an explicit allowlist for
+the observed localized labels while continuing to bucket unknown metadata
+without echoing it. A regression now covers localized labels and privacy-safe
+aggregation. This audit-only follow-up is on the newer branch head and must
+pass its own fresh CI before it is treated as validated.
 
-The next review found a second authority-boundary issue in `RequiresEvidenceGate`: a non-null `SelectedMatch` was trusted without verifying that it was an approved, eligible production match. Since the visible match list may include diagnostic candidates, an ineligible selected candidate could suppress a typed evidence gate. The helper now validates `SelectedMatch` through the same production eligibility check and falls back only to approved, eligible matches. A targeted static regression covers this path. Commits: `1ead25063a8ec94daccbbd80405216b0491dd6bf` (fix), `ee82749de60f3800bfc1207f65c68d18f88b53b8` (test). The new head needs fresh CI before this follow-up is treated as validated.
+The compiled offline export self-recall script is available, but it has not
+yet been run against this retained export with the current package in a
+Windows environment. Self-recall metrics would still be diagnostics, not a
+substitute for an independently labeled semantic paraphrase set. The live
+seller-catalog category fixture, two-live-device cloud sync/conflict recovery,
+and real buyer-message recall-to-send-to-echo acceptance remain unverified.
+The currently connected SentinelX/Termix hosts do not expose a live Windows
+千牛 test device.
 
-PR #867 remains Draft; Issue #864 remains open. Do not merge, publish, or close until the remaining gates above have evidence.
+### Remaining release gates
+
+1. Run the compiled offline self-recall audit against the retained 874-record
+   export on Windows and record Recall@K, ranking and applicability aggregates.
+2. Build an independently authored and labeled buyer-question paraphrase set;
+   measure correct direct-reply, false-hit and false-block rates.
+3. Capture real seller-catalog response fixtures and validate explicit numeric
+   category IDs, product/category mapping and same-ShopId isolation.
+4. Finish auditing conditional-advice and pre-send alternate candidate paths;
+   diagnostic/manual-only candidates must never become answer authority.
+5. Add safe bulk editing across shop/product/category strategy rules.
+6. Prove cross-device strategy revision sync, durable audit reconciliation,
+   concurrent revision/CAS writes, rollback and old-client/unknown-version
+   migration with two live Windows devices.
+7. Add privacy-safe decision telemetry for retrieval, ranking, policy
+   rejection and conflict rejection.
+8. Complete real Windows/千牛 acceptance with redacted evidence.
+
+PR #867 remains Draft and Issue #864 remains open. Do not merge, publish, or
+close until the new audit follow-up passes CI and the remaining release gates
+have evidence.
