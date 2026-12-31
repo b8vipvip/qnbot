@@ -1413,4 +1413,7 @@ def test_export_self_recall_audit_reports_deterministic_production_score_ranking
     assert "reference_top10" in script
     assert "mean_reciprocal_rank" in script
     assert "score_filtered_candidates" in script
+    index = read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Index.cs")
+    assert "string.IsNullOrWhiteSpace(seller)" in index
+    assert "KnowledgeV2FeedbackService.GetQualityAdjustment(seller, record.Id, record.Answer)" in index
     assert "Output contains aggregate counts only" in script
