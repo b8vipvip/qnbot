@@ -28,6 +28,17 @@ Assert-Equal ($scope.Invoke($null, @('会员未开通', '会员'))) $false 'suff
 Assert-Equal ($scope.Invoke($null, @('如果有会员', '会员'))) $false 'hypothetical condition'
 Assert-Equal ($scope.Invoke($null, @('版本1.50', '版本1.5'))) $false 'numeric prefix'
 
+# Seller catalog parsing must retain only explicit numeric category IDs.
+# Category labels and arbitrary descriptive fields are never promoted to IDs.
+$catalogReader = $assembly.GetType('Bot.ChromeNs.ShopCatalogMtopReader', $true)
+$parseCatalog = $catalogReader.GetMethod('ParseSampleForTest', $flags)
+$catalogJson = '{"data":{"items":[{"itemId":"12345678","title":"商品A","categoryId":"98765"},{"itemId":"87654321","title":"商品B","categoryName":"测试类目"},{"itemId":"11223344","title":"商品C","categoryId":"电子产品"}]}}'
+$catalogResult = $parseCatalog.Invoke($null, @($catalogJson))
+Assert-Equal $catalogResult.Products.Count 3 'catalog parser product count'
+Assert-Equal $catalogResult.Products[0].CategoryId '98765' 'explicit numeric category id'
+Assert-Equal $catalogResult.Products[1].CategoryId '' 'category display label is not an id'
+Assert-Equal $catalogResult.Products[2].CategoryId '' 'non-numeric category value is rejected'
+
 $recordType = $assembly.GetType('Bot.Knowledge.KnowledgeV2Record', $true)
 $repositoryType = $assembly.GetType('Bot.Knowledge.KnowledgeEngineV2Repository', $true)
 $importIdentity = $repositoryType.GetMethod('HistoryImportIdentityHash', $flags)
