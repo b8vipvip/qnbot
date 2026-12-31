@@ -213,8 +213,14 @@ jobs:
           @{ SchemaVersion = 2; Records = $records } |
             ConvertTo-Json -Depth 12 |
             Set-Content -LiteralPath $fixturePath -Encoding UTF8
-          $resultText = & .\scripts\test-knowledge-v2-export-recall.ps1 -ExportFile $fixturePath -BotAssembly .\src\Bot\bin\x64\Release\Bot.exe -MaxAliasesPerRecord 2 -MaxQuestions 1000
-          $result = $resultText | ConvertFrom-Json
+          $resultPath = Join-Path $env:RUNNER_TEMP 'knowledge-v2-self-recall-smoke-result.json'
+          $errorPath = Join-Path $env:RUNNER_TEMP 'knowledge-v2-self-recall-smoke-error.txt'
+          $argumentLine = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File ".\scripts\test-knowledge-v2-export-recall.ps1" -ExportFile "{0}" -BotAssembly ".\src\Bot\bin\x64\Release\Bot.exe" -MaxAliasesPerRecord 2 -MaxQuestions 1000' -f $fixturePath
+          $process = Start-Process -FilePath powershell.exe -ArgumentList $argumentLine -NoNewWindow -Wait -PassThru -RedirectStandardOutput $resultPath -RedirectStandardError $errorPath
+          if ($process.ExitCode -ne 0) {
+            throw 'Compiled offline export recall smoke process failed; inspect its redacted exception type in the job log.'
+          }
+          $result = Get-Content -LiteralPath $resultPath -Raw | ConvertFrom-Json
           if ($result.total_records -ne 128 -or $result.active_records -ne 128) {
             throw 'Compiled offline export recall smoke test loaded an unexpected corpus size.'
           }
