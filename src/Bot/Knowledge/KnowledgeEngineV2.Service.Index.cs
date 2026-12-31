@@ -1225,7 +1225,7 @@ namespace Bot.Knowledge
             if (string.IsNullOrWhiteSpace(value)) return false;
             if (value.IndexOfAny(new[] { '?', '？' }) >= 0) return true;
             return Regex.IsMatch(value,
-                @"吗|么|呢|怎么|如何|是否|能否|可不可以|能不能|有没有|有无|多少|多久|什么时候|为什么|哪里|哪儿|哪个|哪种|怎样|可否|会不会",
+                @"吗|么|呢|怎么|如何|是否|能否|可不可以|能不能|有没有|有无|多少|多久|什么时候|为什么|什么|哪里|哪儿|哪个|哪种|怎样|可否|会不会",
                 RegexOptions.IgnoreCase);
         }
 
