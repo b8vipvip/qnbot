@@ -1169,6 +1169,10 @@ namespace Bot.Knowledge
             if (!HasCompatibleQuestionNumbers(match.Record, query)) return false;
             string reason;
             if (!KnowledgeEngineV2Semantics.IsApplicable(match.Record, query, out reason)) return false;
+            // AI context is still an automatic-use path. It may broaden the
+            // semantic purpose (AI synthesis instead of direct reply), but it
+            // must not bypass explicit per-record or inherited shop policy.
+            if (!KnowledgeV2RecordPolicy.AllowsAutomaticUse(match.Record, query, out reason)) return false;
             if (string.Equals(match.Record.RiskLevel, "high", StringComparison.OrdinalIgnoreCase)
                 || string.Equals(match.Record.RiskLevel, "critical", StringComparison.OrdinalIgnoreCase)
                 || KnowledgeEngineV2Semantics.IsHighRisk(match.Record.Answer))
