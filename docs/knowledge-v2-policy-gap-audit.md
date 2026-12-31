@@ -62,15 +62,25 @@ repository or GitHub comments.
 - 874 total records; 862 enabled/active and 12 inactive.
 - The active set contains 6,148 aliases (7.13 per active record); all 862 have
   at least one alias. 86 records have more than 10 aliases.
-- 861/862 active records have no ProductIds; no active record has populated
-  Conditions, RequiredContext, image evidence or order evidence. This is
-  consistent with the intended default-general migration.
-- There is one normalized title-key collision with different answers, but
-  421 normalized alias keys are shared by records with distinct answers. The
-  most frequent are broad topic/entity labels such as device type, brand name,
-  account, payment and membership. These are collision candidates, not proven
-  business contradictions; the production conflict/applicability engine must
-  distinguish them using intent, predicate, subject and scope.
+- Active record types: 583 business facts, 181 procedures, 40 safety rules,
+  39 presale entries, 17 order rules, one after-sale entry and one learning
+  candidate. Risk labels: 751 normal and 111 high. All 862 active records have
+  non-empty titles and answers.
+- The active set contains 6,148 aliases (7.13 per active record); all 862 have
+  at least one alias. 86 records have more than 10 aliases.
+- 861/862 active records have no ProductIds (one has a product binding); no
+  active record has populated Conditions, Exclusions, RequiredContext, image
+  evidence or order evidence. This is consistent with the intended
+  default-general migration.
+- There is one normalized title-key collision with different answers. Of
+  1,976 normalized alias keys, 428 are shared by multiple records and 421 are
+  shared across records with distinct normalized answers; 809 active records
+  participate in at least one such ambiguous alias group. 291 groups cross
+  intent, 288 cross predicate and 385 cross subject. 126 ambiguous groups
+  include at least one high-risk record (19 contain only high-risk records).
+  These are collision candidates, not proven business contradictions; the
+  production conflict/applicability engine must distinguish them using intent,
+  predicate, subject and scope.
 - The aggregate audit strengthens the next retrieval gate: generic topic
   aliases must not independently trigger the exact-question score boost or
   bypass the candidate-margin check. The scorer now caps alias similarity at
