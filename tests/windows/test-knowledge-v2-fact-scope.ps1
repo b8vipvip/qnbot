@@ -41,6 +41,21 @@ Assert-Equal $catalogResult.Products[2].CategoryId '' 'non-numeric category valu
 Assert-Equal $catalogResult.Products[3].CategoryId '' 'zero placeholder category id is rejected'
 
 $recordType = $assembly.GetType('Bot.Knowledge.KnowledgeV2Record', $true)
+$serviceType = $assembly.GetType('Bot.Knowledge.KnowledgeEngineV2Service', $true)
+$aliasScoreMethod = $serviceType.GetMethod('CalculateAliasSimilarity', $flags)
+$aliasRecord = [Activator]::CreateInstance($recordType)
+$aliasRecord.Title = '账号绑定'
+$aliasRecord.Aliases = [System.Collections.Generic.List[string]]@('账号绑定')
+$aliasQuery = $parse.Invoke($null,@('账号绑定',$null))
+Assert-Equal $aliasScoreMethod.Invoke($null,@($aliasRecord,$aliasQuery)) 0.9 'bare topic alias is capped below exact-match boost'
+$aliasRecord.Title = '怎么绑定账号'
+$aliasRecord.Aliases = [System.Collections.Generic.List[string]]@('怎么绑定账号')
+$aliasQuery = $parse.Invoke($null,@('怎么绑定账号',$null))
+Assert-Equal $aliasScoreMethod.Invoke($null,@($aliasRecord,$aliasQuery)) 1.0 'explicit how-to question retains exact alias score'
+$aliasRecord.Title = '多少钱'
+$aliasRecord.Aliases = [System.Collections.Generic.List[string]]@('多少钱')
+$aliasQuery = $parse.Invoke($null,@('多少钱',$null))
+Assert-Equal $aliasScoreMethod.Invoke($null,@($aliasRecord,$aliasQuery)) 1.0 'short price question retains exact alias score'
 $repositoryType = $assembly.GetType('Bot.Knowledge.KnowledgeEngineV2Repository', $true)
 $importIdentity = $repositoryType.GetMethod('HistoryImportIdentityHash', $flags)
 $importA = [Activator]::CreateInstance($recordType)
