@@ -76,3 +76,8 @@ def test_incomplete_direct_answer_opens_full_scoped_knowledge_editor():
     assert "record.Policy" in records
     assert 'TrySaveEditorRecord(_seller, record, expectedFingerprint, _editorRevisionSource)' in records
     assert 'page._editorRevisionSource = "manual-direct:"' in records
+    assert "page._requireDirectAnswerScopeCompletion = true;" in records
+    assert "直答适用范围未完成" in records
+    assert "record.Conditions.Count == 0" in records
+    assert "record.RequiredContext.Count == 0" in records
+    assert "record.ProductIds.Count == 0" in records
