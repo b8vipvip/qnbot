@@ -43,8 +43,9 @@ namespace Bot.Knowledge
                 return Invalid("策略解析缺少稳定 ShopId");
 
             var shopRules = (rules ?? Enumerable.Empty<KnowledgeV2StrategyRule>())
-                .Where(x => x != null && string.Equals((x.ShopId ?? string.Empty).Trim(),
-                    shopId, StringComparison.Ordinal)).ToList();
+                .Where(x => x != null && x.Enabled
+                    && string.Equals((x.ShopId ?? string.Empty).Trim(),
+                        shopId, StringComparison.Ordinal)).ToList();
             // Corrupt configuration for this shop is not silently ignored just
             // because its target does not match this particular buyer message.
             foreach (var candidate in shopRules)
