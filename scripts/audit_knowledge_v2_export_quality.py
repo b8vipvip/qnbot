@@ -19,6 +19,14 @@ from typing import Any
 AI_MARKER = re.compile(r"\[\s*AI\s*\]|worked for a few seconds", re.IGNORECASE)
 SPACE = re.compile(r"\s+")
 PUNCTUATION = re.compile(r"[\W_]+", re.UNICODE)
+NUMERIC_TOKEN = re.compile(r"[+\-−]?\d+(?:[.,]\d+)*")
+# Never echo arbitrary metadata labels from a malformed/private export.
+SOURCE_LABELS = frozenset({
+    "manual_confirmed", "manual_reviewed_direct", "human_evidence_auto_reviewed",
+    "ai_auto_learned_human_evidence", "ai_smart_import", "commerce_scenario_preserved",
+    "manual", "legacy_import", "history_import", "ai_candidate", "imported",
+})
+RISK_LABELS = frozenset({"normal", "low", "medium", "high", "critical"})
 
 
 def compact(value: Any) -> str:
@@ -26,6 +34,21 @@ def compact(value: Any) -> str:
         return ""
     value = unicodedata.normalize("NFKC", value).strip().casefold()
     return PUNCTUATION.sub("", SPACE.sub("", value))
+
+
+def safe_label(value: Any, allowed: frozenset[str]) -> str:
+    if value is None or value == "":
+        return "(empty)"
+    label = value.strip().casefold() if isinstance(value, str) else ""
+    return label if label in allowed else "(other)"
+
+
+def collision_key(value: Any) -> tuple[str, tuple[str, ...]]:
+    """Compact text, but preserve numeric boundaries, signs and decimal points."""
+    if not isinstance(value, str):
+        return ("", ())
+    normalized = unicodedata.normalize("NFKC", value)
+    return (compact(normalized), tuple(NUMERIC_TOKEN.findall(normalized)))
 
 
 def audit_export(payload: dict[str, Any]) -> dict[str, Any]:
@@ -42,8 +65,8 @@ def audit_export(payload: dict[str, Any]) -> dict[str, Any]:
 
     source_counts: dict[str, int] = defaultdict(int)
     risk_counts: dict[str, int] = defaultdict(int)
-    question_answers: dict[str, set[str]] = defaultdict(set)
-    question_records: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    question_answers: dict[tuple[str, tuple[str, ...]], set[tuple[str, tuple[str, ...]]]] = defaultdict(set)
+    question_records: dict[tuple[str, tuple[str, ...]], list[int]] = defaultdict(list)
     ai_marked = 0
     manual_confirmed_ai_marked = 0
     short_answers = 0
@@ -56,9 +79,9 @@ def audit_export(payload: dict[str, Any]) -> dict[str, Any]:
     records_with_image_evidence = 0
     records_with_order_evidence = 0
 
-    for row in enabled_active:
-        source = str(row.get("SourceType") or "(empty)")
-        risk = str(row.get("RiskLevel") or "(empty)")
+    for ordinal, row in enumerate(enabled_active):
+        source = safe_label(row.get("SourceType"), SOURCE_LABELS)
+        risk = safe_label(row.get("RiskLevel"), RISK_LABELS)
         source_counts[source] += 1
         risk_counts[risk] += 1
 
@@ -76,7 +99,6 @@ def audit_export(payload: dict[str, Any]) -> dict[str, Any]:
             if source.casefold() in {"manual_confirmed", "manual_reviewed_direct"}:
                 manual_confirmed_short += 1
 
-        normalized_title = compact(title)
         if re.search(r"订单号|交易时间|共\d+件商品|合计[￥¥]?\d", title):
             order_like_titles += 1
 
@@ -91,22 +113,26 @@ def audit_export(payload: dict[str, Any]) -> dict[str, Any]:
         if row.get("EvidenceOrderRefs"):
             records_with_order_evidence += 1
 
-        answer_key = compact(answer)
-        for question in [title, *(row.get("Aliases") or [])]:
-            key = compact(question)
-            if key and answer_key:
-                question_answers[key].add(answer_key)
-                question_records[key].append(row)
+        answer_key = collision_key(answer)
+        aliases = row.get("Aliases")
+        if aliases is None:
+            aliases = []
+        if not isinstance(aliases, list) or any(not isinstance(alias, str) for alias in aliases):
+            raise ValueError("Aliases must be an array of strings")
+        # Count a record once for a key even if its title and several aliases
+        # normalize to the same question. Use row ordinals, not untrusted IDs.
+        keys = {collision_key(question) for question in [title, *aliases]}
+        if answer_key[0]:
+            for key in keys:
+                if key[0]:
+                    question_answers[key].add(answer_key)
+                    question_records[key].append(ordinal)
 
-    conflicting_question_keys = sum(1 for answers in question_answers.values() if len(answers) > 1)
-    shared_question_groups = [rows for rows in question_records.values()
-        if len({str(row.get("Id") or id(row)) for row in rows}) > 1]
-    conflicting_question_groups = [rows for rows in shared_question_groups
-        if len({compact(row.get("Answer")) for row in rows if compact(row.get("Answer"))}) > 1]
-    ambiguous_record_ids = {
-        str(row.get("Id") or id(row))
-        for rows in conflicting_question_groups for row in rows
-    }
+    shared_question_groups = [ordinals for ordinals in question_records.values() if len(ordinals) > 1]
+    conflicting_ordinals = [question_records[key] for key, answers in question_answers.items() if len(answers) > 1]
+    conflicting_question_keys = len(conflicting_ordinals)
+    conflicting_question_groups = [[enabled_active[i] for i in ordinals] for ordinals in conflicting_ordinals]
+    ambiguous_record_ordinals = {i for ordinals in conflicting_ordinals for i in ordinals}
     cross_intent_groups = sum(1 for rows in conflicting_question_groups
         if len({str(row.get("Intent") or "").casefold() for row in rows}) > 1)
     cross_predicate_groups = sum(1 for rows in conflicting_question_groups
@@ -117,9 +143,10 @@ def audit_export(payload: dict[str, Any]) -> dict[str, Any]:
         if any(str(row.get("RiskLevel") or "").casefold() in {"high", "critical"} for row in rows))
     high_risk_only_groups = sum(1 for rows in conflicting_question_groups
         if all(str(row.get("RiskLevel") or "").casefold() in {"high", "critical"} for row in rows))
+    schema = payload.get("SchemaVersion")
     return {
         "audit": "knowledge_v2_export_quality",
-        "schema_version": payload.get("SchemaVersion"),
+        "schema_version": schema if type(schema) is int and 0 <= schema <= 1000 else None,
         "total_records": len(records),
         "enabled_active_records": len(enabled_active),
         "source_type_counts": dict(sorted(source_counts.items())),
@@ -134,7 +161,7 @@ def audit_export(payload: dict[str, Any]) -> dict[str, Any]:
             "question_keys_with_conflicting_answers": conflicting_question_keys,
             "shared_question_key_groups": len(shared_question_groups),
             "conflicting_question_key_groups": len(conflicting_question_groups),
-            "records_in_conflicting_question_groups": len(ambiguous_record_ids),
+            "records_in_conflicting_question_groups": len(ambiguous_record_ordinals),
             "conflicting_groups_cross_intent": cross_intent_groups,
             "conflicting_groups_cross_predicate": cross_predicate_groups,
             "conflicting_groups_cross_subject": cross_subject_groups,
@@ -163,8 +190,9 @@ def main() -> int:
         if not isinstance(payload, dict):
             raise ValueError("export root must be an object")
         result = audit_export(payload)
-    except (OSError, UnicodeError, json.JSONDecodeError, ValueError) as exc:
-        parser.error(str(exc))
+    except (OSError, UnicodeError, ValueError):
+        # Exception text can include a private path or malformed input details.
+        parser.error("unable to read a valid Knowledge V2 export")
     print(json.dumps(result, ensure_ascii=False, indent=2, sort_keys=True))
     return 0
 

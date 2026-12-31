@@ -75,6 +75,43 @@ class KnowledgeExportAuditTests(unittest.TestCase):
         for private_value in ("secret-a", "secret-b", "答案甲", "通用别名"):
             self.assertNotIn(private_value, serialized)
 
+    def test_numeric_boundaries_and_repeated_aliases(self):
+        def record(title, answer, aliases=None):
+            return {
+                "Title": title, "Answer": answer, "Aliases": aliases or [],
+                "Enabled": True, "Status": "active",
+            }
+
+        records = [
+            record("版本1.2如何安装？", "说明甲", ["版本1.2如何安装", "版本1.2如何安装？"]),
+            record("版本12如何安装？", "说明乙"),
+            record("备用件有多重？", "重量1.2克"),
+            record("备用件有多重？", "重量12克", ["备用件有多重"]),
+            record("温度是多少？", "温度-2度"),
+            record("温度是多少？", "温度+2度"),
+            record("同一问题？", "相同答案", ["同一问题", "同一问题？"]),
+        ]
+        signals = audit_export({"Records": records})["review_signals"]
+        self.assertEqual(signals["shared_question_key_groups"], 2)
+        self.assertEqual(signals["question_keys_with_conflicting_answers"], 2)
+        self.assertEqual(signals["conflicting_question_key_groups"], 2)
+        self.assertEqual(signals["records_in_conflicting_question_groups"], 4)
+
+    def test_malformed_alias_array_is_rejected(self):
+        row = {"Title": "示例", "Answer": "答案", "Aliases": "不是数组",
+               "Enabled": True, "Status": "active"}
+        with self.assertRaises(ValueError):
+            audit_export({"Records": [row]})
+
+    def test_unknown_metadata_is_bucketed_without_echo(self):
+        row = {"Title": "示例", "Answer": "答案", "Enabled": True, "Status": "active",
+               "SourceType": "private-source-name", "RiskLevel": "private-risk-label"}
+        result = audit_export({"SchemaVersion": "private-schema", "Records": [row]})
+        self.assertEqual(result["source_type_counts"], {"(other)": 1})
+        self.assertEqual(result["risk_level_counts"], {"(other)": 1})
+        self.assertIsNone(result["schema_version"])
+        self.assertNotIn("private-", repr(result))
+
     def test_invalid_records_shape_is_rejected(self):
         with self.assertRaises(ValueError):
             audit_export({"Records": {}})

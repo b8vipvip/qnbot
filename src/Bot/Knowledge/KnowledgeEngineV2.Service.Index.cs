@@ -950,12 +950,18 @@ namespace Bot.Knowledge
             {
                 // Never prune exact aliases before applicability and conflict checks.
                 // A broad predicate/intent bucket can otherwise displace a reviewed FAQ.
+                // Compact exact keys discard punctuation, so e.g. 1.2 and 12
+                // can enter the same posting list. Prefer production records with
+                // compatible question numbers before the 96-candidate cap; the
+                // final eligibility and conflict checks still run unchanged.
+                var numberedExactQuery = NumericTokens(query.Original).Any() || NumericTokens(buyerOriginal).Any();
                 var applicableExact = (exact ?? new HashSet<int>()).Where(i =>
                     {
                         string ignored;
                         return KnowledgeEngineV2Semantics.IsApplicable(snapshot.Records[i], query, out ignored);
                     })
                     .OrderByDescending(i => KnowledgeV2AuthorityPolicy.IsProductionApproved(snapshot.Records[i]))
+                    .ThenByDescending(i => !numberedExactQuery || HasCompatibleQuestionNumbers(snapshot.Records[i], query))
                     .ThenBy(i => snapshot.Records[i].Id, StringComparer.Ordinal).ToList();
                 var exactIds = new HashSet<int>(applicableExact.Take(96));
                 // A truncated bucket is ambiguous only when an omitted production

@@ -740,6 +740,44 @@ $exactSameRecalled = $recall.Invoke($null, [object[]]@('', $exactSameSnapshot, $
 Assert-Equal ($exactSameRecalled.Count -le 96) $true 'same-answer exact overflow bounded'
 Assert-Equal ($ambiguous.GetValue($exactSameQuery, $null)) $false 'same-answer exact overflow remains safe'
 
+# Compact strips decimal points, but 1.2 and 12 must not compete as
+# equally exact records when the posting list exceeds the ranking budget.
+$numericExactRecords = [Activator]::CreateInstance($listType)
+$numericExactQuery = $parse.Invoke($null, [object[]]@('版本1.2怎么安装？', $null))
+Set-TestStrategySnapshot $numericExactQuery
+$numericExactQuery.ContextDependent = $false
+for ($i = 0; $i -lt 120; $i++) {
+    $entry = [Activator]::CreateInstance($recordType)
+    $entry.Id = 'numeric-other-' + $i.ToString('D3')
+    $entry.Title = '版本12怎么安装？'
+    $entry.Answer = '请使用版本12的安装说明。'
+    if ($i -eq 119) {
+        $entry.Id = 'zz-numeric-reference'
+        $entry.Title = '版本1.2怎么安装？'
+        $entry.Answer = '请使用版本1.2的安装说明。'
+    }
+    $entry.Intent = $numericExactQuery.Intent
+    $entry.Predicate = $numericExactQuery.Predicate
+    $entry.Enabled = $true
+    $entry.Status = 'active'
+    $entry.Type = 'business_fact'
+    $entry.SourceType = 'manual_reviewed_direct'
+    $entry.Confidence = 1
+    $entry.Authority = 1
+    $numericExactRecords.Add($entry)
+}
+$numericSnapshot = $buildSnapshot.Invoke($null, [object[]]@('numeric-exact-overflow', $numericExactRecords))
+$numericRecalled = $recall.Invoke($null, [object[]]@('', $numericSnapshot, $numericExactQuery))
+$numericSnapshotRecords = $numericSnapshot.GetType().GetField('Records', [Reflection.BindingFlags]'Instance,Public,NonPublic').GetValue($numericSnapshot)
+$numericReferenceIndex = -1
+for ($i = 0; $i -lt $numericSnapshotRecords.Count; $i++) {
+    if ($numericSnapshotRecords[$i].Id -eq 'zz-numeric-reference') { $numericReferenceIndex = $i; break }
+}
+Assert-Equal ($numericReferenceIndex -ge 0) $true 'numeric reference is in snapshot'
+Assert-Equal ($numericRecalled.Count -le 96) $true 'numeric exact overflow bounded'
+Assert-Equal ($numericRecalled.Contains($numericReferenceIndex)) $true 'matching decimal version survives compact exact overflow'
+Assert-Equal ($ambiguous.GetValue($numericExactQuery, $null)) $false 'different question numbers are not conflicting claims'
+
 # Generic entity aliases are frequent retrieval tokens, not exact buyer questions.
 # More than 96 unrelated facts sharing "电视" must not create a false conflict.
 $genericAliasRecords = [Activator]::CreateInstance($listType)

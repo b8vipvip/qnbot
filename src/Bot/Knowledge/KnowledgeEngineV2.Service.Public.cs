@@ -729,7 +729,7 @@ namespace Bot.Knowledge
             };
             try
             {
-                rankedMatches = candidates.Select(i => Score(seller, snapshot.Records[i], query)).Where(x => x != null && x.Score >= 0.30).OrderByDescending(x => x.Score).ThenByDescending(x => x.ConfidenceScore).ToList();
+                rankedMatches = candidates.Select(i => Score(seller, snapshot.Records[i], query)).Where(x => x != null && x.Score >= 0.30).OrderByDescending(x => x.Score).ThenByDescending(x => x.ConfidenceScore).ThenBy(x => x.Record.Id, StringComparer.Ordinal).ToList();
             }
             finally { query.PolicyScoreRejectionObserver = null; }
             decision.RankedCandidateCount = rankedMatches.Count;
@@ -748,6 +748,7 @@ namespace Bot.Knowledge
                 .Where(x => IsRelatedPrerequisiteContextMatch(x, query))
                 .OrderByDescending(x => x.Score)
                 .ThenByDescending(x => x.ConfidenceScore)
+                .ThenBy(x => x.Record.Id, StringComparer.Ordinal)
                 .Take(2)
                 .ToList();
             var primaryContext = aiContextCandidates
@@ -757,6 +758,7 @@ namespace Bot.Knowledge
             decision.ContextMatches = primaryContext.Concat(relatedPrerequisites)
                 .OrderByDescending(x => x.Score)
                 .ThenByDescending(x => x.ConfidenceScore)
+                .ThenBy(x => x.Record.Id, StringComparer.Ordinal)
                 .ToList();
             var allProductionMatches = rankedMatches.Where(x => IsEligibleProductionMatch(x, query)).ToList();
             decision.ProductionCandidateCount = allProductionMatches.Count;
@@ -781,6 +783,7 @@ namespace Bot.Knowledge
                         || IsStrongAutoPublishedHumanEvidenceSimilarMatch(x, query))
                     .OrderByDescending(x => x.Score)
                     .ThenByDescending(x => x.AliasScore)
+                    .ThenBy(x => x.Record.Id, StringComparer.Ordinal)
                     .FirstOrDefault()
                 : null;
             var best = manualExact ?? manualSimilar ?? productionMatches.FirstOrDefault();
