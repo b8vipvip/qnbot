@@ -67,8 +67,8 @@ repository or GitHub comments.
   consistent with the intended default-general migration.
 - There is one normalized title-key collision with different answers, but
   421 normalized alias keys are shared by records with distinct answers. The
-  most frequent are broad topic/entity labels such as “电视”, “酷狗音乐”,
-  “账号”, “充值” and “会员”. These are collision candidates, not proven
+  most frequent are broad topic/entity labels such as device type, brand name,
+  account, payment and membership. These are collision candidates, not proven
   business contradictions; the production conflict/applicability engine must
   distinguish them using intent, predicate, subject and scope.
 - The aggregate audit strengthens the next retrieval gate: generic topic
