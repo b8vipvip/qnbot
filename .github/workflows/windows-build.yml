@@ -186,14 +186,14 @@ jobs:
               [pscustomobject]@{
                 Id = "synthetic-$key"
                 Type = 'business_fact'
-                Title = "测试知识编号$key"
+                Title = "test knowledge item $key"
                 Intent = 'general'
-                Subject = '测试知识'
+                Subject = 'test knowledge'
                 Predicate = 'general'
-                Entities = @('测试知识')
-                Aliases = @("测试知识编号$key说明")
-                Answer = "合成测试答案$key"
-                ShortAnswer = "合成测试答案$key"
+                Entities = @('test knowledge')
+                Aliases = @("test knowledge item $key info")
+                Answer = "synthetic answer $key"
+                ShortAnswer = "synthetic answer $key"
                 Conditions = @()
                 Exclusions = @()
                 RequiredContext = @()
