@@ -78,6 +78,7 @@ namespace Bot.Knowledge
         private bool _recordsRefreshFailed;
         private bool _recordSaving;
         private bool _suppressSelectionChanged;
+        private string _editorRevisionSource = "knowledge-center-editor";
 
         public KnowledgeV2RecordsPage(Window owner, string seller, KnowledgeV2RecordsPageMode mode,
             Action<string> openReplySearch = null)
@@ -89,6 +90,47 @@ namespace Bot.Knowledge
             _shopId = KnowledgeCenterV2Context.ResolveShopId(owner, _seller);
             Build();
             Loaded += delegate { RefreshAutomatically(); };
+        }
+
+        internal static void OpenReviewedDirectAnswerEditor(Window owner, string seller,
+            string question, string answer, string sourceMessageId)
+        {
+            if (string.IsNullOrWhiteSpace(seller))
+            {
+                MessageBox.Show(owner, "无法确认当前店铺身份，未打开知识编辑器。", "完善直答知识",
+                    MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+
+            var parsed = KnowledgeEngineV2Semantics.Parse(question ?? string.Empty, null);
+            var now = DateTime.Now;
+            var record = new KnowledgeV2Record
+            {
+                Id = Guid.NewGuid().ToString("N"),
+                Type = "business_fact",
+                Title = (question ?? string.Empty).Trim(),
+                Intent = parsed.Intent ?? "general",
+                Subject = parsed.Subject ?? string.Empty,
+                Predicate = parsed.Predicate ?? "general",
+                Entities = parsed.Entities == null ? new List<string>() : parsed.Entities.ToList(),
+                Answer = (answer ?? string.Empty).Trim(),
+                ShortAnswer = (answer ?? string.Empty).Trim(),
+                RiskLevel = "normal",
+                Confidence = 0.99,
+                Authority = 0.99,
+                Enabled = true,
+                Status = "active",
+                CreatedAt = now,
+                UpdatedAt = now,
+                LastVerifiedAt = now,
+                SourceType = "manual_reviewed_direct"
+            };
+
+            var page = new KnowledgeV2RecordsPage(owner, seller, KnowledgeV2RecordsPageMode.All);
+            page._editorRevisionSource = "manual-direct:"
+                + (string.IsNullOrWhiteSpace(sourceMessageId) ? Guid.NewGuid().ToString("N") : sourceMessageId.Trim());
+            page._selected = record;
+            page.ShowEditorWindow(record, "完善直答知识 · 设置适用条件");
         }
 
         private ShopContext RequireShop()
@@ -1566,7 +1608,7 @@ namespace Bot.Knowledge
             _count.Text = "正在保存修改...";
             Task.Run(() =>
             {
-                return InShop(() => KnowledgeEngineV2Repository.TrySaveEditorRecord(_seller, record, expectedFingerprint, "knowledge-center-editor"));
+                return InShop(() => KnowledgeEngineV2Repository.TrySaveEditorRecord(_seller, record, expectedFingerprint, _editorRevisionSource));
             }).ContinueWith(t => Dispatcher.BeginInvoke(new Action(() =>
             {
                 _recordSaving = false;
