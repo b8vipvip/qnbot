@@ -39,7 +39,12 @@ def test_ai_final_send_rechecks_committed_context_and_current_business_policy():
 def test_recall_filters_inapplicable_candidates_before_bounded_ranking():
     code = read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Index.cs")
     recall = code[code.index("private static HashSet<int> Recall"):code.index("private static KnowledgeV2Match Score")]
-    assert recall.index("IsApplicable(snapshot.Records[i]") < recall.index("Take(Math.Max(0, 96")
+    exact = recall.split("var applicableExact =", 1)[1].split("var exactIds =", 1)[0]
+    broad = recall.split("var ordered =", 1)[1].split("var broadCount =", 1)[0]
+    assert "IsApplicable(snapshot.Records[i]" in exact
+    assert "IsApplicable(snapshot.Records[i]" in broad
+    assert "var broadCount = Math.Min(ordered.Count, 96 - exactIds.Count)" in recall
+    assert "selected.UnionWith(ordered.Take(broadCount))" in recall
     assert "OrderByDescending(i => KnowledgeV2AuthorityPolicy.IsProductionApproved" in recall
     assert "new HashSet<int>(exactIds)" in recall
 
@@ -255,7 +260,10 @@ def test_claim_scoped_numbers_and_recall_overflow_are_final_send_gates():
     assert "QualifiersCompatible(clause" in val
     assert "fact.Products.Contains(id" in val
     index = read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Index.cs")
-    assert "applicableExact.Take(96)" in index
+    assert "var exactReserve = exactQuestionPriority ? 96 : 48;" in index
+    assert "applicableExact.Take(exactReserve)" in index
+    assert "snapshot, exactIds, omittedExact" in index
+    assert "ordered.Skip(broadCount).Concat(omittedExact)" in index
     assert "query.RecallBudgetAmbiguous" in index
     public = read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Public.cs")
     assert "decision.HasConflict = query.RecallBudgetAmbiguous" in public
