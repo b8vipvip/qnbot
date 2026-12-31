@@ -130,6 +130,11 @@ namespace Bot.ChromeNs
                 if (!CategoryIndexes.TryGetValue(shop.ShopId, out cached) || cached.Item1 != modified)
                 {
                     var snapshot = Load(string.Empty);
+                    // Recommendation fallback and hand-entered rows are useful for
+                    // display but are not an authoritative full seller catalog.
+                    if (snapshot.Partial || !string.Equals(snapshot.Source,
+                        "mtop.tmall.sell.pc.manage.async", StringComparison.Ordinal))
+                        return false;
                     var products = (snapshot.Products ?? new List<ShopCatalogProduct>())
                         .Where(x => x != null && !x.ManuallyAdded
                             && !string.IsNullOrWhiteSpace(x.ItemId)
