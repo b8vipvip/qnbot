@@ -319,7 +319,7 @@ namespace Bot.ChromeNs
             // currently exposes them as decimal IDs. Reject labels and composite
             // values rather than guessing from a category path or display name.
             return value.Length > 0 && value.Length <= 20 && value.All(char.IsDigit)
-                ? value : string.Empty;
+                && value.Any(x => x != '0') ? value : string.Empty;
         }
 
         private static string Value(JToken token)
