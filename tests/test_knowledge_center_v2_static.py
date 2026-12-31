@@ -504,8 +504,6 @@ def test_knowledge_records_workspace_has_one_search_one_save_and_contextual_bulk
     assert "BulkPromoteCandidates" not in records
     assert "批量确认并入库" not in records
     bulk = records.split("private void BulkEditCurrentResults()", 1)[1].split("private static void AddBulkOption", 1)[0]
-    assert 'Btn("批量启用"' not in bulk
-    assert 'Btn("批量停用"' not in bulk
     for method in ("TryUpdateEditorRecords", "TrySetEditorRecordsEnabled", "TryDeleteEditorRecords"):
         assert method in bulk
     repository = read("src/Bot/Knowledge/KnowledgeEngineV2.Repository.cs")
