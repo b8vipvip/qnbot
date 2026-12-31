@@ -102,7 +102,7 @@ namespace Bot.ChromeNs
                 ResolveShopForSeller(seller), Paths);
         }
 
-        internal static bool TryResolveCategoryIds(string seller,
+        internal static bool TryResolveCategoryIdsForShopId(string shopId,
             IEnumerable<string> requestedProductIds, out List<string> categoryIds)
         {
             categoryIds = new List<string>();
@@ -112,28 +112,38 @@ namespace Bot.ChromeNs
                 .Distinct(StringComparer.Ordinal).ToList();
             if (ids.Count == 0) return true;
 
-            // Load resolves the exact current ShopContext and reads only that
-            // ShopKey's catalog cache. Manual products cannot authorize a category.
-            var snapshot = Load(seller);
-            var products = (snapshot.Products ?? new List<ShopCatalogProduct>())
-                .Where(x => x != null && !x.ManuallyAdded
-                    && !string.IsNullOrWhiteSpace(x.ItemId)
-                    && !string.IsNullOrWhiteSpace(x.CategoryId)
-                    && x.CategoryId.Length <= 20 && x.CategoryId.All(char.IsDigit))
-                .GroupBy(x => x.ItemId, StringComparer.Ordinal)
-                .ToDictionary(g => g.Key, g => g.Select(x => x.CategoryId)
-                    .Distinct(StringComparer.Ordinal).ToList(), StringComparer.Ordinal);
+            // Resolve the runtime ShopContext by stable ShopId, then enter its
+            // storage scope. Never let the current foreground shop redirect this
+            // lookup to another merchant's catalog.
+            var shop = ShopContextLocator.ResolveRuntimeByShopId((shopId ?? string.Empty).Trim());
+            if (shop == null || !shop.HasStableSellerId
+                || !string.Equals(shop.ShopId, shopId, StringComparison.Ordinal))
+                return false;
 
-            foreach (var id in ids)
+            using (ShopSettingsScope.Enter(shop, false))
             {
-                List<string> mapped;
-                if (!products.TryGetValue(id, out mapped) || mapped.Count != 1)
-                    return false;
-                categoryIds.Add(mapped[0]);
+                var snapshot = Load(string.Empty);
+                var products = (snapshot.Products ?? new List<ShopCatalogProduct>())
+                    .Where(x => x != null && !x.ManuallyAdded
+                        && !string.IsNullOrWhiteSpace(x.ItemId)
+                        && !string.IsNullOrWhiteSpace(x.CategoryId)
+                        && x.CategoryId.Length <= 20 && x.CategoryId.All(char.IsDigit))
+                    .GroupBy(x => x.ItemId, StringComparer.Ordinal)
+                    .ToDictionary(g => g.Key, g => g.Select(x => x.CategoryId)
+                        .Distinct(StringComparer.Ordinal).ToList(), StringComparer.Ordinal);
+
+                foreach (var id in ids)
+                {
+                    List<string> mapped;
+                    if (!products.TryGetValue(id, out mapped) || mapped.Count != 1)
+                        return false;
+                    categoryIds.Add(mapped[0]);
+                }
             }
             categoryIds = categoryIds.Distinct(StringComparer.Ordinal).ToList();
             return true;
         }
+
 
         internal static ShopCatalogSnapshot Load(string seller)
         {
