@@ -1,3 +1,4 @@
+using Bot.ChromeNs;
 using Newtonsoft.Json;
 using System;
 using System.Collections.Generic;
@@ -86,6 +87,39 @@ namespace Bot.Knowledge
                 else if (entity.StartsWith("category:", StringComparison.OrdinalIgnoreCase))
                     categories.Add(entity.Substring("category:".Length).Trim());
             }
+            // A product ID may imply a category rule only through the exact
+            // ShopId-scoped seller catalog. If a category rule exists but any
+            // product cannot be resolved unambiguously, fail closed instead of
+            // silently skipping that category policy.
+            if (query.StrategyRules.Any(x => x != null && x.Enabled && x.Scope == "category")
+                && products.Count > 0)
+            {
+                List<string> resolvedCategories;
+                bool complete;
+                try
+                {
+                    complete = ShopProductCatalogService.TryResolveCategoryIdsForShopId(
+                        query.StrategyShopId, products, out resolvedCategories);
+                }
+                catch
+                {
+                    reason = "商品类目目录读取失败，拒绝绕过类目策略";
+                    return false;
+                }
+                if (!complete)
+                {
+                    reason = "商品未能映射到唯一的本店权威类目，拒绝绕过类目策略";
+                    return false;
+                }
+                foreach (var categoryId in resolvedCategories)
+                {
+                    categories.Add(categoryId);
+                    var entity = "category:" + categoryId;
+                    if (!query.Entities.Contains(entity, StringComparer.Ordinal))
+                        query.Entities.Add(entity);
+                }
+            }
+
             var resolved = KnowledgeV2StrategyResolver.Resolve(
                 query.StrategyShopId, record.Policy, products, categories, query.StrategyRules);
             if (resolved == null || !resolved.IsValid || resolved.Policy == null)
