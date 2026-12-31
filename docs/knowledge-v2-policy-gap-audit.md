@@ -1,7 +1,7 @@
 # Knowledge V2 policy gap audit (2026-12-30)
 
 This note records verified implementation boundaries on successor PR #867 at
-`779a533a2e0b5d01addd8e3f18a9b89b410300a6`. It is an implementation checklist,
+`dabfe6f2db1aea6e972723a8f48fbff5bce6471e`. It is an implementation checklist,
 not a claim that the remaining policy work or real-client acceptance is complete.
 
 ## Verified in the current branch
@@ -111,25 +111,29 @@ for those release gates. The script emits aggregate counts only.
 
 ## Acceptance status
 
-The previous policy/runtime baseline passed Windows x64, API Control Plane and
-GPTAuto Observer CI. The latest head `ec0b54cea4bdc04ea673b41dc0d7a6b5d972ed4e`
-also passed all three current-head workflows:
+Latest code head `dabfe6f2db1aea6e972723a8f48fbff5bce6471e` passed all three
+current-head workflows:
 
-- Windows x64 release build `52893289420`: complete success, including the
-  compiled Knowledge V2 fact/scope regressions, 50,001-record SQLite/crash
-  recovery soak, package assembly and package verification.
-- GPTAuto Observer `52893289444`: success.
-- API Control Plane CI `52893289449`: Fast Gate, Windows Static Gate and
-  Full Gate/Build Package all success.
+- Windows x64 release build `52897528784`: success, including ShopKey and
+  conversation-learning regressions, generic image-evidence and conditional
+  advice regressions, Windows lifecycle/updater tests, Knowledge V2 two-device
+  comparator runtime tests, x64 application build, compiled Knowledge V2
+  fact/scope regressions, 50,001-record SQLite/crash-recovery soak, package
+  assembly and package verification.
+- API Control Plane CI `52897528758`: success; Fast Gate, Windows Static Gate,
+  and Full Gate / Build Package all passed.
+- GPTAuto Observer `52897528771`: success.
 
-The buyer-message “add direct answer” flow now routes incomplete/context-dependent
+The buyer-message “add direct answer” flow routes incomplete/context-dependent
 questions from the short dialog into the full Knowledge V2 record editor,
-pre-populating the buyer question and operator answer. The editor requires a
-business subject or at least one explicit applicability condition, required
-context or bound product ID before saving this direct-answer draft. High-risk
-question/answer content remains blocked from automatic direct answer. Static
-regressions cover the routing and field preservation; this is CI acceptance, not
-a claim of live 千牛 device acceptance.
+pre-populating the buyer question and operator answer. The dedicated path
+requires a business subject or at least one explicit applicability condition,
+required context or bound product ID before saving. It now re-checks the final
+edited question and answer for high-risk content at save time, preventing edits
+inside the full editor from bypassing the initial high-risk gate. Static
+regressions cover the handoff, preservation of the question/answer/shop scope,
+and the final save-time risk check. This is CI acceptance, not a claim of live
+千牛 device acceptance.
 
 No semantic paraphrase replay against an independently labeled buyer-question
 set or real Windows/千牛 device acceptance has been performed. PR #867 remains
