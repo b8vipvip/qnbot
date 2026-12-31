@@ -925,14 +925,18 @@ def test_default_prompt_addon_fails_closed_without_legacy_knowledge_store():
 def test_exact_aliases_survive_broad_recall_budget_for_conflict_detection():
     index = read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Index.cs")
     recall = index.split("private static HashSet<int> Recall", 1)[1].split("private static KnowledgeV2Match Score", 1)[0]
-    assert "var exactIds = new HashSet<int>(applicableExact.Take(96))" in recall
-    assert "result.Where(i => !exactIds.Contains(i))" in recall
-    assert ".Take(Math.Max(0, 96 - exactIds.Count))" in recall
+    assert "var exactReserve = exactQuestionPriority ? 96 : 48;" in recall
+    assert "var exactIds = new HashSet<int>(applicableExact.Take(exactReserve))" in recall
+    assert "result.Where(i => !applicableExactIds.Contains(i))" in recall
+    assert "var broadCount = Math.Min(ordered.Count, 96 - exactIds.Count)" in recall
+    assert ".Take(96 - exactIds.Count - broadCount)" in recall
     assert "new HashSet<int>(exactIds)" in recall
-    assert "selected.UnionWith(ordered.Take(Math.Max(0, 96 - exactIds.Count)))" in recall
+    assert "selected.UnionWith(ordered.Take(broadCount))" in recall
     assert "HasPrunedMeaningfulConflict(" in recall
-    assert "applicableExact.Skip(96)" in recall
-    assert "var conflictAnchors = exactIds.Count > 0 ? exactIds : selected;" in recall
+    assert "var omittedExact = applicableExact.Where(i => !exactIds.Contains(i)).ToList()" in recall
+    assert "snapshot, exactIds, omittedExact" in recall
+    assert "ordered.Skip(broadCount).Concat(omittedExact)" in recall
+    assert "var conflictAnchors = exactQuestionPriority && exactIds.Count > 0 ? exactIds : selected;" in recall
     assert "seller, snapshot, conflictAnchors, overflow, query" in recall
     assert "HasPrunedQueryRelevantConflict(" in recall
     assert "private static bool HasPrunedMeaningfulConflict" in index
@@ -1155,7 +1159,7 @@ def test_context_expansion_preserves_the_exact_alias_from_the_current_buyer_mess
     assert "GetBuyerAuthoredQuestion(query, query.Original)" in recall
     assert "HasExplicitSemanticFrame(buyerOriginal)" in recall
     assert "snapshot.Exact.TryGetValue(buyerExactKey, out indexedExact)" in recall
-    assert "var conflictAnchors = exactIds.Count > 0 ? exactIds : selected;" in recall
+    assert "var conflictAnchors = exactQuestionPriority && exactIds.Count > 0 ? exactIds : selected;" in recall
     assert "seller, snapshot, conflictAnchors, overflow, query" in recall
 
     alias_score = index.split("private static double CalculateAliasSimilarity", 1)[1].split(
@@ -1417,3 +1421,17 @@ def test_export_self_recall_audit_reports_deterministic_production_score_ranking
     assert "string.IsNullOrWhiteSpace(seller)" in index
     assert "KnowledgeEngineV2FeedbackService.GetQualityAdjustment(seller, record.Id, record.Answer)" in index
     assert "Output contains aggregate counts only" in script
+
+def test_generic_topic_aliases_cannot_monopolize_approved_semantic_recall():
+    index = read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Index.cs")
+    recall = index.split("private static HashSet<int> Recall", 1)[1].split(
+        "private static bool HasPrunedMeaningfulConflict", 1
+    )[0]
+    assert "KnowledgeEngineV2Semantics.HasExplicitSemanticFrame(buyerOriginal)" in recall
+    assert "&& IsQuestionLikeBuyerText(buyerOriginal)" in recall
+    assert "var exactReserve = exactQuestionPriority ? 96 : 48;" in recall
+    assert "var approvedBroadCount = ordered.TakeWhile" in recall
+    assert "KnowledgeV2AuthorityPolicy.IsProductionApproved(snapshot.Records[i])" in recall
+    assert "Math.Max(approvedBroadCount, 96 - applicableExact.Count)" in recall
+    assert "exactIds.UnionWith(applicableExact.Skip(exactIds.Count)" in recall
+    assert "var overflow = ordered.Skip(broadCount).Concat(omittedExact)" in recall

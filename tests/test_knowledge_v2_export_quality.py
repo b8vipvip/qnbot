@@ -97,6 +97,17 @@ class KnowledgeExportAuditTests(unittest.TestCase):
         self.assertEqual(signals["conflicting_question_key_groups"], 2)
         self.assertEqual(signals["records_in_conflicting_question_groups"], 4)
 
+    def test_dense_alias_posting_counts_distinct_records_not_occurrences(self):
+        records = [
+            {"Title": f"其他问题{i}", "Aliases": ["公共主题", "公共主题？"],
+             "Answer": "示例答案", "Enabled": True, "Status": "active"}
+            for i in range(100)
+        ]
+        signals = audit_export({"Records": records})["review_signals"]
+        self.assertEqual(signals["question_keys_over_recall_budget_96"], 1)
+        self.assertEqual(signals["over_budget_alias_only_keys"], 1)
+        self.assertEqual(signals["max_records_per_question_key"], 100)
+
     def test_malformed_alias_array_is_rejected(self):
         row = {"Title": "示例", "Answer": "答案", "Aliases": "不是数组",
                "Enabled": True, "Status": "active"}

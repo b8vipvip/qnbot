@@ -58,7 +58,7 @@ def test_exact_overflow_prioritizes_compatible_numbers_before_record_id():
     exact = index.split("var applicableExact =", 1)[1].split("var exactIds =", 1)[0]
     assert "HasCompatibleQuestionNumbers(snapshot.Records[i], query)" in exact
     assert exact.index("HasCompatibleQuestionNumbers") < exact.index("ThenBy(i => snapshot.Records[i].Id")
-    assert "applicableExact.Take(96)" in index
+    assert "applicableExact.Take(exactReserve)" in index
 
 
 def test_equal_score_ranking_has_stable_record_id_tiebreak():

@@ -67,6 +67,7 @@ def audit_export(payload: dict[str, Any]) -> dict[str, Any]:
     risk_counts: dict[str, int] = defaultdict(int)
     question_answers: dict[tuple[str, tuple[str, ...]], set[tuple[str, tuple[str, ...]]]] = defaultdict(set)
     question_records: dict[tuple[str, tuple[str, ...]], list[int]] = defaultdict(list)
+    title_keys: set[tuple[str, tuple[str, ...]]] = set()
     ai_marked = 0
     manual_confirmed_ai_marked = 0
     short_answers = 0
@@ -123,12 +124,18 @@ def audit_export(payload: dict[str, Any]) -> dict[str, Any]:
         # normalize to the same question. Use row ordinals, not untrusted IDs.
         keys = {collision_key(question) for question in [title, *aliases]}
         if answer_key[0]:
+            title_key = collision_key(title)
+            if title_key[0]:
+                title_keys.add(title_key)
             for key in keys:
                 if key[0]:
                     question_answers[key].add(answer_key)
                     question_records[key].append(ordinal)
 
     shared_question_groups = [ordinals for ordinals in question_records.values() if len(ordinals) > 1]
+    # This is an offline posting-list density signal, not a production
+    # applicability count: live scope/policy may prune candidates before recall.
+    over_budget = {key for key, ordinals in question_records.items() if len(ordinals) > 96}
     conflicting_ordinals = [question_records[key] for key, answers in question_answers.items() if len(answers) > 1]
     conflicting_question_keys = len(conflicting_ordinals)
     conflicting_question_groups = [[enabled_active[i] for i in ordinals] for ordinals in conflicting_ordinals]
@@ -160,6 +167,9 @@ def audit_export(payload: dict[str, Any]) -> dict[str, Any]:
             "order_like_titles": order_like_titles,
             "question_keys_with_conflicting_answers": conflicting_question_keys,
             "shared_question_key_groups": len(shared_question_groups),
+            "question_keys_over_recall_budget_96": len(over_budget),
+            "over_budget_alias_only_keys": len(over_budget - title_keys),
+            "max_records_per_question_key": max(map(len, question_records.values()), default=0),
             "conflicting_question_key_groups": len(conflicting_question_groups),
             "records_in_conflicting_question_groups": len(ambiguous_record_ordinals),
             "conflicting_groups_cross_intent": cross_intent_groups,

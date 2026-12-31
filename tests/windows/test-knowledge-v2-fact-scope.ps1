@@ -805,6 +805,38 @@ $genericAliasRecalled = $recall.Invoke($null, [object[]]@('', $genericAliasSnaps
 Assert-Equal ($genericAliasRecalled.Count -le 96) $true 'generic alias overflow bounded'
 Assert-Equal ($ambiguous.GetValue($genericAliasQuery, $null)) $false 'generic entity alias overflow does not invent conflict'
 
+# Generic alias-only buckets must leave room for independently recalled
+# production facts, even when every exact posting would fill the 96-slot cap.
+$genericBroadRecord = [Activator]::CreateInstance($recordType)
+$genericBroadRecord.Id = 'zz-generic-broad-reference'
+$genericBroadRecord.Title = '电视如何安装应用？'
+$genericBroadRecord.Answer = '请按照设备说明查看应用安装步骤。'
+$genericBroadRecord.Subject = '电视'
+$genericBroadRecord.Entities = [System.Collections.Generic.List[string]]@('电视')
+$genericBroadRecord.Intent = 'how_to'
+$genericBroadRecord.Predicate = 'installation'
+$genericBroadRecord.Enabled = $true
+$genericBroadRecord.Status = 'active'
+$genericBroadRecord.Type = 'business_fact'
+$genericBroadRecord.SourceType = 'manual_reviewed_direct'
+$genericBroadRecord.Authority = 1
+$genericBroadRecord.Confidence = 1
+$genericAliasRecords.Add($genericBroadRecord)
+$genericBroadQuery = $parse.Invoke($null, [object[]]@('电视', $null))
+Set-TestStrategySnapshot $genericBroadQuery
+$genericBroadQuery.ContextDependent = $false
+$genericBroadQuery.Entities = [System.Collections.Generic.List[string]]@('电视')
+$genericBroadSnapshot = $buildSnapshot.Invoke($null, [object[]]@('generic-broad-overflow', $genericAliasRecords))
+$genericBroadRecalled = $recall.Invoke($null, [object[]]@('', $genericBroadSnapshot, $genericBroadQuery))
+$genericBroadSnapshotRecords = $genericBroadSnapshot.GetType().GetField('Records', [Reflection.BindingFlags]'Instance,Public,NonPublic').GetValue($genericBroadSnapshot)
+$genericBroadIndex = -1
+for ($i = 0; $i -lt $genericBroadSnapshotRecords.Count; $i++) {
+    if ($genericBroadSnapshotRecords[$i].Id -eq 'zz-generic-broad-reference') { $genericBroadIndex = $i; break }
+}
+Assert-Equal ($genericBroadIndex -ge 0) $true 'generic broad reference is in snapshot'
+Assert-Equal $genericBroadRecalled.Count 96 'generic aliases backfill spare slots without exceeding budget'
+Assert-Equal ($genericBroadRecalled.Contains($genericBroadIndex)) $true 'generic alias-only overflow retains independently recalled approved knowledge'
+
 # A context-expanded model prompt must not hide an exact alias in the actual buyer text.
 # Unrelated conflicts in the broad price bucket must not block this exact FAQ.
 $buyerPriceRecords = [Activator]::CreateInstance($listType)

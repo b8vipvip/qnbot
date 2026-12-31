@@ -963,17 +963,19 @@ namespace Bot.Knowledge
                     .OrderByDescending(i => KnowledgeV2AuthorityPolicy.IsProductionApproved(snapshot.Records[i]))
                     .ThenByDescending(i => !numberedExactQuery || HasCompatibleQuestionNumbers(snapshot.Records[i], query))
                     .ThenBy(i => snapshot.Records[i].Id, StringComparer.Ordinal).ToList();
-                var exactIds = new HashSet<int>(applicableExact.Take(96));
-                // A truncated bucket is ambiguous only when an omitted production
-                // record actually conflicts with a retained production record.
-                // A popular alias such as "K歌" or "会员" is not itself evidence
-                // of conflicting business facts.
-                query.RecallBudgetAmbiguous = HasPrunedMeaningfulConflict(
-                    snapshot, exactIds, applicableExact.Skip(96));
+                // Only complete buyer questions deserve the entire exact-key
+                // reserve. Generic topic aliases can belong to hundreds of
+                // unrelated records; keep room for non-exact semantic candidates.
+                var exactQuestionPriority = buyerOriginal.IndexOfAny(new[] { '\r', '\n' }) < 0
+                    && KnowledgeEngineV2Semantics.HasExplicitSemanticFrame(buyerOriginal)
+                    && IsQuestionLikeBuyerText(buyerOriginal);
+                var exactReserve = exactQuestionPriority ? 96 : 48;
+                var exactIds = new HashSet<int>(applicableExact.Take(exactReserve));
+                var applicableExactIds = new HashSet<int>(applicableExact);
                 // Filter scope-inapplicable candidates before consuming the
-                // bounded ranking budget. Otherwise thousands of same-intent or
-                // wrong-product records can hide the only valid match.
-                var ordered = result.Where(i => !exactIds.Contains(i))
+                // bounded ranking budget. Do not allow excess generic aliases
+                // back into the non-exact reserve through broad index postings.
+                var ordered = result.Where(i => !applicableExactIds.Contains(i))
                     .Where(i =>
                     {
                         string ignored;
@@ -983,16 +985,33 @@ namespace Bot.Knowledge
                     .ThenByDescending(i => PreliminaryScore(snapshot.Records[i], query))
                     .ThenByDescending(i => gramVotes.ContainsKey(i) ? gramVotes[i] : 0)
                     .ThenBy(i => snapshot.Records[i].Id, StringComparer.Ordinal).ToList();
+                var broadCount = Math.Min(ordered.Count, 96 - exactIds.Count);
+                if (!exactQuestionPriority)
+                {
+                    // Unapproved broad candidates must not crowd out approved
+                    // exact records just because they are in a reserved bucket.
+                    var approvedBroadCount = ordered.TakeWhile(i =>
+                        KnowledgeV2AuthorityPolicy.IsProductionApproved(snapshot.Records[i])).Count();
+                    broadCount = Math.Min(broadCount, Math.Max(approvedBroadCount, 96 - applicableExact.Count));
+                }
+                // Backfill spare broad slots with applicable exact records so
+                // a generic-only corpus still gets the full existing budget.
+                exactIds.UnionWith(applicableExact.Skip(exactIds.Count)
+                    .Take(96 - exactIds.Count - broadCount));
+                var omittedExact = applicableExact.Where(i => !exactIds.Contains(i)).ToList();
+                // All omitted exact records remain conflict witnesses even
+                // when the corresponding alias cannot monopolize recall.
+                query.RecallBudgetAmbiguous = HasPrunedMeaningfulConflict(
+                    snapshot, exactIds, omittedExact);
                 var selected = new HashSet<int>(exactIds);
-                selected.UnionWith(ordered.Take(Math.Max(0, 96 - exactIds.Count)));
-                var overflow = ordered.Skip(Math.Max(0, 96 - exactIds.Count));
+                selected.UnionWith(ordered.Take(broadCount));
+                var overflow = ordered.Skip(broadCount).Concat(omittedExact);
                 if (!query.RecallBudgetAmbiguous)
                 {
-                    // When an exact buyer-authored question exists, only omitted
-                    // records that conflict with that exact answer can make this
-                    // question ambiguous. Unrelated conflicts elsewhere in the broad
-                    // intent/predicate bucket must not suppress an exact FAQ.
-                    var conflictAnchors = exactIds.Count > 0 ? exactIds : selected;
+                    // Only genuine buyer-authored exact questions constrain
+                    // conflict anchors. Generic aliases do not hide conflicts
+                    // between retained semantic candidates and omitted records.
+                    var conflictAnchors = exactQuestionPriority && exactIds.Count > 0 ? exactIds : selected;
                     query.RecallBudgetAmbiguous = HasPrunedQueryRelevantConflict(
                         seller, snapshot, conflictAnchors, overflow, query);
                 }
