@@ -78,6 +78,13 @@ def test_incomplete_direct_answer_opens_full_scoped_knowledge_editor():
     assert "record.Conditions" in records
     assert "record.RequiredContext" in records
     assert "record.Policy" in records
+    assert 'Title = (question ?? string.Empty).Trim()' in records
+    assert 'Answer = (answer ?? string.Empty).Trim()' in records
+    assert 'ShortAnswer = (answer ?? string.Empty).Trim()' in records
+    assert 'SourceType = "manual_reviewed_direct"' in records
+    assert 'string.IsNullOrWhiteSpace(seller)' in records
+    assert 'page._editorRevisionSource = "manual-direct:"' in records
+    assert 'page._requireDirectAnswerScopeCompletion = true;' in records
     assert 'TrySaveEditorRecord(_seller, record, expectedFingerprint, _editorRevisionSource)' in records
     assert 'page._editorRevisionSource = "manual-direct:"' in records
     assert "page._requireDirectAnswerScopeCompletion = true;" in records
