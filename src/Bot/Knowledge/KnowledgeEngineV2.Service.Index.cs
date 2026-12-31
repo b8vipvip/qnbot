@@ -1499,7 +1499,9 @@ namespace Bot.Knowledge
             return key.Length > 0 && key == rightKey
                 && SameAnswerNumbers(left, right)
                 && KnowledgeEngineV2Semantics.HasExplicitSemanticFrame(left)
-                && KnowledgeEngineV2Semantics.HasExplicitSemanticFrame(right);
+                && KnowledgeEngineV2Semantics.HasExplicitSemanticFrame(right)
+                && IsQuestionLikeBuyerText(left)
+                && IsQuestionLikeBuyerText(right);
         }
 
         private static bool HasCompatibleQuestionNumbers(KnowledgeV2Record record, KnowledgeV2Query query)
