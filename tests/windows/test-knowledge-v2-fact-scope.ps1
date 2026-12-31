@@ -809,7 +809,7 @@ Assert-Equal ($ambiguous.GetValue($genericAliasQuery, $null)) $false 'generic en
 # production facts, even when every exact posting would fill the 96-slot cap.
 $genericBroadRecord = [Activator]::CreateInstance($recordType)
 $genericBroadRecord.Id = 'zz-generic-broad-reference'
-$genericBroadRecord.Title = '电视如何安装应用？'
+$genericBroadRecord.Title = '电视应用安装步骤'
 $genericBroadRecord.Answer = '请按照设备说明查看应用安装步骤。'
 $genericBroadRecord.Subject = '电视'
 $genericBroadRecord.Entities = [System.Collections.Generic.List[string]]@('电视')
