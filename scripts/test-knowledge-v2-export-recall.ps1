@@ -151,6 +151,10 @@ try {
     }
     $summary | ConvertTo-Json -Depth 3
 } catch {
-    # Exceptions from user-supplied JSON can contain private record text.
-    throw 'Offline export recall audit failed. Verify the export structure, assembly path and engine version; no record content has been printed.'
+    # Never print exception messages: reflection/provider errors can include private
+    # record content. Type and script line are sufficient to localize a failure.
+    $failureType = $_.Exception.GetType().FullName
+    $innerType = if ($null -ne $_.Exception.InnerException) { $_.Exception.InnerException.GetType().FullName } else { 'none' }
+    $failureLine = $_.InvocationInfo.ScriptLineNumber
+    throw ("Offline export recall audit failed at script line {0} (exception={1}; inner={2}). No record content was printed." -f $failureLine,$failureType,$innerType)
 }
