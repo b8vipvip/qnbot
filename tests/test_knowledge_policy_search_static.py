@@ -58,7 +58,8 @@ def test_v2_editor_rejects_stale_writes_and_does_not_mutate_selected_record():
     assert "KnowledgeEngineV2Repository.EditorRecordFingerprint(item)" in editor
     assert "selected == null ? string.Empty : _selectedFingerprint" in editor
     assert "JsonConvert.DeserializeObject<KnowledgeV2Record>" in editor
-    assert 'TrySaveEditorRecord(_seller, record, expectedFingerprint, "knowledge-center-editor")' in editor
+    assert 'TrySaveEditorRecord(_seller, record, expectedFingerprint, _editorRevisionSource)' in editor
+    assert '_editorRevisionSource = "knowledge-center-editor"' in text
     method = repository[repository.index("internal static bool TrySaveEditorRecord"):repository.index("internal static string EditorRecordFingerprint")]
     assert method.index("lock (state.Sync)") < method.index("ReadOneRecordStrict<KnowledgeV2RecordRow>") < method.index("state.Db.SaveRecordsInTransaction(writes)")
     assert "EditorRecordFingerprint(previous)" in method
@@ -74,7 +75,8 @@ def test_v2_editor_rejects_stale_writes_and_does_not_mutate_selected_record():
 def test_manual_editor_and_candidate_promotion_create_immutable_revisions_and_atoms():
     page = read("src/Bot/Knowledge/KnowledgeCenterV2RecordsPage.cs")
     save = page[page.index("private void SaveCurrent()"):page.index("private void BulkEditCurrentResults")]
-    assert 'TrySaveEditorRecord(_seller, record, expectedFingerprint, "knowledge-center-editor")' in save
+    assert 'TrySaveEditorRecord(_seller, record, expectedFingerprint, _editorRevisionSource)' in save
+    assert 'page._editorRevisionSource = "manual-direct:"' in page
 
     public = read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Public.cs")
     promote = public[public.index("internal static bool TryPromoteCandidate"):public.index("\n    }\n}")]
