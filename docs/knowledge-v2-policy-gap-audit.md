@@ -121,25 +121,43 @@ for those release gates. The script emits aggregate counts only.
 
 ## Acceptance status
 
-The latest completed validation head before the export-audit follow-up is
-`401b2f30031de6dfeb1d43e76ab8ef6cfcc58831`. All three workflows completed
-successfully on 2026-12-31:
+The latest fully validated code head is
+`567422201cf78f0b6244fff5cabf49a6740ce50b`. The standalone workflows and
+the aggregate PR CI all completed successfully on 2026-12-31:
 
-- API Control Plane CI `52951260343`: success. Fast Gate, Windows Static
-  Gate, Full Gate / Build Package, control-plane tests, Knowledge V2 bridge
-  integration regressions, Ubuntu container startup and OCR smoke test passed.
-  Fast Gate reported 3,119 passed and 84 skipped.
-- Windows x64 release build `52951260365`: success. Compiled Knowledge V2
-  fact/scope regressions, WPF Knowledge Center operation acceptance, persisted
-  SQLite/crash-recovery regressions, concurrency, lifecycle checks, complete
-  package assembly and package verification passed.
-- GPTAuto Observer `52951260319`: success.
+- API Control Plane CI `52955777314`: success. Fast Gate reported 3,120
+  passed and 84 skipped; Windows Static Gate, Full Gate / Build Package,
+  control-plane tests, Knowledge V2 bridge integration regressions and Ubuntu
+  container/OCR smoke tests passed.
+- Windows x64 release build `52955777463`: success. Bot x64 compilation,
+  ShopKey DPAPI isolation, Knowledge V2 feedback, strict SQLite, database
+  recovery, concurrency, auto-delivery crash/restart, visual image lifecycle,
+  WPF Knowledge Center operation acceptance, compiled fact/scope regressions,
+  persisted SQLite/crash recovery, complete package assembly and package
+  verification passed.
+- GPTAuto Observer `52955777354`: success.
+- Aggregate PR CI `52955777352`: success, including its reusable Windows Bot
+  and API workflow jobs.
 
-The complete x64 package is available as Actions artifact
-`18325520075` (13,047,910 bytes). Its downloaded archive SHA-256 is
-`50d6b56793745d21294767202c9fa27b4f36d1f703176d51535f5d7131abc36f`.
-This is a CI-verified package artifact, not a formal release and not live
-千牛-device acceptance.
+The compiled offline export self-recall script now has a Windows CI smoke test
+using only 128 generated synthetic records and 256 title/alias queries. The
+latest run reported 256/256 references in recall, Top-1/Top-5/Top-10 all
+256, and MRR 1.0. This validates the script and compiled engine invocation
+path; it is not a replay of the retained 874 real knowledge records and is
+not a semantic paraphrase benchmark.
+
+The persisted SQLite stress gate passed with 50,001 records, a 181.3-second
+recall soak, 19,000 recalls, p95 0.26 ms, and a 0.43 MB managed heap delta.
+The four-shop isolated startup stress passed with 20,004 records, peak
+aggregate working set about 961 MB and peak aggregate private bytes about
+914 MB.
+
+The complete x64 package is Actions artifact `18326886617`
+(13,047,895 bytes). The downloaded archive SHA-256 is
+`4f168dc5da49a49bd21c5a549827e0d8292efc9b056d659e6f39872b3331a83c`.
+The archive contains `Bin/Bot.exe` and `data/README-PARAMS.txt`, and does
+not contain `params.db`. This is a CI-verified package artifact, not a formal
+release and not live 千牛-device acceptance.
 
 ### Retained export follow-up
 
@@ -155,26 +173,25 @@ record has Conditions, RequiredContext, image evidence or order evidence.
 These are aggregate collision signals, not instructions to disable records.
 
 The source metadata contains known localized values (including 历史聊天扫描,
-智能导入, 视觉AI and 人工修改). The audit script previously bucketed these
-known labels as `(other)`; the follow-up commit adds an explicit allowlist for
-the observed localized labels while continuing to bucket unknown metadata
-without echoing it. A regression now covers localized labels and privacy-safe
-aggregation. This audit-only follow-up is on the newer branch head and must
-pass its own fresh CI before it is treated as validated.
+智能导入, 视觉AI and 人工修改). The audit script now has an explicit
+allowlist for observed localized source labels while continuing to bucket
+unknown metadata without echoing it. A regression covers localized labels and
+privacy-safe aggregation.
 
-The compiled offline export self-recall script is available, but it has not
-yet been run against this retained export with the current package in a
-Windows environment. Self-recall metrics would still be diagnostics, not a
-substitute for an independently labeled semantic paraphrase set. The live
-seller-catalog category fixture, two-live-device cloud sync/conflict recovery,
-and real buyer-message recall-to-send-to-echo acceptance remain unverified.
-The currently connected SentinelX/Termix hosts do not expose a live Windows
-千牛 test device.
+The compiled offline export self-recall script is available and its synthetic
+CI smoke now passes, but it has not yet been run against the retained 874-record
+export with a Windows runtime in a private environment. Self-recall metrics
+would still be diagnostics, not a substitute for an independently labeled
+semantic paraphrase set. The live seller-catalog category fixture, two-live-
+device cloud sync/conflict recovery, and real buyer-message recall-to-send-to-
+echo acceptance remain unverified. The connected SentinelX/Termix hosts expose
+only Ubuntu; no live Windows 千牛 test device is currently reachable.
 
 ### Remaining release gates
 
 1. Run the compiled offline self-recall audit against the retained 874-record
-   export on Windows and record Recall@K, ranking and applicability aggregates.
+   export in a private Windows environment and record Recall@K, ranking and
+   applicability aggregates without uploading record-level content.
 2. Build an independently authored and labeled buyer-question paraphrase set;
    measure correct direct-reply, false-hit and false-block rates.
 3. Capture real seller-catalog response fixtures and validate explicit numeric
@@ -190,5 +207,4 @@ The currently connected SentinelX/Termix hosts do not expose a live Windows
 8. Complete real Windows/千牛 acceptance with redacted evidence.
 
 PR #867 remains Draft and Issue #864 remains open. Do not merge, publish, or
-close until the new audit follow-up passes CI and the remaining release gates
-have evidence.
+close until the remaining release gates have evidence.
