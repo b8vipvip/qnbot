@@ -111,12 +111,15 @@ for those release gates. The script emits aggregate counts only.
 
 ## Acceptance status
 
-Head `7f2b0b53c1d23bd0479c556d1fb650c7a7e316ac` passed current-head Windows x64,
+Baseline head `7f2b0b53c1d23bd0479c556d1fb650c7a7e316ac` passed Windows x64,
 API Control Plane and GPTAuto Observer CI (runs 52880517443, 52880517439 and
-52880517493 respectively), including compiled policy/alias reflection,
-50,001-record SQLite crash-recovery soak, package verification and API container
-smoke checks. The subsequent offline self-recall ranking enhancement is a new
-head and must pass a fresh CI run. No current-head semantic paraphrase replay or
-real Windows/千牛 device acceptance has been performed.
+52880517493). Latest head `7922d25a9432cdfdf83da812d2efab4b5cd35767` has passed
+API Control Plane Full Gate `52889246873`, GPTAuto Observer `52889246876`,
+Windows x64 compile, WPF UI acceptance, compiled Knowledge V2 fact/scope
+reflection (including the offline self-recall Top-1/5/10 and MRR fixture). The
+Windows job is still running the 50,001-record SQLite/crash-recovery soak and
+package verification; do not call the current-head Windows job green until it
+finishes. No semantic paraphrase replay or real Windows/千牛 device acceptance
+has been performed.
 PR #867 remains draft until those gates have evidence. No release or merge is
 authorized by this audit note.
