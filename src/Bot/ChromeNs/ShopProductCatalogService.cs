@@ -129,10 +129,15 @@ namespace Bot.ChromeNs
                 Tuple<DateTime, Dictionary<string, List<string>>> cached;
                 if (!CategoryIndexes.TryGetValue(shop.ShopId, out cached) || cached.Item1 != modified)
                 {
-                    var snapshot = Load(string.Empty);
+                    // Read the raw seller-sync snapshot, not Load()'s merged UI
+                    // overlay. A locally edited/manual row must never mint category
+                    // authority for an automatic reply.
+                    var snapshot = File.Exists(path)
+                        ? JsonConvert.DeserializeObject<ShopCatalogSnapshot>(File.ReadAllText(path))
+                        : null;
                     // Recommendation fallback and hand-entered rows are useful for
                     // display but are not an authoritative full seller catalog.
-                    if (snapshot.Partial || !string.Equals(snapshot.Source,
+                    if (snapshot == null || snapshot.Partial || !string.Equals(snapshot.Source,
                         "mtop.tmall.sell.pc.manage.async", StringComparison.Ordinal))
                         return false;
                     var products = (snapshot.Products ?? new List<ShopCatalogProduct>())
