@@ -53,6 +53,10 @@ def test_dialog_requires_complete_question_and_answer_before_save():
     assert 'string.IsNullOrWhiteSpace(parsed.Subject)' in EDITOR
     assert 'public bool RequiresKnowledgeEditor { get; private set; }' in EDITOR
     assert 'RequiresKnowledgeEditor = true;' in EDITOR
+    assert '人工最高优先直答范围' not in EDITOR
+    assert '禁止设置自动直答' in EDITOR
+    assert 'public bool RequiresKnowledgeEditor { get; private set; }' in EDITOR
+    assert 'RequiresKnowledgeEditor = true;' in EDITOR
     assert 'DialogResult = false;' in EDITOR
     assert 'IsHighRisk(EditedQuestion)' in EDITOR
 
