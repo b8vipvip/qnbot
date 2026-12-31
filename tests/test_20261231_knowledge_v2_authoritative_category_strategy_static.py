@@ -38,6 +38,8 @@ def test_category_policy_uses_only_authoritative_shop_catalog_ids():
     assert "if (!IsQuestionLikeBuyerText(aliasQuestion))" in index
     assert "alias = Math.Min(alias, 0.90)" in index
     assert "Explicit interrogatives" in index
+    assert "IsQuestionLikeBuyerText(left)" in index
+    assert "IsQuestionLikeBuyerText(right)" in index
 
 
 def test_category_policy_never_infers_ids_from_titles_or_partial_catalogs():
