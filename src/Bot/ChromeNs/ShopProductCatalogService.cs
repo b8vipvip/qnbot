@@ -108,11 +108,13 @@ namespace Bot.ChromeNs
             IEnumerable<string> requestedProductIds, out List<string> categoryIds)
         {
             categoryIds = new List<string>();
-            var ids = (requestedProductIds ?? Enumerable.Empty<string>())
+            var rawIds = (requestedProductIds ?? Enumerable.Empty<string>())
                 .Select(x => (x ?? string.Empty).Trim())
-                .Where(x => x.Length >= 6 && x.Length <= 20 && x.All(char.IsDigit))
-                .Distinct(StringComparer.Ordinal).ToList();
-            if (ids.Count == 0) return true;
+                .Where(x => x.Length > 0).ToList();
+            if (rawIds.Count == 0) return true;
+            if (rawIds.Any(x => x.Length < 6 || x.Length > 20 || !x.All(char.IsDigit)))
+                return false;
+            var ids = rawIds.Distinct(StringComparer.Ordinal).ToList();
 
             // Resolve the runtime ShopContext by stable ShopId, then enter its
             // storage scope. Never let the current foreground shop redirect this
