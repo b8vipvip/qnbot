@@ -29,9 +29,15 @@ not a claim that the remaining policy work or real-client acceptance is complete
 - The semantic parser contains built-in query-intent and context classification
   patterns. These are parsing/ranking heuristics, not by themselves proof that
   a record has an explicitly configured product/order/image restriction.
-- Category strategy matching currently depends on an explicit `category:<id>`
-  entity already present on the query or knowledge record. A product-catalog
-  lookup that derives categories from product IDs is not yet implemented.
+- Category IDs are now parsed only from explicit numeric seller-catalog fields
+  (`categoryId`, `category_id`, `leafCategoryId`, `leaf_category_id`, `catId`,
+  `cat_id`). Product-to-category lookup is bound to the runtime stable ShopId,
+  reads the raw complete `mtop.tmall.sell.pc.manage.async` catalog snapshot (not
+  local/manual UI overlays or partial recommendation fallback), and rejects
+  missing or ambiguous mappings when category rules are enabled. The lookup
+  index is cached against the raw catalog file modification time. This path is
+  implemented but still needs a captured real 千牛 response fixture containing
+  category fields and Windows runtime acceptance.
 - A first shop-level strategy editor is available from the Knowledge V2
   records toolbar. It edits one shop-default, product or category rule at a
   time; supports tri-state inheritance for semantic matching, context,
@@ -49,13 +55,13 @@ not a claim that the remaining policy work or real-client acceptance is complete
 
 ## Remaining implementation gates
 
-1. Derive product category IDs from the authoritative shop catalog and pass
-   only verified category identifiers into strategy resolution.
+1. Capture and test real seller-catalog response fixtures to verify which
+   explicit category-ID fields are actually returned; then validate product to
+   category mapping against live 千牛 data and same-ShopId isolation.
 2. Audit any remaining conditional-advice and pre-send paths for alternate
    candidate entry points. Conflict detection intentionally retains applicable
    manual-only evidence; ensure it cannot be used as answer/context authority.
-3. Derive product category IDs from the authoritative shop catalog; add safe
-   bulk editing across multiple shop/product/category strategy rules.
+3. Add safe bulk editing across multiple shop/product/category strategy rules.
 4. Complete cross-device cloud sync for strategy revisions and durable audit
    reconciliation; local SQLite history/rollback is implemented but has not
    yet been proven against two live Windows devices.
