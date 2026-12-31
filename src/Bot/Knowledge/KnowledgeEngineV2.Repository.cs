@@ -4976,6 +4976,97 @@ internal static int DisableKnowledgeByWithdrawnImageEvidence(
             }
         }
 
+        // Batch enable/disable strategy rules as one shop-scoped transaction.
+        // Every selected row is checked against the revision observed by the UI;
+        // one stale, malformed, or cross-shop item rejects the entire batch.
+        internal static bool TrySetStrategyRulesEnabledBatch(
+            string seller, IList<KnowledgeV2StrategyRule> selectedRules, bool enabled,
+            string operatorReference, out int updatedCount, out string reason)
+        {
+            updatedCount = 0;
+            reason = string.Empty;
+            if (selectedRules == null || selectedRules.Count == 0)
+            { reason = "请至少选择一条策略"; return false; }
+            operatorReference = (operatorReference ?? string.Empty).Trim();
+            if (operatorReference.Length == 0 || operatorReference.Length > 160)
+            { reason = "缺少有效的操作审计标识"; return false; }
+
+            var shop = ResolveShopRequired(seller);
+            if (shop == null || !shop.HasStableSellerId || string.IsNullOrWhiteSpace(shop.ShopId))
+            { reason = "缺少稳定 ShopId"; return false; }
+
+            var selected = new Dictionary<string, KnowledgeV2StrategyRule>(StringComparer.Ordinal);
+            foreach (var rule in selectedRules)
+            {
+                if (rule == null || !string.Equals(rule.ShopId, shop.ShopId, StringComparison.Ordinal))
+                { reason = "所选策略不属于当前店铺，已拒绝整批操作"; return false; }
+                var scope = (rule.Scope ?? string.Empty).Trim();
+                var targetId = (rule.TargetId ?? string.Empty).Trim();
+                if ((scope != "shop_default" && scope != "product" && scope != "category")
+                    || (scope == "shop_default" && targetId.Length != 0)
+                    || (scope != "shop_default" && (targetId.Length == 0 || targetId.Length > 160))
+                    || rule.Revision <= 0)
+                { reason = "所选策略范围、目标或版本无效"; return false; }
+                var id = AtomicHash(shop.ShopId + "|" + scope + "|" + targetId);
+                if (selected.ContainsKey(id))
+                { reason = "所选策略存在重复项，已拒绝整批操作"; return false; }
+                selected.Add(id, rule);
+            }
+
+            var state = GetState(shop);
+            EnsureSchemaInitialized(state);
+            lock (state.Sync)
+            {
+                var writes = new List<object>();
+                foreach (var pair in selected)
+                {
+                    var rule = pair.Value;
+                    var current = state.Db.ReadOneRecordStrict<KnowledgeV2StrategyRuleRow>(x => x.Id == pair.Key);
+                    if (current == null
+                        || !string.Equals(current.ShopId, shop.ShopId, StringComparison.Ordinal)
+                        || !string.Equals(current.Scope, rule.Scope, StringComparison.Ordinal)
+                        || !string.Equals(current.TargetId ?? string.Empty, rule.TargetId ?? string.Empty, StringComparison.Ordinal))
+                    { reason = "策略记录不存在或归属不一致；整批未修改"; return false; }
+                    if (current.Revision != rule.Revision)
+                    { reason = "至少一条策略版本已变化，请刷新列表后重试；整批未修改"; return false; }
+                    if (current.Revision <= 0 || string.IsNullOrWhiteSpace(current.PolicyJson)
+                        || string.IsNullOrWhiteSpace(current.PolicyHash)
+                        || !string.Equals(current.PolicyHash, AtomicHash(current.PolicyJson), StringComparison.Ordinal))
+                    { reason = "至少一条策略快照完整性校验失败；整批未修改"; return false; }
+                    var policy = KnowledgeV2PolicyJson.Deserialize(current.PolicyJson);
+                    if (policy == null || !policy.IsValid())
+                    { reason = "至少一条策略内容无效；整批未修改"; return false; }
+                    if (current.Enabled == enabled) continue;
+
+                    var next = new KnowledgeV2StrategyRuleRow
+                    {
+                        Id = current.Id, ShopId = current.ShopId, Scope = current.Scope,
+                        TargetId = current.TargetId, Revision = current.Revision + 1,
+                        PolicyJson = current.PolicyJson, PolicyHash = current.PolicyHash,
+                        Enabled = enabled, UpdatedBy = operatorReference, UpdatedAtTicks = DateTime.UtcNow.Ticks
+                    };
+                    var history = new KnowledgeV2StrategyRuleHistoryRow
+                    {
+                        Id = next.Id + ":" + next.Revision.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                        ShopId = next.ShopId, RuleId = next.Id, Scope = next.Scope, TargetId = next.TargetId,
+                        Revision = next.Revision, PolicyJson = next.PolicyJson, PolicyHash = next.PolicyHash,
+                        Enabled = next.Enabled, UpdatedBy = next.UpdatedBy, UpdatedAtTicks = next.UpdatedAtTicks
+                    };
+                    writes.Add(next);
+                    writes.Add(history);
+                }
+
+                if (writes.Count > 0)
+                {
+                    // All selected rules and their immutable history snapshots move
+                    // together. A single stale rule can never leave a partial batch.
+                    state.Db.SaveRecordsInTransaction(writes);
+                    updatedCount = writes.Count / 2;
+                }
+            }
+            return true;
+        }
+
         private static void EnsureV2CandidateStatesNormalized(RepositoryState state)
         {
             const string markerKey = "v2_candidate_state_normalized_version";
