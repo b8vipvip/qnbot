@@ -805,6 +805,7 @@ $genericAliasRecalled = $recall.Invoke($null, [object[]]@('', $genericAliasSnaps
 Assert-Equal ($genericAliasRecalled.Count -le 96) $true 'generic alias overflow bounded'
 Assert-Equal ($ambiguous.GetValue($genericAliasQuery, $null)) $false 'generic entity alias overflow does not invent conflict'
 
+# Regression: preserve the buyer's full semantic question while the retrieval key is context-expanded.
 # Generic alias-only buckets must leave room for independently recalled
 # production facts, even when every exact posting would fill the 96-slot cap.
 $genericBroadRecord = [Activator]::CreateInstance($recordType)
