@@ -3074,6 +3074,28 @@ Assert-Equal ($applicable.Invoke($null,$policyArgs)) $false 'malformed persisted
 
 # Strategy inheritance is deterministic and strictly ShopId-scoped.
 $strategyRuleType = $assembly.GetType('Bot.Knowledge.KnowledgeV2StrategyRule', $true)
+$strategyRepositoryType = $assembly.GetType('Bot.Knowledge.KnowledgeEngineV2Repository', $true)
+$bulkToggle = $strategyRepositoryType.GetMethod('TrySetStrategyRulesEnabledBatch', $flags)
+Assert-Equal ($null -ne $bulkToggle) $true 'atomic bulk strategy toggle entrypoint is present'
+$emptyStrategyListType = [System.Collections.Generic.List``1].MakeGenericType($strategyRuleType)
+$emptyStrategyList = [Activator]::CreateInstance($emptyStrategyListType)
+$bulkArgs = [object[]]@('shop-A',$emptyStrategyList,$true,'operator-fixture',0,'')
+$bulkOk = $bulkToggle.Invoke($null,$bulkArgs)
+Assert-Equal $bulkOk $false 'bulk strategy toggle rejects an empty selection'
+Assert-Equal $bulkArgs[4] 0 'empty bulk selection does not report writes'
+Assert-Equal $bulkArgs[5] '请至少选择一条策略' 'empty bulk selection returns actionable validation'
+$oneStrategy = [Activator]::CreateInstance($strategyRuleType, $true)
+$oneStrategy.ShopId = 'shop-A'
+$oneStrategy.Scope = 'shop_default'
+$oneStrategy.TargetId = ''
+$oneStrategy.Revision = 1
+$oneStrategyList = [Activator]::CreateInstance($emptyStrategyListType)
+$oneStrategyList.Add($oneStrategy)
+$bulkArgs = [object[]]@('shop-A',$oneStrategyList,$true,' ',0,'')
+$bulkOk = $bulkToggle.Invoke($null,$bulkArgs)
+Assert-Equal $bulkOk $false 'bulk strategy toggle rejects a missing operator audit reference'
+Assert-Equal $bulkArgs[4] 0 'missing operator does not report writes'
+Assert-Equal $bulkArgs[5] '缺少有效的操作审计标识' 'missing operator returns actionable validation'
 $strategyResolverType = $assembly.GetType('Bot.Knowledge.KnowledgeV2StrategyResolver', $true)
 $strategyResolvedType = $assembly.GetType('Bot.Knowledge.KnowledgeV2ResolvedStrategy', $true)
 $strategyResolve = $strategyResolverType.GetMethod('Resolve', $flags)
