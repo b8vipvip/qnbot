@@ -16,6 +16,9 @@ namespace Bot.ChromeNs
     internal sealed class ShopCatalogProduct
     {
         public string ItemId { get; set; }
+        // Only populated from an explicit category identifier in the seller-side
+        // catalog response. Display labels and manually-added products are not IDs.
+        public string CategoryId { get; set; }
         public string Title { get; set; }
         public string Url { get; set; }
         public string Status { get; set; }
@@ -162,6 +165,7 @@ namespace Bot.ChromeNs
             return new ShopCatalogProduct
             {
                 ItemId = (product.ItemId ?? "").Trim(),
+                CategoryId = (product.CategoryId ?? "").Trim(),
                 Title = (product.Title ?? "").Trim(),
                 Url = (product.Url ?? "").Trim(),
                 Status = product.Status ?? "",
@@ -301,7 +305,7 @@ namespace Bot.ChromeNs
                     throw new InvalidOperationException("手动补录商品数量已达到上限");
                 all[itemId] = new ShopCatalogProduct
                 {
-                    ItemId = itemId, Title = productTitle,
+                    ItemId = itemId, CategoryId = string.Empty, Title = productTitle,
                     Url = uri.GetLeftPart(UriPartial.Path) + "?id=" + itemId,
                     Status = "手动补录", ManuallyAdded = true
                 };
