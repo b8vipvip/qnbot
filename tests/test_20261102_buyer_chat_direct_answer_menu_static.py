@@ -28,7 +28,9 @@ def test_buyer_only_context_action_preserves_copy_and_seller_bot_menus():
 
 def test_confirmed_operator_answer_is_saved_to_scoped_v2_knowledge():
     assert 'new ConversationEditWindow(question, string.Empty, true)' in MIRROR
-    assert 'if (editor.ShowDialog() != true) return;' in MIRROR
+    assert 'if (editor.ShowDialog() != true)' in MIRROR
+    assert 'if (editor.RequiresKnowledgeEditor)' in MIRROR
+    assert 'KnowledgeV2RecordsPage.OpenReviewedDirectAnswerEditor(' in MIRROR
     assert 'var approvedQuestion = editor.EditedQuestion;' in MIRROR
     assert 'var approvedAnswer = editor.EditedAnswer;' in MIRROR
     assert 'Task.Run(() =>' in MIRROR
@@ -49,6 +51,10 @@ def test_dialog_requires_complete_question_and_answer_before_save():
     assert 'string.IsNullOrWhiteSpace(EditedQuestion)' in EDITOR
     assert 'parsed.ContextDependent' in EDITOR
     assert 'string.IsNullOrWhiteSpace(parsed.Subject)' in EDITOR
+    assert 'public bool RequiresKnowledgeEditor { get; private set; }' in EDITOR
+    assert 'RequiresKnowledgeEditor = true;' in EDITOR
+    assert 'DialogResult = false;' in EDITOR
+    assert 'IsHighRisk(EditedQuestion)' in EDITOR
 
 
 def test_existing_reviewed_answer_path_is_durable_deduplicated_and_immediate():
@@ -59,3 +65,14 @@ def test_existing_reviewed_answer_path_is_durable_deduplicated_and_immediate():
     assert "SaveRecordsInTransaction(writes)" in KNOWLEDGE
     assert "MirrorOneToLegacy" not in KNOWLEDGE
     assert "KnowledgeEngineV2Service.ApplyRecordUpdate(seller, record);" in KNOWLEDGE
+
+
+def test_incomplete_direct_answer_opens_full_scoped_knowledge_editor():
+    records = read("src/Bot/Knowledge/KnowledgeCenterV2RecordsPage.cs")
+    assert "OpenReviewedDirectAnswerEditor(" in records
+    assert 'page.ShowEditorWindow(record, "完善直答知识 · 设置适用条件");' in records
+    assert "record.Conditions" in records
+    assert "record.RequiredContext" in records
+    assert "record.Policy" in records
+    assert 'TrySaveEditorRecord(_seller, record, expectedFingerprint, _editorRevisionSource)' in records
+    assert 'page._editorRevisionSource = "manual-direct:"' in records
