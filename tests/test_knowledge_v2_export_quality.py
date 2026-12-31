@@ -123,6 +123,23 @@ class KnowledgeExportAuditTests(unittest.TestCase):
         self.assertIsNone(result["schema_version"])
         self.assertNotIn("private-", repr(result))
 
+    def test_known_localized_source_labels_are_counted_without_echoing_content(self):
+        records = [
+            {"Title": "示例甲", "Answer": "答案甲", "SourceType": "历史聊天扫描",
+             "Enabled": True, "Status": "active"},
+            {"Title": "示例乙", "Answer": "答案乙", "SourceType": "智能导入",
+             "Enabled": True, "Status": "active"},
+            {"Title": "示例丙", "Answer": "答案丙", "SourceType": "private-unrecognized-source",
+             "Enabled": True, "Status": "active"},
+        ]
+        result = audit_export({"Records": records})
+        self.assertEqual(result["source_type_counts"], {
+            "(other)": 1, "历史聊天扫描": 1, "智能导入": 1,
+        })
+        serialized = repr(result)
+        for private_value in ("示例甲", "答案甲", "private-unrecognized-source"):
+            self.assertNotIn(private_value, serialized)
+
     def test_invalid_records_shape_is_rejected(self):
         with self.assertRaises(ValueError):
             audit_export({"Records": {}})
