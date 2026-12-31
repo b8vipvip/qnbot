@@ -16,6 +16,7 @@ def test_category_policy_uses_only_authoritative_shop_catalog_ids():
     assert 'CategoryId = NormalizeCategoryId(Value(Read(value,' in parser
     assert '"categoryId", "category_id", "leafCategoryId", "leaf_category_id", "catId", "cat_id"' in parser
     assert "value.All(char.IsDigit)" in parser
+    assert "value.Any(x => x != '0')" in parser
     assert "Display labels and manually-added products are not IDs" in catalog
     assert "TryResolveCategoryIdsForShopId" in catalog
     assert "ResolveRuntimeByShopId" in catalog
@@ -40,4 +41,5 @@ def test_category_policy_never_infers_ids_from_titles_or_partial_catalogs():
     assert "ProductCategoryName" not in catalog
     assert "snapshot.Partial" in catalog
     assert "rawIds.Any" in catalog
+    assert "CategoryId.Any(value => value != '0')" in catalog
     assert "return false;" in catalog
