@@ -43,6 +43,7 @@ def audit_export(payload: dict[str, Any]) -> dict[str, Any]:
     source_counts: dict[str, int] = defaultdict(int)
     risk_counts: dict[str, int] = defaultdict(int)
     question_answers: dict[str, set[str]] = defaultdict(set)
+    question_records: dict[str, list[dict[str, Any]]] = defaultdict(list)
     ai_marked = 0
     manual_confirmed_ai_marked = 0
     short_answers = 0
@@ -95,8 +96,27 @@ def audit_export(payload: dict[str, Any]) -> dict[str, Any]:
             key = compact(question)
             if key and answer_key:
                 question_answers[key].add(answer_key)
+                question_records[key].append(row)
 
     conflicting_question_keys = sum(1 for answers in question_answers.values() if len(answers) > 1)
+    shared_question_groups = [rows for rows in question_records.values()
+        if len({str(row.get("Id") or id(row)) for row in rows}) > 1]
+    conflicting_question_groups = [rows for rows in shared_question_groups
+        if len({compact(row.get("Answer")) for row in rows if compact(row.get("Answer"))}) > 1]
+    ambiguous_record_ids = {
+        str(row.get("Id") or id(row))
+        for rows in conflicting_question_groups for row in rows
+    }
+    cross_intent_groups = sum(1 for rows in conflicting_question_groups
+        if len({str(row.get("Intent") or "").casefold() for row in rows}) > 1)
+    cross_predicate_groups = sum(1 for rows in conflicting_question_groups
+        if len({str(row.get("Predicate") or "").casefold() for row in rows}) > 1)
+    cross_subject_groups = sum(1 for rows in conflicting_question_groups
+        if len({compact(row.get("Subject")) for row in rows if compact(row.get("Subject"))}) > 1)
+    high_risk_groups = sum(1 for rows in conflicting_question_groups
+        if any(str(row.get("RiskLevel") or "").casefold() in {"high", "critical"} for row in rows))
+    high_risk_only_groups = sum(1 for rows in conflicting_question_groups
+        if all(str(row.get("RiskLevel") or "").casefold() in {"high", "critical"} for row in rows))
     return {
         "audit": "knowledge_v2_export_quality",
         "schema_version": payload.get("SchemaVersion"),
@@ -112,6 +132,14 @@ def audit_export(payload: dict[str, Any]) -> dict[str, Any]:
             "empty_answers": empty_answers,
             "order_like_titles": order_like_titles,
             "question_keys_with_conflicting_answers": conflicting_question_keys,
+            "shared_question_key_groups": len(shared_question_groups),
+            "conflicting_question_key_groups": len(conflicting_question_groups),
+            "records_in_conflicting_question_groups": len(ambiguous_record_ids),
+            "conflicting_groups_cross_intent": cross_intent_groups,
+            "conflicting_groups_cross_predicate": cross_predicate_groups,
+            "conflicting_groups_cross_subject": cross_subject_groups,
+            "conflicting_groups_with_high_risk_records": high_risk_groups,
+            "conflicting_groups_high_risk_only": high_risk_only_groups,
         },
         "explicit_scope_counts": {
             "product_bound": records_with_product_scope,
