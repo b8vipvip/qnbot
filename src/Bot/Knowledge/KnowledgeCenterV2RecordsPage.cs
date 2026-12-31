@@ -1581,6 +1581,18 @@ namespace Bot.Knowledge
             record.Exclusions = Split(_exclusions.Text);
             record.RequiredContext = Split(_required.Text);
             record.ProductIds = Split(_products.Text);
+            // The initial short dialog checks risk before handoff, but the full
+            // editor lets an operator revise both question and answer. Re-check
+            // the final persisted text here so editing cannot bypass the gate.
+            if (_requireDirectAnswerScopeCompletion
+                && (KnowledgeEngineV2Semantics.IsHighRisk(record.Title)
+                    || KnowledgeEngineV2Semantics.IsHighRisk(record.Answer)))
+            {
+                MessageBox.Show(_owner,
+                    "问题或答案涉及高风险业务，不能保存为自动直答知识。请转人工安全流程处理。",
+                    "禁止设置自动直答", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
             if (_requireDirectAnswerScopeCompletion
                 && string.IsNullOrWhiteSpace(record.Subject)
                 && record.Conditions.Count == 0
