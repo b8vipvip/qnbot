@@ -43,6 +43,7 @@ def test_category_policy_uses_only_authoritative_shop_catalog_ids():
 def test_category_policy_never_infers_ids_from_titles_or_partial_catalogs():
     parser = read("src/Bot/ChromeNs/ShopCatalogMtopReader.cs")
     catalog = read("src/Bot/ChromeNs/ShopProductCatalogService.cs")
+    index = read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Index.cs")
     assert "CategoryId = NormalizeCategoryId" in parser
     assert "ProductCategory" not in catalog
     assert "ProductCategoryName" not in catalog
