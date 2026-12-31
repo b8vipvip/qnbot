@@ -49,7 +49,7 @@ try {
     }
     $snapshot = $build.Invoke($null,[object[]]@('offline-recall-audit', $records))
     $summary = [ordered]@{
-        audit = 'export_self_recall'
+        audit = 'export_self_recall_and_ranking'
         engine_sha256 = (Get-FileHash -LiteralPath $assemblyPath -Algorithm SHA256).Hash.ToLowerInvariant()
         total_records = $sourceRecords.Count
         active_records = $records.Count
