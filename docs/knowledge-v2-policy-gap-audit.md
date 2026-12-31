@@ -78,9 +78,14 @@ repository or GitHub comments.
   explicit question forms such as “多少钱” and “怎么绑定”. The Windows
   reflection regression covers both paths.
 
-This is an aggregate data-quality audit only. It is not the compiled production
-engine replay and does not establish Recall@K, Top-1 accuracy, false-hit or
-false-block rates. Those remain release gates.
+The read-only compiled export audit script now re-scores each recalled candidate
+with the production `Score` method and reports deterministic title/alias-to-source
+self-retrieval Top-1/Top-5/Top-10 and MRR, alongside recall/applicability counts.
+These are self-retrieval diagnostics only: each query is generated from the same
+record's own title or alias. They do not measure semantic paraphrase recall,
+production false-hit/false-block rates, or correct direct-reply accuracy. A
+separately curated, independently labeled buyer-question set is still required
+for those release gates. The script emits aggregate counts only.
 
 ## Remaining implementation gates
 
@@ -106,10 +111,12 @@ false-block rates. Those remain release gates.
 
 ## Acceptance status
 
-The strategy history, rollback, and bulk-impact-preview changes are now in the
-branch, but must pass the current-head Windows/API CI and runtime SQLite
-migration/rollback tests. The CI runs reported for earlier heads are not a
-substitute for a replay of the current 874-record corpus or Windows/千牛
-real-client acceptance.
+Head `7f2b0b53c1d23bd0479c556d1fb650c7a7e316ac` passed current-head Windows x64,
+API Control Plane and GPTAuto Observer CI (runs 52880517443, 52880517439 and
+52880517493 respectively), including compiled policy/alias reflection,
+50,001-record SQLite crash-recovery soak, package verification and API container
+smoke checks. The subsequent offline self-recall ranking enhancement is a new
+head and must pass a fresh CI run. No current-head semantic paraphrase replay or
+real Windows/千牛 device acceptance has been performed.
 PR #867 remains draft until those gates have evidence. No release or merge is
 authorized by this audit note.
