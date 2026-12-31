@@ -3001,7 +3001,6 @@ Assert-Equal $resolvedOtherShop.Policy.AllowSemanticMatch $null 'foreign shop ru
 $resolveEffectivePolicy = $policyType.GetMethod('TryResolveEffectivePolicy', $flags)
 $runtimeRecord = [Activator]::CreateInstance($recordType)
 $runtimeRecord.Policy = $policyDefault.Invoke($null,@())
-$runtimeRecord.ProductIds.Add('prod-1')
 $runtimeRecord.Entities.Add('category:cat-1')
 $runtimeQuery = $parse.Invoke($null,@('是否支持',$null))
 $runtimeQuery.GetType().GetProperty('StrategyShopId',$instanceFlags).SetValue($runtimeQuery,'shop-A',$null)
@@ -3014,7 +3013,7 @@ $runtimeQuery.GetType().GetProperty('StrategyRules',$instanceFlags).SetValue($ru
 $effectiveArgs = [object[]]@($runtimeRecord,$runtimeQuery,$null,$null)
 $effectiveOk = $resolveEffectivePolicy.Invoke($null,$effectiveArgs)
 Assert-Equal $effectiveOk $true 'effective policy resolves from loaded shop snapshot'
-Assert-Equal $effectiveArgs[2].AllowSemanticMatch $false 'product policy reaches automatic-use gate over category and shop'
+Assert-Equal $effectiveArgs[2].AllowSemanticMatch $true 'category policy reaches automatic-use gate when no product identity is supplied'
 $categoryRules = [Activator]::CreateInstance($runtimeRulesType)
 $categoryRules.Add((New-StrategyRule 'shop-A' 'shop_default' '' 1 $false))
 $categoryRules.Add((New-StrategyRule 'shop-A' 'category' 'cat-1' 2 $true))
@@ -3023,6 +3022,11 @@ $effectiveArgs = [object[]]@($runtimeRecord,$runtimeQuery,$null,$null)
 $effectiveOk = $resolveEffectivePolicy.Invoke($null,$effectiveArgs)
 Assert-Equal $effectiveOk $true 'category policy resolves when product rule is absent'
 Assert-Equal $effectiveArgs[2].AllowSemanticMatch $true 'category policy overrides shop default'
+$runtimeRecord.ProductIds.Add('prod-1')
+$effectiveArgs = [object[]]@($runtimeRecord,$runtimeQuery,$null,$null)
+$effectiveOk = $resolveEffectivePolicy.Invoke($null,$effectiveArgs)
+Assert-Equal $effectiveOk $false 'malformed product identity fails closed when category policy exists'
+$runtimeRecord.ProductIds.Clear()
 $recordOverride = $policyDefault.Invoke($null,@())
 $recordOverride.AllowSemanticMatch = $true
 $resolvedRecord = $strategyResolve.Invoke($null,[object[]]@('shop-A',$recordOverride,$productIds,$categoryIds,$rules))
