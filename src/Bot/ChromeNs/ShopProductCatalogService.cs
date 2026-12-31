@@ -102,6 +102,39 @@ namespace Bot.ChromeNs
                 ResolveShopForSeller(seller), Paths);
         }
 
+        internal static bool TryResolveCategoryIds(string seller,
+            IEnumerable<string> requestedProductIds, out List<string> categoryIds)
+        {
+            categoryIds = new List<string>();
+            var ids = (requestedProductIds ?? Enumerable.Empty<string>())
+                .Select(x => (x ?? string.Empty).Trim())
+                .Where(x => x.Length >= 6 && x.Length <= 20 && x.All(char.IsDigit))
+                .Distinct(StringComparer.Ordinal).ToList();
+            if (ids.Count == 0) return true;
+
+            // Load resolves the exact current ShopContext and reads only that
+            // ShopKey's catalog cache. Manual products cannot authorize a category.
+            var snapshot = Load(seller);
+            var products = (snapshot.Products ?? new List<ShopCatalogProduct>())
+                .Where(x => x != null && !x.ManuallyAdded
+                    && !string.IsNullOrWhiteSpace(x.ItemId)
+                    && !string.IsNullOrWhiteSpace(x.CategoryId)
+                    && x.CategoryId.Length <= 20 && x.CategoryId.All(char.IsDigit))
+                .GroupBy(x => x.ItemId, StringComparer.Ordinal)
+                .ToDictionary(g => g.Key, g => g.Select(x => x.CategoryId)
+                    .Distinct(StringComparer.Ordinal).ToList(), StringComparer.Ordinal);
+
+            foreach (var id in ids)
+            {
+                List<string> mapped;
+                if (!products.TryGetValue(id, out mapped) || mapped.Count != 1)
+                    return false;
+                categoryIds.Add(mapped[0]);
+            }
+            categoryIds = categoryIds.Distinct(StringComparer.Ordinal).ToList();
+            return true;
+        }
+
         internal static ShopCatalogSnapshot Load(string seller)
         {
             var path = CachePath(seller);
