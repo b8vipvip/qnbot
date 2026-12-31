@@ -1435,3 +1435,21 @@ def test_generic_topic_aliases_cannot_monopolize_approved_semantic_recall():
     assert "Math.Max(approvedBroadCount, 96 - applicableExact.Count)" in recall
     assert "exactIds.UnionWith(applicableExact.Skip(exactIds.Count)" in recall
     assert "var overflow = ordered.Skip(broadCount).Concat(omittedExact)" in recall
+
+
+def test_ai_context_candidates_must_obey_resolved_record_and_shop_policy():
+    public = read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Public.cs")
+    ai_context = public.split(
+        "internal static bool IsEligibleAiContextMatch",
+        1
+    )[1].split(
+        "private static string GetBuyerAuthoredMessage",
+        1
+    )[0]
+    assert "KnowledgeV2RecordPolicy.AllowsAutomaticUse(match.Record, query, out reason)" in ai_context
+    assert ai_context.index("KnowledgeEngineV2Semantics.IsApplicable") < ai_context.index(
+        "KnowledgeV2RecordPolicy.AllowsAutomaticUse"
+    )
+    assert ai_context.index("KnowledgeV2RecordPolicy.AllowsAutomaticUse") < ai_context.index(
+        'string.Equals(match.Record.RiskLevel, "high"'
+    )
