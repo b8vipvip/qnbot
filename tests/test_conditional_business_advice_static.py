@@ -574,4 +574,10 @@ def test_selected_debug_candidate_cannot_suppress_typed_evidence_gate():
     assert "KnowledgeEngineV2Service.IsEligibleProductionMatch(selected, decision.Query)" in helper
     assert "KnowledgeV2AuthorityPolicy.IsProductionApproved(x.Record)" in helper
     assert "KnowledgeEngineV2Service.IsEligibleProductionMatch(x, decision.Query)" in helper
-    assert helper.index("IsEligibleProductionMatch(selected, decision.Query)") < helper.index("return selected != null")
+    selected_check = helper.index("IsEligibleProductionMatch(selected, decision.Query)")
+    fallback_start = helper.index("selected = decision.Matches")
+    fallback_filter = helper.index("KnowledgeEngineV2Service.IsEligibleProductionMatch(x, decision.Query)", fallback_start)
+    stable_tie_break = helper.index('.ThenBy(x => x.Record.Id, StringComparer.Ordinal)', fallback_start)
+    evidence_return = helper.index("return selected != null")
+    assert selected_check < fallback_start < fallback_filter < stable_tie_break < evidence_return
+    assert helper.count("KnowledgeEngineV2Service.IsEligibleProductionMatch") == 2
