@@ -12,6 +12,7 @@ def test_category_policy_uses_only_authoritative_shop_catalog_ids():
     catalog = read("src/Bot/ChromeNs/ShopProductCatalogService.cs")
     policy = read("src/Bot/Knowledge/KnowledgeV2RecordPolicy.cs")
     repository = read("src/Bot/Knowledge/KnowledgeEngineV2.Repository.cs")
+    resolver = read("src/Bot/Knowledge/KnowledgeV2StrategyResolver.cs")
 
     assert 'CategoryId = NormalizeCategoryId(Value(Read(value,' in parser
     assert '"categoryId", "category_id", "leafCategoryId", "leaf_category_id", "catId", "cat_id"' in parser
@@ -31,6 +32,7 @@ def test_category_policy_uses_only_authoritative_shop_catalog_ids():
     assert 'var entity = "category:" + categoryId' in policy
     assert "KnowledgeV2StrategyResolver.Resolve(" in policy
     assert "ResolveStrategyForRecord(" in repository
+    assert "x != null && x.Enabled" in resolver
 
 
 def test_category_policy_never_infers_ids_from_titles_or_partial_catalogs():
