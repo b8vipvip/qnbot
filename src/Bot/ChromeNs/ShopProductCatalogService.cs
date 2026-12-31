@@ -146,7 +146,8 @@ namespace Bot.ChromeNs
                         .Where(x => x != null && !x.ManuallyAdded
                             && !string.IsNullOrWhiteSpace(x.ItemId)
                             && !string.IsNullOrWhiteSpace(x.CategoryId)
-                            && x.CategoryId.Length <= 20 && x.CategoryId.All(char.IsDigit))
+                            && x.CategoryId.Length <= 20 && x.CategoryId.All(char.IsDigit)
+                            && x.CategoryId.Any(value => value != '0'))
                         .GroupBy(x => x.ItemId, StringComparer.Ordinal)
                         .ToDictionary(g => g.Key, g => g.Select(x => x.CategoryId)
                             .Distinct(StringComparer.Ordinal).ToList(), StringComparer.Ordinal);
