@@ -967,6 +967,10 @@ namespace Bot.Knowledge
                 // reserve. Generic topic aliases can belong to hundreds of
                 // unrelated records; keep room for non-exact semantic candidates.
                 var exactQuestionPriority = buyerOriginal.IndexOfAny(new[] { '\r', '\n' }) < 0
+                    // A context-expanded retrieval key (for example, "电视") must not
+                    // inherit the full 96-slot exact reserve from the buyer's longer
+                    // question. The buyer's own exact bucket is retained separately.
+                    && string.Equals(query.Normalized, KnowledgeEngineV2Semantics.Compact(buyerOriginal), StringComparison.Ordinal)
                     && KnowledgeEngineV2Semantics.HasExplicitSemanticFrame(buyerOriginal)
                     && IsQuestionLikeBuyerText(buyerOriginal);
                 var exactReserve = exactQuestionPriority ? 96 : 48;
