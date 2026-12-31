@@ -18,6 +18,12 @@ namespace Bot.Knowledge
 {
     internal static class KnowledgeEngineV2Repository
     {
+        // Distinguish a genuine divergent immutable revision from transport/data errors.
+        internal sealed class StrategySyncConflictException : InvalidOperationException
+        {
+            internal StrategySyncConflictException(string message) : base(message) { }
+        }
+
         private sealed class RepositoryState
         {
             public readonly object Sync = new object();
@@ -3532,7 +3538,7 @@ namespace Bot.Knowledge
                     row.ShopId = shop.ShopId;
                     var prior = state.Db.ReadOneRecordStrict<KnowledgeV2StrategyRuleHistoryRow>(x => x.Id == row.Id);
                     if (prior != null && !JToken.DeepEquals(JObject.FromObject(prior), JObject.FromObject(row)))
-                        throw new InvalidDataException("同一策略历史ID内容冲突");
+                        throw new StrategySyncConflictException("同一策略历史ID内容冲突");
                     if (prior == null) writes.Add(row);
 
                     KnowledgeV2StrategyRuleRow current;
@@ -3542,7 +3548,7 @@ namespace Bot.Knowledge
                         throw new InvalidDataException("远端策略主键与当前店铺不一致");
                     if (current != null && current.Revision == row.Revision
                         && !string.Equals(current.PolicyHash, row.PolicyHash, StringComparison.Ordinal))
-                        throw new InvalidDataException("两个设备修改了同一策略版本，需先解决版本冲突");
+                        throw new StrategySyncConflictException("两个设备修改了同一策略版本，需先解决版本冲突");
                     if (current == null || row.Revision > current.Revision)
                     {
                         projectedRules[row.RuleId] = new KnowledgeV2StrategyRuleRow

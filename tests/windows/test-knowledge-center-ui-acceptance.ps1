@@ -568,6 +568,14 @@ if ($Mode -eq 'child') {
         $strategyButton = Wait-Enabled (Wait-ElementById $window 'KnowledgeV2.Records.ShopStrategy')
         $strategyButton.Click()
         $strategyWindow = Wait-OwnedWindowById $app $automation $window 'KnowledgeV2.Strategy.Window' 15
+        $strategyStatus = Wait-ElementById $strategyWindow 'KnowledgeV2.Strategy.SyncStatus'
+        if ($strategyStatus.IsOffscreen -or ([string]$strategyStatus.Name) -notlike '策略云同步：*') {
+            throw 'Strategy sync status is not visible or readable.'
+        }
+        $refreshStrategyStatus = Wait-Enabled (Wait-ElementById $strategyWindow 'KnowledgeV2.Strategy.RefreshSyncStatus')
+        $refreshStrategyStatus.Click()
+        if (([string]$strategyStatus.Name) -notlike '策略云同步：*') { throw 'Strategy sync status refresh did not render.' }
+        [IO.File]::AppendAllText($LogPath, ('Strategy sync status visible and refreshable' + [Environment]::NewLine))
         $historyButton = Wait-Enabled (Wait-ElementById $strategyWindow 'KnowledgeV2.Strategy.History')
         $historyButton.Click()
         $historyWindow = Wait-OwnedWindowById $app $automation $strategyWindow 'KnowledgeV2.Strategy.HistoryWindow' 15

@@ -1884,6 +1884,38 @@ namespace Bot.Knowledge
                 Text = "策略按 店铺默认 → 分类 → 商品 继承。单项选择“继承”时沿用上一级；保存时使用版本号防止覆盖他人更新。",
                 TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 12)
             });
+            var syncStatus = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 3) };
+            System.Windows.Automation.AutomationProperties.SetAutomationId(syncStatus, "KnowledgeV2.Strategy.SyncStatus");
+            Action refreshSyncStatus = () =>
+            {
+                try
+                {
+                    var status = KnowledgeV2CloudSyncService.GetStrategySyncStatus(RequireShop());
+                    switch (status)
+                    {
+                        case "disabled": syncStatus.Text = "策略云同步：未启用"; break;
+                        case "syncing": syncStatus.Text = "策略云同步：正在同步"; break;
+                        case "pending": syncStatus.Text = "策略云同步：尚有待同步版本，将继续处理"; break;
+                        case "synced": syncStatus.Text = "策略云同步：最近一次已完成"; break;
+                        case "conflict": syncStatus.Text = "策略云同步：同版本冲突，已保留本地版本；请勿继续覆盖修改，等待冲突处理"; break;
+                        case "credentials_missing": syncStatus.Text = "策略云同步：店铺连接配置缺失"; break;
+                        case "failed": syncStatus.Text = "策略云同步：最近一次失败"; break;
+                        default: syncStatus.Text = "策略云同步：本进程暂无同步结果"; break;
+                    }
+                }
+                catch { syncStatus.Text = "策略云同步：状态暂不可用"; }
+                System.Windows.Automation.AutomationProperties.SetName(syncStatus, syncStatus.Text);
+            };
+            var refreshStatus = new Button { Content = "刷新同步状态", VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(8, 0, 0, 0) };
+            System.Windows.Automation.AutomationProperties.SetAutomationId(refreshStatus, "KnowledgeV2.Strategy.RefreshSyncStatus");
+            refreshStatus.Click += delegate { refreshSyncStatus(); };
+            var syncRow = new DockPanel { Margin = new Thickness(0, 0, 0, 8) };
+            DockPanel.SetDock(refreshStatus, Dock.Right);
+            syncRow.Children.Add(refreshStatus);
+            syncRow.Children.Add(syncStatus);
+            panel.Children.Add(syncRow);
+            refreshSyncStatus();
+
             panel.Children.Add(new TextBlock { Text = "已有策略（包含已停用规则）" });
             var existing = new ComboBox { MinHeight = 30, Margin = new Thickness(0, 3, 0, 8) };
             existing.Items.Add(new ComboBoxItem { Content = "新建策略", Tag = null });
