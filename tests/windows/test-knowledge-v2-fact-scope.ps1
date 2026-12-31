@@ -822,14 +822,13 @@ $genericBroadRecord.SourceType = 'manual_reviewed_direct'
 $genericBroadRecord.Authority = 1
 $genericBroadRecord.Confidence = 1
 $genericAliasRecords.Add($genericBroadRecord)
-$genericBroadQuery = $parse.Invoke($null, [object[]]@('电视', $null))
+$genericBroadQuery = $parse.Invoke($null, [object[]]@('电视如何安装应用', $null))
 Set-TestStrategySnapshot $genericBroadQuery
+# Simulate a context-expanded recall key while preserving the complete buyer
+# question as the semantic/applicability source. The generic alias bucket is
+# exact for the expanded key, not for the buyer-authored question.
+$genericBroadQuery.Normalized = '电视'
 $genericBroadQuery.ContextDependent = $false
-# Model an independently classified semantic intent: the broad entity posting
-# must be able to compete with the dense exact alias bucket.
-$genericBroadQuery.Intent = 'how_to'
-$genericBroadQuery.Predicate = 'installation'
-$genericBroadQuery.Subject = '电视'
 $genericBroadQuery.Entities = [System.Collections.Generic.List[string]]@('电视')
 $genericBroadSnapshot = $buildSnapshot.Invoke($null, [object[]]@('generic-broad-overflow', $genericAliasRecords))
 $genericBroadRecalled = $recall.Invoke($null, [object[]]@('', $genericBroadSnapshot, $genericBroadQuery))
