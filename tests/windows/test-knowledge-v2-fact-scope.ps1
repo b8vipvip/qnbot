@@ -3044,7 +3044,9 @@ $missingShop = $strategyResolve.Invoke($null,[object[]]@('', $null, $productIds,
 Assert-Equal $missingShop.IsValid $false 'strategy resolution requires stable ShopId'
 $disabledRule = New-StrategyRule 'shop-A' 'category' 'cat-1' 9 $false
 $disabledRule.Enabled = $false
-$disabledResult = $strategyResolve.Invoke($null,[object[]]@('shop-A',$null,[string[]]@(),$categoryIds,@($disabledRule)))
+$disabledRules = [Array]::CreateInstance($strategyRuleType, 1)
+$disabledRules.SetValue($disabledRule, 0)
+$disabledResult = $strategyResolve.Invoke($null,[object[]]@('shop-A',$null,[string[]]@(),$categoryIds,$disabledRules))
 Assert-Equal $disabledResult.IsValid $true 'disabled strategy tombstone does not invalidate runtime policy'
 Assert-Equal $disabledResult.Policy.AllowSemanticMatch $null 'disabled category policy is ignored'
 
