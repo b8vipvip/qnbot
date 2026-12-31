@@ -118,7 +118,7 @@ try {
             foreach ($candidateId in $indices) {
                 if ($candidateId -lt 0 -or $candidateId -ge $records.Count) { continue }
                 $candidate = $records[$candidateId]
-                $match = $score.Invoke($null,[object[]]@('', $candidate, $query))
+                $match = $score.Invoke($null,[object[]]@('offline-recall-audit', $candidate, $query))
                 if ($null -ne $match) {
                     $ranked.Add([pscustomobject]@{ Id=[int]$candidateId; Score=[double]$match.Score })
                 } else { $summary.score_filtered_candidates++ }
