@@ -121,7 +121,7 @@ for those release gates. The script emits aggregate counts only.
 
 ## Acceptance status
 
-Latest code head `dc912f5cf4653694d61804974aee0c14a9ca4ccb` passed all three current-head workflows on 2026-12-31:
+Latest fully validated code head `dc912f5cf4653694d61804974aee0c14a9ca4ccb` passed all three workflows on 2026-12-31. Follow-up policy hardening is now on head `7d7fd56c0b2ae476039111d14f58f5fb2c0bd666` and must pass a fresh, non-cancelled workflow set before it is treated as validated:
 
 - Windows x64 release build `52923878474`: success. The compiled Knowledge V2 fact/scope regressions passed, as did the WPF Knowledge Center operation acceptance, persisted SQLite/crash-recovery regressions, concurrency, updater/lifecycle checks, complete package assembly and package verification. The complete x64 package artifact was produced (SHA-256 digest `f64c94b63c34beb6ed9a580f20ba97863b9773b86a828c10d4a9a87ffd808fa4`).
 - API Control Plane CI `52923878470`: success. Fast Gate, Windows Static Gate, Full Gate / Build Package, Knowledge V2 bridge integration regressions and Ubuntu container startup/OCR smoke tests passed.
@@ -132,5 +132,7 @@ This is a clean CI/build result for the current PR head, not a formal release an
 The dedicated buyer-message “add direct answer” flow routes incomplete/context-dependent questions from the short dialog into the full Knowledge V2 record editor, pre-populating the buyer question and operator answer. The dedicated path requires a business subject or at least one explicit applicability condition, required context or bound product ID before saving. It re-checks the final edited question and answer for high-risk content at save time. Static regressions cover the handoff, preservation of question/answer/shop scope and the final save-time risk check.
 
 The compiled offline export self-recall script is available, but its self-recall metrics are not a substitute for an independently labeled semantic paraphrase set. The retained 874-record export has aggregate collision/scope statistics recorded above; a fresh full compiled recall replay and independent buyer-question set have not been run in this acceptance cycle. The currently connected SentinelX host is an Ubuntu tunnel host, and the Termix host list exposes only the Ubuntu MCP host; no live Windows 千牛 test device is currently reachable through these connections. Consequently, live seller-catalog category fixtures, two-live-device cloud sync/conflict recovery, and real buyer-message recall-to-send-to-echo acceptance remain unverified.
+
+The follow-up hardening adds the missing `AllowsAutomaticUse` check to `IsEligibleAiContextMatch`, preventing AI-context candidates from bypassing explicit record/shop policy. A targeted static regression was added. Its Actions attempts were cancelled while the branch head was being updated; the latest head still needs a fresh completed CI result.
 
 PR #867 remains Draft; Issue #864 remains open. Do not merge, publish, or close until the remaining gates above have evidence.
