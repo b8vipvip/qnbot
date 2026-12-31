@@ -4991,6 +4991,25 @@ internal static int DisableKnowledgeByWithdrawnImageEvidence(
             if (operatorReference.Length == 0 || operatorReference.Length > 160)
             { reason = "缺少有效的操作审计标识"; return false; }
 
+            // Reject malformed caller input before touching shop state. Besides
+            // keeping validation deterministic for the UI, this avoids resolving
+            // seller identity for requests that can never be accepted.
+            var validatedKeys = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var rule in selectedRules)
+            {
+                if (rule == null)
+                { reason = "所选策略为空，已拒绝整批操作"; return false; }
+                var scope = (rule.Scope ?? string.Empty).Trim();
+                var targetId = (rule.TargetId ?? string.Empty).Trim();
+                if ((scope != "shop_default" && scope != "product" && scope != "category")
+                    || (scope == "shop_default" && targetId.Length != 0)
+                    || (scope != "shop_default" && (targetId.Length == 0 || targetId.Length > 160))
+                    || rule.Revision <= 0)
+                { reason = "所选策略范围、目标或版本无效"; return false; }
+                if (!validatedKeys.Add(scope + "\n" + targetId))
+                { reason = "所选策略存在重复项，已拒绝整批操作"; return false; }
+            }
+
             var shop = ResolveShopRequired(seller);
             if (shop == null || !shop.HasStableSellerId || string.IsNullOrWhiteSpace(shop.ShopId))
             { reason = "缺少稳定 ShopId"; return false; }
