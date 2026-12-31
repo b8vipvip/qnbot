@@ -176,6 +176,53 @@ jobs:
       - name: Run compiled Knowledge V2 fact and scope regressions
         shell: powershell
         run: .\tests\windows\test-knowledge-v2-fact-scope.ps1
+      - name: Run compiled Knowledge V2 offline export recall smoke test
+        shell: powershell
+        run: |
+          $fixturePath = Join-Path $env:RUNNER_TEMP 'knowledge-v2-self-recall-smoke.json'
+          $records = @(
+            for ($i = 1; $i -le 128; $i++) {
+              $key = $i.ToString('D4')
+              [pscustomobject]@{
+                Id = "synthetic-$key"
+                Type = 'business_fact'
+                Title = "测试知识编号$key"
+                Intent = 'general'
+                Subject = '测试知识'
+                Predicate = 'general'
+                Entities = @('测试知识')
+                Aliases = @("测试知识编号$key说明")
+                Answer = "合成测试答案$key"
+                ShortAnswer = "合成测试答案$key"
+                Conditions = @()
+                Exclusions = @()
+                RequiredContext = @()
+                ProductIds = @()
+                EvidenceImageKnowledgeIds = @()
+                EvidenceImageMessageRefs = @()
+                EvidenceOrderRefs = @()
+                RiskLevel = 'normal'
+                SourceType = 'manual_confirmed'
+                Authority = 1.0
+                Confidence = 1.0
+                Enabled = $true
+                Status = 'active'
+              }
+            }
+          )
+          @{ SchemaVersion = 2; Records = $records } |
+            ConvertTo-Json -Depth 12 |
+            Set-Content -LiteralPath $fixturePath -Encoding UTF8
+          $resultText = & .\scripts\test-knowledge-v2-export-recall.ps1 -ExportFile $fixturePath -BotAssembly .\src\Bot\bin\x64\Release\Bot.exe -MaxAliasesPerRecord 2 -MaxQuestions 1000
+          if ($LASTEXITCODE -ne 0) { throw 'Compiled offline export recall smoke test failed.' }
+          $result = $resultText | ConvertFrom-Json
+          if ($result.total_records -ne 128 -or $result.active_records -ne 128) {
+            throw 'Compiled offline export recall smoke test loaded an unexpected corpus size.'
+          }
+          if ($result.questions -ne 256 -or $result.parse_failed -ne 0 -or $result.no_candidates -ne 0) {
+            throw 'Compiled offline export recall smoke test did not parse and recall every synthetic title/alias query.'
+          }
+          Write-Host ("Offline self-recall smoke passed: records={0}; questions={1}; reference_in_recall={2}; top1={3}; top5={4}; top10={5}; mrr={6}" -f $result.active_records,$result.questions,$result.reference_in_recall,$result.reference_top1,$result.reference_top5,$result.reference_top10,$result.mean_reciprocal_rank)
       - name: Run persisted Knowledge V2 SQLite and crash recovery regressions
         shell: powershell
         run: .\tests\windows\test-knowledge-v2-sqlite-recovery.ps1 -CorpusSize 50001 -SoakSeconds 180
