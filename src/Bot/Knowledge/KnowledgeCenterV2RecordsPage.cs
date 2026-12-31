@@ -79,6 +79,7 @@ namespace Bot.Knowledge
         private bool _recordSaving;
         private bool _suppressSelectionChanged;
         private string _editorRevisionSource = "knowledge-center-editor";
+        private bool _requireDirectAnswerScopeCompletion;
 
         public KnowledgeV2RecordsPage(Window owner, string seller, KnowledgeV2RecordsPageMode mode,
             Action<string> openReplySearch = null)
@@ -127,6 +128,7 @@ namespace Bot.Knowledge
             };
 
             var page = new KnowledgeV2RecordsPage(owner, seller, KnowledgeV2RecordsPageMode.All);
+            page._requireDirectAnswerScopeCompletion = true;
             page._editorRevisionSource = "manual-direct:"
                 + (string.IsNullOrWhiteSpace(sourceMessageId) ? Guid.NewGuid().ToString("N") : sourceMessageId.Trim());
             page._selected = record;
@@ -1579,6 +1581,17 @@ namespace Bot.Knowledge
             record.Exclusions = Split(_exclusions.Text);
             record.RequiredContext = Split(_required.Text);
             record.ProductIds = Split(_products.Text);
+            if (_requireDirectAnswerScopeCompletion
+                && string.IsNullOrWhiteSpace(record.Subject)
+                && record.Conditions.Count == 0
+                && record.RequiredContext.Count == 0
+                && record.ProductIds.Count == 0)
+            {
+                MessageBox.Show(_owner,
+                    "该问题依赖上下文或缺少明确业务主体。请至少补充“业务主体”，或填写“适用条件 / 必需上下文 / 绑定商品ID”之一，再保存。",
+                    "直答适用范围未完成", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
             string policyError;
             if (!_recordPolicy.ValidateInputs(false, out policyError))
             {
