@@ -36,7 +36,16 @@ def test_ocr_direct_answer_carries_selected_knowledge_to_last_mile_guard():
     ocr = read("src/Bot/ChromeNs/OcrFirstKnowledgeDecisionService.cs")
     vision = read("src/Bot/ChromeNs/VisionWithdrawalAwarePipeline.cs")
     typed = read("src/Bot/ChromeNs/ConditionalBusinessAdviceService.cs")
-    assert "decision.SelectedMatch ?? decision.Matches" in typed
+    evidence_gate = typed.split(
+        "public static bool RequiresEvidenceGate", 1
+    )[1].split(
+        "public static bool TryAuthorizeRefundSuggestion", 1
+    )[0]
+    assert "var selected = decision.SelectedMatch;" in evidence_gate
+    assert "KnowledgeV2AuthorityPolicy.IsProductionApproved(selected.Record)" in evidence_gate
+    assert "KnowledgeEngineV2Service.IsEligibleProductionMatch(selected, decision.Query)" in evidence_gate
+    assert "KnowledgeV2AuthorityPolicy.IsProductionApproved(x.Record)" in evidence_gate
+    assert "KnowledgeEngineV2Service.IsEligibleProductionMatch(x, decision.Query)" in evidence_gate
     assert "SelectedKnowledgeDecision = decision" in ocr
     assert "decision.SelectedMatch.Score" in ocr
     assert "IsSelectedKnowledgeCurrent(knowledgeSeller, task.ShopId, decision)" in ocr

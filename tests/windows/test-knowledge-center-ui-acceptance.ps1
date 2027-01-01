@@ -563,6 +563,31 @@ if ($Mode -eq 'child') {
         $editorWindow.Close()
         Wait-EditorClosed $app $automation $window
 
+        # Exercise the new strategy history surface against the same isolated shop.
+        # The empty-history case must still open a readable list without mutation.
+        $strategyButton = Wait-Enabled (Wait-ElementById $window 'KnowledgeV2.Records.ShopStrategy')
+        $strategyButton.Click()
+        $strategyWindow = Wait-OwnedWindowById $app $automation $window 'KnowledgeV2.Strategy.Window' 15
+        $strategyStatus = Wait-ElementById $strategyWindow 'KnowledgeV2.Strategy.SyncStatus'
+        if ($strategyStatus.IsOffscreen -or ([string]$strategyStatus.Name) -notlike '策略云同步：*') {
+            throw 'Strategy sync status is not visible or readable.'
+        }
+        $refreshStrategyStatus = Wait-Enabled (Wait-ElementById $strategyWindow 'KnowledgeV2.Strategy.RefreshSyncStatus')
+        $refreshStrategyStatus.Click()
+        if (([string]$strategyStatus.Name) -notlike '策略云同步：*') { throw 'Strategy sync status refresh did not render.' }
+        [IO.File]::AppendAllText($LogPath, ('Strategy sync status visible and refreshable' + [Environment]::NewLine))
+        $historyButton = Wait-Enabled (Wait-ElementById $strategyWindow 'KnowledgeV2.Strategy.History')
+        $historyButton.Click()
+        $historyWindow = Wait-OwnedWindowById $app $automation $strategyWindow 'KnowledgeV2.Strategy.HistoryWindow' 15
+        $historyList = Wait-ElementById $historyWindow 'KnowledgeV2.Strategy.HistoryList'
+        if ($historyList.IsOffscreen) { throw 'Strategy history list is not visible.' }
+        [IO.File]::AppendAllText($LogPath, ('Strategy history window opened; initial history rows=' + $historyList.FindAllChildren().Count + [Environment]::NewLine))
+        $historyWindowWrapper = [FlaUI.Core.AutomationElements.Window]::new($historyWindow.FrameworkAutomationElement)
+        $historyWindowWrapper.Close()
+        $strategyClose = Wait-Enabled (Wait-ElementById $strategyWindow 'KnowledgeV2.Strategy.Close')
+        $strategyClose.Click()
+        Start-Sleep -Milliseconds 180
+
         $tabCandidates = @($tabs.FindAllDescendants($automation.ConditionFactory.ByName('图片知识')) | Where-Object {
             $_.ControlType -eq [FlaUI.Core.Definitions.ControlType]::TabItem
         })

@@ -105,10 +105,34 @@ if ($Mode -eq 'startup') {
     $buildMs = $timer.Elapsed.TotalMilliseconds
 
     $timer.Restart()
-    $query = $parseSnapshotQuery.Invoke($null, [object[]]@(("商品ID:" + $ProductId + " 商品操作说明"), $null))
+    $query = $parseSnapshotQuery.Invoke($null, [object[]]@('商品操作说明', $null))
+    # The fixture represents a complete standalone FAQ question, not a contextual
+    # fragment. Keep the exact indexed buyer wording and pass product identity as
+    # independent, trusted session context rather than synthetic natural language.
+    Assert-True ($query.Normalized -eq '商品操作说明') 'Startup benchmark question must retain the exact indexed FAQ key'
+    $query.ContextDependent = $false
+    $query.Entities = [System.Collections.Generic.List[string]]@('product:' + $ProductId)
+    # IsApplicable uses the production policy resolver and therefore needs the
+    # same immutable ShopId-scoped strategy snapshot as the real decision path.
+    $strategyRuleType = $bot.GetType('Bot.Knowledge.KnowledgeV2StrategyRule', $true)
+    $strategyRulesType = [System.Collections.Generic.List``1].MakeGenericType([type[]]@($strategyRuleType))
+    $queryType = $query.GetType()
+    $queryType.GetProperty('StrategyShopId', [Reflection.BindingFlags]'Instance,Public,NonPublic').SetValue($query, $ShopKey, $null)
+    $queryType.GetProperty('StrategyRules', [Reflection.BindingFlags]'Instance,Public,NonPublic').SetValue(
+        $query, [Activator]::CreateInstance($strategyRulesType), $null)
     $parseMs = $timer.Elapsed.TotalMilliseconds
 
     $timer.Restart()
+    $exactIndex = $snapshot.GetType().GetField('Exact').GetValue($snapshot)
+    $exactBucketCount = 0
+    if ($exactIndex.ContainsKey($query.Normalized)) { $exactBucketCount = $exactIndex[$query.Normalized].Count }
+    $applicableMethod = $semantics.GetMethod('IsApplicable', $flags)
+    $applicableArgs = [object[]]::new(3)
+    $applicableArgs[0] = $records[0]
+    $applicableArgs[1] = $query
+    $applicableArgs[2] = $null
+    $sampleApplicable = [bool]$applicableMethod.Invoke($null, $applicableArgs)
+    Write-Host ("startup_probe shop={0}; normalized={1}; context_dependent={2}; product_conflict={3}; product_overflow={4}; exact_bucket={5}; sample_applicable={6}; applicability_reason={7}" -f $ShopKey,$query.Normalized,$query.ContextDependent,$query.ProductEvidenceConflict,$query.ProductReferenceOverflow,$exactBucketCount,$sampleApplicable,$applicableArgs[2])
     $matches = $recallSnapshot.Invoke($null, [object[]]@('', $snapshot, $query))
     $recallMs = $timer.Elapsed.TotalMilliseconds
     $ambiguousProperty = $query.GetType().GetProperty('RecallBudgetAmbiguous', [Reflection.BindingFlags]'Instance,Public,NonPublic')

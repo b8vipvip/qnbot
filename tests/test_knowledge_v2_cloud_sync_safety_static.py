@@ -842,3 +842,65 @@ def test_feedback_checks_original_owner_before_page_and_after_body():
     assert feedback.index(guard, loop) < feedback.index("BuildCloudFeedbackRequest", loop)
     body = feedback.index("var contents = await response.Content.ReadAsStringAsync()")
     assert body < feedback.index(guard, body) < feedback.index("ApplyCloudFeedbackResponse", body)
+
+
+def test_strategy_sync_failures_are_exposed_in_read_only_cloud_diagnostics():
+    service = read("src/Bot/Knowledge/KnowledgeV2CloudSyncService.cs")
+    assert 'public string StrategySyncStatus = "not_started";' in service
+    assert 'state.StrategySyncStatus = strategyStatus;' in service
+    assert 'state.StrategySyncStatus = "failed";' in service
+    assert 'state.StrategySyncStatus = "conflict";' in service
+    assert '["strategySyncStatus"]=state.StrategySyncStatus' in service
+    assert 'knowledge-v2-sync-snapshot.json' in service
+    assert 'StrategySyncStatus = "failed: "' not in service
+
+
+def test_strategy_sync_reports_pending_until_repository_confirms_no_more_work():
+    service = read("src/Bot/Knowledge/KnowledgeV2CloudSyncService.cs")
+    sync = service.split("private static async Task<string> SyncStrategyHistoryOnce", 1)[1].split(
+        "private static async Task SyncFeedbackOnce", 1
+    )[0]
+    budget = sync.index("for (var i = 0; i < 4; i++)")
+    applied = sync.index("if (!KnowledgeEngineV2Repository.ApplyStrategySyncResponse", budget)
+    assert sync.index('return "synced";', applied) < sync.index('return "pending";', applied)
+    assert 'HttpStatusCode.Conflict' in sync
+    assert 'return "conflict";' in sync
+    assert 'errorBody' not in sync
+    assert 'Safe(' not in sync
+
+
+def test_strategy_sync_rechecks_owner_before_transport_and_replay():
+    service = read("src/Bot/Knowledge/KnowledgeV2CloudSyncService.cs")
+    sync = service.split("private static async Task<string> SyncStrategyHistoryOnce", 1)[1].split(
+        "private static async Task SyncFeedbackOnce", 1
+    )[0]
+    callback = sync.index("async requestToken =>")
+    guard = "if (!KeepCurrentCorpusSyncState(shop.ShopKey, state))"
+    send = sync.index("http.SendAsync(request)", callback)
+    assert callback < sync.index(guard, callback) < send
+    assert sync.index("throw new OperationCanceledException", callback) < send
+    body = sync.index("var contents = await response.Content.ReadAsStringAsync()")
+    assert body < sync.index(guard, body) < sync.index("ApplyStrategySyncResponse", body)
+
+
+def test_strategy_sync_conflict_is_typed_and_status_is_current_shop_read_only():
+    cloud = read("src/Bot/Knowledge/KnowledgeV2CloudSyncService.cs")
+    repository = read("src/Bot/Knowledge/KnowledgeEngineV2.Repository.cs")
+    ui = read("src/Bot/Knowledge/KnowledgeCenterV2RecordsPage.cs")
+    assert 'throw new StrategySyncConflictException("同一策略历史ID内容冲突");' in repository
+    assert 'throw new StrategySyncConflictException("两个设备修改了同一策略版本，需先解决版本冲突");' in repository
+    assert 'catch (KnowledgeEngineV2Repository.StrategySyncConflictException)' in cloud
+    status = cloud.split("internal static string GetStrategySyncStatus", 1)[1].split(
+        "internal static void SetEnabledForShop", 1
+    )[0]
+    assert "IsEnabledForShop(shop)" in status
+    assert "States.TryGetValue(shop.ShopKey, out state)" in status
+    assert "lock (state.SyncRoot)" in status
+    assert "ReferenceEquals(current, state)" in status
+    assert "return state.StrategySyncStatus;" in status
+    assert "QueueSync(" not in status
+    assert "GetStrategySyncStatus(RequireShop())" in ui
+    assert 'case "conflict":' in ui
+    assert 'case "pending":' in ui
+    assert '"KnowledgeV2.Strategy.SyncStatus"' in ui
+    assert '"KnowledgeV2.Strategy.RefreshSyncStatus"' in ui

@@ -184,7 +184,7 @@ def test_v2_context_handoff_excludes_conflict_candidate_and_high_risk_records():
     assert "IsProductionApproved(match.Record)" in helper
     assert "match.Score >= 0.52" in helper
     assert "match.Score >= 0.40" in helper
-    assert "match.ConfidenceScore >= 0.68" in helper
+    assert "KnowledgeV2RecordPolicy.EffectiveMinConfidence(match.Record.Policy, 0.68)" in helper
     assert "KnowledgeEngineV2Service.IsEligibleContextMatch(match, decision.Query)" in helper
     assert "KnowledgeEngineV2Service.IsEligibleAiContextMatch(match, decision.Query)" in helper
     assert "KnowledgeEngineV2Service.HasContextConflict(matches)" in helper
@@ -224,12 +224,12 @@ def test_semantic_classifier_covers_natural_buyer_phrasing():
     # Display-specific troubleshooting is intentionally checked before refund/time
     # routing; match the generic troubleshooting branch exactly to avoid matching
     # the suffix inside DisplayTroubleshootingQuestion.
-    assert intent.index("if (DisplayTroubleshootingQuestion.IsMatch(value))") < intent.index('@"退款|退货|售后|赔偿|投诉"')
-    assert intent.index("TimeQuestion.IsMatch(value)") < intent.index('@"退款|退货|售后|赔偿|投诉"')
-    assert intent.index('@"退款|退货|售后|赔偿|投诉"') < intent.index('if (TroubleshootingQuestion.IsMatch(value)) return "troubleshoot";')
+    assert intent.index("if (DisplayTroubleshootingQuestion.IsMatch(value))") < intent.index('@"退款|退费|退钱|退货|售后|赔偿|投诉"')
+    assert intent.index("TimeQuestion.IsMatch(value)") < intent.index('@"退款|退费|退钱|退货|售后|赔偿|投诉"')
+    assert intent.index('@"退款|退费|退钱|退货|售后|赔偿|投诉"') < intent.index('if (TroubleshootingQuestion.IsMatch(value)) return "troubleshoot";')
     predicate = semantics.split("public static string DetectPredicate", 1)[1]
     assert predicate.index("PaymentMethodQuestion.IsMatch(value)") < predicate.index("ProcedureQuestion.IsMatch(value)")
-    assert predicate.index('Regex.IsMatch(value, @"退款|退货|赔偿|售后|投诉")') < predicate.index("ProcedureQuestion.IsMatch(value)")
+    assert predicate.index('Regex.IsMatch(value, @"退款|退费|退钱|退货|赔偿|售后|投诉")') < predicate.index("ProcedureQuestion.IsMatch(value)")
     assert predicate.index("RequirementQuestion.IsMatch(value)") < predicate.index("ProcedureQuestion.IsMatch(value)")
     assert '投影仪|投影|投屏|投播' in semantics
     assert '汽车|车辆|车型|车载' in semantics
@@ -925,22 +925,36 @@ def test_default_prompt_addon_fails_closed_without_legacy_knowledge_store():
 def test_exact_aliases_survive_broad_recall_budget_for_conflict_detection():
     index = read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Index.cs")
     recall = index.split("private static HashSet<int> Recall", 1)[1].split("private static KnowledgeV2Match Score", 1)[0]
-    assert "var exactIds = new HashSet<int>(applicableExact.Take(96))" in recall
-    assert "result.Where(i => !exactIds.Contains(i))" in recall
-    assert ".Take(Math.Max(0, 96 - exactIds.Count))" in recall
+    assert "var exactReserve = exactQuestionPriority ? 96 : 48;" in recall
+    assert "var exactIds = new HashSet<int>(applicableExact.Take(exactReserve))" in recall
+    assert "result.Where(i => !applicableExactIds.Contains(i))" in recall
+    assert "var broadCount = Math.Min(ordered.Count, 96 - exactIds.Count)" in recall
+    assert ".Take(96 - exactIds.Count - broadCount)" in recall
     assert "new HashSet<int>(exactIds)" in recall
-    assert "selected.UnionWith(ordered.Take(Math.Max(0, 96 - exactIds.Count)))" in recall
+    assert "selected.UnionWith(ordered.Take(broadCount))" in recall
     assert "HasPrunedMeaningfulConflict(" in recall
-    assert "applicableExact.Skip(96)" in recall
-    assert "var conflictAnchors = exactIds.Count > 0 ? exactIds : selected;" in recall
+    assert "var omittedExact = applicableExact.Where(i => !exactIds.Contains(i)).ToList()" in recall
+    assert "snapshot, exactIds, omittedExact" in recall
+    assert "ordered.Skip(broadCount).Concat(omittedExact)" in recall
+    assert "var conflictAnchors = exactQuestionPriority && exactIds.Count > 0 ? exactIds : selected;" in recall
     assert "seller, snapshot, conflictAnchors, overflow, query" in recall
     assert "HasPrunedQueryRelevantConflict(" in recall
     assert "private static bool HasPrunedMeaningfulConflict" in index
     assert "private static bool HasPrunedQueryRelevantConflict" in index
     assert "IsMeaningfulConflictPair(snapshot.Records[retainedId], pruned)" in index
+    meaningful = index.split("private static bool HasPrunedMeaningfulConflict", 1)[1].split(
+        "private static bool HasPrunedQueryRelevantConflict", 1
+    )[0]
+    assert "retainedAnswersByPredicate" in meaningful
+    assert "retainedAnswers.Count == 1 && retainedAnswers.Contains(pruned.Answer ?? string.Empty)" in meaningful
+    assert meaningful.index("retainedAnswersByPredicate") < meaningful.index("var byFactKey")
+    assert meaningful.index("retainedAnswers.Count == 1") < meaningful.index("var possibleConflicts")
     relevant = index.split("private static bool HasPrunedQueryRelevantConflict", 1)[1].split(
         "private static void AddConflictIndexEntry", 1
     )[0]
+    assert "retainedAnswersByPredicate" in relevant
+    assert "retainedAnswers.Count == 1 && retainedAnswers.Contains(pruned.Answer ?? string.Empty)" in relevant
+    assert relevant.index("retainedAnswers.Count == 1") < relevant.index("var possibleConflicts")
     assert "IsQueryRelevantConflictRecord(seller, snapshot.Records[id], query, 0.78)" in relevant
     assert "IsQueryRelevantConflictRecord(seller, pruned, query, 0.74)" in relevant
     assert relevant.index("IsMeaningfulConflictPair(") < relevant.index("IsQueryRelevantConflictRecord(seller, pruned, query, 0.74)")
@@ -1145,15 +1159,20 @@ def test_context_expansion_preserves_the_exact_alias_from_the_current_buyer_mess
     assert "GetBuyerAuthoredQuestion(query, query.Original)" in recall
     assert "HasExplicitSemanticFrame(buyerOriginal)" in recall
     assert "snapshot.Exact.TryGetValue(buyerExactKey, out indexedExact)" in recall
-    assert "var conflictAnchors = exactIds.Count > 0 ? exactIds : selected;" in recall
+    assert "var conflictAnchors = exactQuestionPriority && exactIds.Count > 0 ? exactIds : selected;" in recall
     assert "seller, snapshot, conflictAnchors, overflow, query" in recall
 
+    alias_score = index.split("private static double CalculateAliasSimilarity", 1)[1].split(
+        "private static bool IsQuestionLikeBuyerText", 1
+    )[0]
+    assert "var aliasQuestion = buyerOriginal.Length > 0" in alias_score
+    assert "HasExplicitSemanticFrame(buyerOriginal)" in alias_score
+    assert "TextSimilarity(aliasQuestion, x)" in alias_score
+    assert "alias = Math.Min(alias, 0.90)" in alias_score
     score = index.split("private static KnowledgeV2Match Score", 1)[1].split(
         "private static double PreliminaryScore", 1
     )[0]
-    assert "var aliasQuestion = buyerOriginal.Length > 0" in score
-    assert "HasExplicitSemanticFrame(buyerOriginal)" in score
-    assert "TextSimilarity(aliasQuestion, x)" in score
+    assert "CalculateAliasSimilarity(record, query)" in score
 
 
 def test_handoff_messages_are_not_saved_as_semantic_continuation_anchors():
@@ -1297,3 +1316,140 @@ def test_v2_context_builder_reports_why_ranked_candidates_were_filtered():
         "confidence_below_0.68", "insufficient_semantic_relevance_components"
     ]:
         assert reason in reasons
+
+
+def test_record_policy_thresholds_override_shop_defaults_across_decision_paths():
+    policy = read("src/Bot/Knowledge/KnowledgeV2RecordPolicy.cs")
+    public = read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Public.cs")
+    bridge = read("src/Bot/ChromeNs/KnowledgeEngineV2RuntimeBridge.cs")
+    assert "EffectiveMinSemanticScore" in policy
+    assert "EffectiveMinConfidence" in policy
+    assert "effectivePolicy, settings.DirectThreshold" in public
+    assert "effectivePolicy, settings.MinConfidence" in public
+    assert "match.Record.Policy, 0.68" in public
+    assert "match.Record.Policy, 0.68" in bridge
+    assert "decision.CanDirectReply = strategyValid" in public
+    assert "&& !highRisk" in public
+    assert "&& standaloneSafe" in public
+    assert "ResolveStrategyForRecord(" in public
+    assert "effectivePolicy.AllowAutoDirectReply != false" in public
+    assert "effectivePolicy.RequireManualReview != true" in public
+    assert "resolvedStrategy.SourceScope" in public
+    assert "resolvedStrategy.Revision" in public
+
+
+def test_general_default_leaves_nullable_flags_unset_for_inheritance():
+    policy = read("src/Bot/Knowledge/KnowledgeV2RecordPolicy.cs")
+    resolver = read("src/Bot/Knowledge/KnowledgeV2StrategyResolver.cs")
+    general_default = policy.split("public static KnowledgeV2RecordPolicy GeneralDefault()", 1)[1]
+    general_default = general_default.split("internal static class KnowledgeV2PolicyJson", 1)[0]
+    assert "AllowSemanticMatch = true" not in general_default
+    assert "AllowContextInheritance = true" not in general_default
+    assert "if (source.AllowSemanticMatch.HasValue)" in resolver
+    assert "if (source.AllowContextInheritance.HasValue)" in resolver
+
+
+def test_shop_and_scoped_policies_gate_recall_and_candidate_scoring():
+    models = read("src/Bot/Knowledge/KnowledgeEngineV2.Models.cs")
+    policy = read("src/Bot/Knowledge/KnowledgeV2RecordPolicy.cs")
+    index = read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Index.cs")
+    public = read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Public.cs")
+    assert "List<KnowledgeV2StrategyRule> StrategyRules" in models
+    assert "TryResolveEffectivePolicy(" in policy
+    assert "KnowledgeV2StrategyResolver.Resolve(" in policy
+    assert "TryResolveEffectivePolicy(record, query, out policy, out reason)" in policy
+    assert "ScoreRejectionReason(effectivePolicy, score, confidence)" in index
+    assert "query.StrategyRulesLoadError = \"策略配置读取失败\"" in public
+    assert "店铺策略快照不可用，拒绝使用宽松默认值" in policy
+
+
+def test_strategy_policy_scope_identity_is_validated_before_inheritance():
+    policy = read("src/Bot/Knowledge/KnowledgeV2RecordPolicy.cs")
+    resolver = read("src/Bot/Knowledge/KnowledgeV2StrategyResolver.cs")
+    assert 'strategyScope == "product" || strategyScope == "category"' in policy
+    assert "validStrategyTarget" in policy
+    assert "candidate.Policy.StrategyTargetId" in resolver
+    assert "单条知识覆盖策略必须使用记录自身范围" in resolver
+    assert "范围标识不一致" in resolver
+    assert "candidate.Policy.IsValid()" in resolver
+
+
+def test_strategy_rules_are_shop_scoped_durable_and_cas_protected():
+    models = read("src/Bot/Knowledge/KnowledgeEngineV2.Models.cs")
+    repository = read("src/Bot/Knowledge/KnowledgeEngineV2.Repository.cs")
+    assert "DatabaseSchemaVersion = 4" in models
+    assert "class KnowledgeV2StrategyRuleRow" in models
+    assert "[Indexed]\n        public string ShopId" in models
+    assert "typeof(KnowledgeV2StrategyRuleRow)" in repository
+    assert "IX_KnowledgeV2StrategyRule_ShopScope" in repository
+    assert "LoadStrategyRules(string seller)" in repository
+    assert "TrySaveStrategyRule(" in repository
+    assert "actualRevision != expectedRevision" in repository
+    assert "PolicyHash" in repository
+    assert "shop.HasStableSellerId" in repository
+    assert "string.Equals(x.ShopId, shop.ShopId, StringComparison.Ordinal)" in repository
+
+
+def test_shop_product_strategy_is_resolved_at_runtime_and_fails_closed():
+    repository = read("src/Bot/Knowledge/KnowledgeEngineV2.Repository.cs")
+    public = read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Public.cs")
+    assert "ResolveStrategyForRecord(" in repository
+    assert "KnowledgeV2StrategyResolver.Resolve(" in repository
+    assert "shop.ShopId, record.Policy, productIds" in repository
+    assert "LoadStrategyRules(seller)" in public
+    assert "query.StrategyRules = KnowledgeEngineV2Repository.LoadStrategyRules(seller)" in public
+    assert "query.StrategyShopId = shop.ShopId" in public
+    assert "resolvedStrategy.IsValid" in public
+    assert '"invalid:"' in public
+    assert "effectivePolicy.AllowAutoDirectReply != false" in public
+    assert "effectivePolicy.RequireManualReview != true" in public
+    assert "resolvedStrategy.SourceScope" in public
+    assert "resolvedStrategy.Revision" in public
+
+
+def test_export_self_recall_audit_reports_deterministic_production_score_ranking():
+    script = read("scripts/test-knowledge-v2-export-recall.ps1")
+    assert "$service.GetMethod('Score', $flags)" in script
+    assert "$score.Invoke($null" in script
+    assert "Sort-Object @{Expression='Score';Descending=$true}" in script
+    assert "reference_top1" in script
+    assert "reference_top5" in script
+    assert "reference_top10" in script
+    assert "mean_reciprocal_rank" in script
+    assert "score_filtered_candidates" in script
+    index = read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Index.cs")
+    assert "string.IsNullOrWhiteSpace(seller)" in index
+    assert "KnowledgeEngineV2FeedbackService.GetQualityAdjustment(seller, record.Id, record.Answer)" in index
+    assert "Output contains aggregate counts only" in script
+
+def test_generic_topic_aliases_cannot_monopolize_approved_semantic_recall():
+    index = read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Index.cs")
+    recall = index.split("private static HashSet<int> Recall", 1)[1].split(
+        "private static bool HasPrunedMeaningfulConflict", 1
+    )[0]
+    assert "KnowledgeEngineV2Semantics.HasExplicitSemanticFrame(buyerOriginal)" in recall
+    assert "&& IsQuestionLikeBuyerText(buyerOriginal)" in recall
+    assert "var exactReserve = exactQuestionPriority ? 96 : 48;" in recall
+    assert "var approvedBroadCount = ordered.TakeWhile" in recall
+    assert "KnowledgeV2AuthorityPolicy.IsProductionApproved(snapshot.Records[i])" in recall
+    assert "Math.Max(approvedBroadCount, 96 - applicableExact.Count)" in recall
+    assert "exactIds.UnionWith(applicableExact.Skip(exactIds.Count)" in recall
+    assert "var overflow = ordered.Skip(broadCount).Concat(omittedExact)" in recall
+
+
+def test_ai_context_candidates_must_obey_resolved_record_and_shop_policy():
+    public = read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Public.cs")
+    ai_context = public.split(
+        "internal static bool IsEligibleAiContextMatch",
+        1
+    )[1].split(
+        "private static string GetBuyerAuthoredMessage",
+        1
+    )[0]
+    assert "KnowledgeV2RecordPolicy.AllowsAutomaticUse(match.Record, query, out reason)" in ai_context
+    assert ai_context.index("KnowledgeEngineV2Semantics.IsApplicable") < ai_context.index(
+        "KnowledgeV2RecordPolicy.AllowsAutomaticUse"
+    )
+    assert ai_context.index("KnowledgeV2RecordPolicy.AllowsAutomaticUse") < ai_context.index(
+        'string.Equals(match.Record.RiskLevel, "high"'
+    )

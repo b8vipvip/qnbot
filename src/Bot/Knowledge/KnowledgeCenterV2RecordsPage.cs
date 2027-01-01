@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using System.Collections.ObjectModel;
 using System.Linq;
+using System.Globalization;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
@@ -62,6 +63,7 @@ namespace Bot.Knowledge
         private TextBox _exclusions;
         private TextBox _required;
         private TextBox _products;
+        private RecordPolicyEditor _recordPolicy;
         private ComboBox _risk;
         private TextBox _confidence;
         private TextBox _authority;
@@ -76,6 +78,8 @@ namespace Bot.Knowledge
         private bool _recordsRefreshFailed;
         private bool _recordSaving;
         private bool _suppressSelectionChanged;
+        private string _editorRevisionSource = "knowledge-center-editor";
+        private bool _requireDirectAnswerScopeCompletion;
 
         public KnowledgeV2RecordsPage(Window owner, string seller, KnowledgeV2RecordsPageMode mode,
             Action<string> openReplySearch = null)
@@ -87,6 +91,48 @@ namespace Bot.Knowledge
             _shopId = KnowledgeCenterV2Context.ResolveShopId(owner, _seller);
             Build();
             Loaded += delegate { RefreshAutomatically(); };
+        }
+
+        internal static void OpenReviewedDirectAnswerEditor(Window owner, string seller,
+            string question, string answer, string sourceMessageId)
+        {
+            if (string.IsNullOrWhiteSpace(seller))
+            {
+                MessageBox.Show(owner, "无法确认当前店铺身份，未打开知识编辑器。", "完善直答知识",
+                    MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+
+            var parsed = KnowledgeEngineV2Semantics.Parse(question ?? string.Empty, null);
+            var now = DateTime.Now;
+            var record = new KnowledgeV2Record
+            {
+                Id = Guid.NewGuid().ToString("N"),
+                Type = "business_fact",
+                Title = (question ?? string.Empty).Trim(),
+                Intent = parsed.Intent ?? "general",
+                Subject = parsed.Subject ?? string.Empty,
+                Predicate = parsed.Predicate ?? "general",
+                Entities = parsed.Entities == null ? new List<string>() : parsed.Entities.ToList(),
+                Answer = (answer ?? string.Empty).Trim(),
+                ShortAnswer = (answer ?? string.Empty).Trim(),
+                RiskLevel = "normal",
+                Confidence = 0.99,
+                Authority = 0.99,
+                Enabled = true,
+                Status = "active",
+                CreatedAt = now,
+                UpdatedAt = now,
+                LastVerifiedAt = now,
+                SourceType = "manual_reviewed_direct"
+            };
+
+            var page = new KnowledgeV2RecordsPage(owner, seller, KnowledgeV2RecordsPageMode.All);
+            page._requireDirectAnswerScopeCompletion = true;
+            page._editorRevisionSource = "manual-direct:"
+                + (string.IsNullOrWhiteSpace(sourceMessageId) ? Guid.NewGuid().ToString("N") : sourceMessageId.Trim());
+            page._selected = record;
+            page.ShowEditorWindow(record, "完善直答知识 · 设置适用条件");
         }
 
         private ShopContext RequireShop()
@@ -283,6 +329,12 @@ namespace Bot.Knowledge
             add.Click += delegate { NewRecord(); };
             toolbar.Children.Add(add);
 
+            var strategyButton = Btn("店铺策略", 86);
+            System.Windows.Automation.AutomationProperties.SetAutomationId(strategyButton, "KnowledgeV2.Records.ShopStrategy");
+            strategyButton.ToolTip = "管理当前店铺的默认、商品和分类策略；策略变更按版本号保存。";
+            strategyButton.Click += delegate { OpenShopStrategyEditor(); };
+            toolbar.Children.Add(strategyButton);
+
             if (_mode == KnowledgeV2RecordsPageMode.All)
             {
                 var smartImport = Btn("批量智能导入", 112);
@@ -366,7 +418,7 @@ namespace Bot.Knowledge
             _bulkEditButton = Btn("批量修改", 88);
             System.Windows.Automation.AutomationProperties.SetAutomationId(_bulkEditButton, "KnowledgeV2.Records.BulkEdit");
             _bulkEditButton.Margin = new Thickness(0, 0, 8, 0);
-            _bulkEditButton.ToolTip = "只操作当前列表显示的筛选结果；关键词可留空，状态和分类条件仍然生效。";
+            _bulkEditButton.ToolTip = "操作当前列表的全部筛选结果。仅修改选中行时，请按 Ctrl/Shift 多选，再右键选择“批量修改选中知识”。";
             _bulkEditButton.Click += delegate { BulkEditCurrentResults(); };
             DockPanel.SetDock(_bulkEditButton, Dock.Left);
             filters.Children.Add(_bulkEditButton);
@@ -379,7 +431,7 @@ namespace Bot.Knowledge
                 IsReadOnly = true,
                 CanUserAddRows = false,
                 ItemsSource = _view,
-                SelectionMode = DataGridSelectionMode.Single,
+                SelectionMode = DataGridSelectionMode.Extended,
                 SelectionUnit = DataGridSelectionUnit.FullRow,
                 RowHeight = 48,
                 HeadersVisibility = DataGridHeadersVisibility.Column,
@@ -431,6 +483,9 @@ namespace Bot.Knowledge
             rollbackMenuItem.Click += delegate { RollbackLastBotCorrection(); };
             var reconcileMenuItem = new MenuItem { Header = "核对条件性建议发送状态…" };
             reconcileMenuItem.Click += delegate { OpenConditionalAdviceReconciliation(); };
+            var selectedBulkMenuItem = new MenuItem { Header = "批量修改选中知识…" };
+            selectedBulkMenuItem.Click += delegate { BulkEditCurrentResults(true); };
+            rowMenu.Items.Add(selectedBulkMenuItem);
             rowMenu.Items.Add(factsMenuItem);
             rowMenu.Items.Add(rollbackMenuItem);
             if (_mode == KnowledgeV2RecordsPageMode.All)
@@ -438,6 +493,7 @@ namespace Bot.Knowledge
             rowMenu.Opened += delegate
             {
                 var single = _grid != null && _grid.SelectedItems.Count == 1 && !_recordSaving;
+                selectedBulkMenuItem.IsEnabled = _grid != null && _grid.SelectedItems.Count > 0 && !_recordSaving && !_recordsRefreshFailed;
                 factsMenuItem.IsEnabled = single;
                 rollbackMenuItem.IsEnabled = single;
                 reconcileMenuItem.IsEnabled = !_recordSaving;
@@ -447,13 +503,17 @@ namespace Bot.Knowledge
             {
                 var source = e.OriginalSource as DependencyObject;
                 var row = ItemsControl.ContainerFromElement(_grid, source) as DataGridRow;
-                if (row != null) _grid.SelectedItem = row.Item;
+                if (row != null && !_grid.SelectedItems.Contains(row.Item))
+                {
+                    _grid.SelectedItems.Clear();
+                    _grid.SelectedItem = row.Item;
+                }
             };
 
             _grid.SelectionChanged += delegate
             {
                 if (_suppressSelectionChanged) return;
-                _selected = _grid.SelectedItem as KnowledgeV2Record;
+                _selected = _grid.SelectedItems.Count == 1 ? _grid.SelectedItem as KnowledgeV2Record : null;
                 _selectedFingerprint = string.Empty;
             };
             Grid.SetRow(_grid, 3);
@@ -475,6 +535,7 @@ namespace Bot.Knowledge
             var button = sender as Button;
             var item = button == null ? null : button.DataContext as KnowledgeV2Record;
             if (item == null) return;
+            _grid.SelectedItems.Clear();
             _grid.SelectedItem = item;
             EditRecord(item);
             e.Handled = true;
@@ -784,6 +845,12 @@ namespace Bot.Knowledge
             _required.ToolTip = "填写通用证据要求。只有业务确实依赖订单、图片或其他证据时才填写；图片知识不限定行业。";
             _products = Field(panel, "绑定商品ID（可选，每行一条）", true, 48);
             _products.ToolTip = "留空表示不限定商品。填写后，知识只适用于对应商品范围。";
+
+            AddSectionHeading(panel, "适用范围校验与知识策略（默认继承上级策略）");
+            _recordPolicy = new RecordPolicyEditor(panel, delegate
+            {
+                if (!_loadingEditor) { _editorDirty = true; UpdateEditorActionState(); }
+            });
 
             AddSectionHeading(panel, "使用状态与风险");
             _enabled = new CheckBox { Content = "启用", Margin = new Thickness(0, 8, 0, 6), FontSize = 12 };
@@ -1271,6 +1338,7 @@ namespace Bot.Knowledge
                     _exclusions.Text = string.Empty;
                     _required.Text = string.Empty;
                     _products.Text = string.Empty;
+                    _recordPolicy.Load(null);
                     SetComboRawValue(_risk, "normal");
                     _confidence.Text = "0.80";
                     _authority.Text = "0.90";
@@ -1310,6 +1378,7 @@ namespace Bot.Knowledge
                 _exclusions.Text = Join(item.Exclusions);
                 _required.Text = Join(item.RequiredContext);
                 _products.Text = Join(item.ProductIds);
+                _recordPolicy.Load(item.Policy);
                 SetComboRawValue(_risk, string.IsNullOrWhiteSpace(item.RiskLevel) ? "normal" : item.RiskLevel);
                 _confidence.Text = item.Confidence.ToString("0.00");
                 _authority.Text = item.Authority.ToString("0.00");
@@ -1512,6 +1581,41 @@ namespace Bot.Knowledge
             record.Exclusions = Split(_exclusions.Text);
             record.RequiredContext = Split(_required.Text);
             record.ProductIds = Split(_products.Text);
+            // The initial short dialog checks risk before handoff, but the full
+            // editor lets an operator revise both question and answer. Re-check
+            // the final persisted text here so editing cannot bypass the gate.
+            if (_requireDirectAnswerScopeCompletion
+                && (KnowledgeEngineV2Semantics.IsHighRisk(record.Title)
+                    || KnowledgeEngineV2Semantics.IsHighRisk(record.Answer)))
+            {
+                MessageBox.Show(_owner,
+                    "问题或答案涉及高风险业务，不能保存为自动直答知识。请转人工安全流程处理。",
+                    "禁止设置自动直答", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+            if (_requireDirectAnswerScopeCompletion
+                && string.IsNullOrWhiteSpace(record.Subject)
+                && record.Conditions.Count == 0
+                && record.RequiredContext.Count == 0
+                && record.ProductIds.Count == 0)
+            {
+                MessageBox.Show(_owner,
+                    "该问题依赖上下文或缺少明确业务主体。请至少补充“业务主体”，或填写“适用条件 / 必需上下文 / 绑定商品ID”之一，再保存。",
+                    "直答适用范围未完成", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+            string policyError;
+            if (!_recordPolicy.ValidateInputs(false, out policyError))
+            {
+                MessageBox.Show(_owner, policyError, "知识策略", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+            record.Policy = _recordPolicy.Read(false);
+            var configurationWarnings = KnowledgeV2RecordPolicy.GetConfigurationWarnings(record, record.Policy);
+            if (configurationWarnings.Count > 0 && MessageBox.Show(_owner,
+                "以下策略缺少必要配置，保存后本知识不能通过对应的自动适用范围校验：\n" + string.Join("\n", configurationWarnings)
+                + "\n仍要保存吗？", "知识策略配置提醒", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
+                return;
             record.RiskLevel = GetComboRawValue(_risk);
             double confidence;
             double authority;
@@ -1529,7 +1633,7 @@ namespace Bot.Knowledge
             _count.Text = "正在保存修改...";
             Task.Run(() =>
             {
-                return InShop(() => KnowledgeEngineV2Repository.TrySaveEditorRecord(_seller, record, expectedFingerprint, "knowledge-center-editor"));
+                return InShop(() => KnowledgeEngineV2Repository.TrySaveEditorRecord(_seller, record, expectedFingerprint, _editorRevisionSource));
             }).ContinueWith(t => Dispatcher.BeginInvoke(new Action(() =>
             {
                 _recordSaving = false;
@@ -1554,6 +1658,11 @@ namespace Bot.Knowledge
 
         private void BulkEditCurrentResults()
         {
+            BulkEditCurrentResults(false);
+        }
+
+        private void BulkEditCurrentResults(bool selectedOnly)
+        {
             if (_recordSaving || _recordsRefreshFailed || _grid == null) return;
             var enteredQuery = (_search == null ? string.Empty : _search.Text ?? string.Empty).Trim();
             if (!string.Equals(enteredQuery, _globalSearch, StringComparison.Ordinal))
@@ -1565,6 +1674,9 @@ namespace Bot.Knowledge
             // _view is the exact visible result set after keyword, status and
             // category filters. Never widen a condition-only search to all _all rows.
             IEnumerable<KnowledgeV2Record> scope = _view.AsEnumerable();
+            // Explicit selected-row mode never silently falls back to the full filter.
+            if (selectedOnly)
+                scope = _grid.SelectedItems.OfType<KnowledgeV2Record>().Where(x => _view.Contains(x));
             var targetRecords = scope
                 .Where(x => x != null && !string.IsNullOrWhiteSpace(x.Id)
                     && !string.Equals(x.Status, "deleted", StringComparison.OrdinalIgnoreCase))
@@ -1577,9 +1689,10 @@ namespace Bot.Knowledge
             }
             if (!ConfirmDiscardEditorChanges("批量修改知识")) return;
 
-            var scopeLabel = string.IsNullOrWhiteSpace(_globalSearch)
-                ? "当前状态与分类筛选结果（关键词为空）"
-                : "当前关键词、状态与分类组合筛选结果";
+            var scopeLabel = selectedOnly ? "当前筛选列表中明确选中的行"
+                : string.IsNullOrWhiteSpace(_globalSearch)
+                    ? "当前状态与分类筛选结果（关键词为空）"
+                    : "当前关键词、状态与分类组合筛选结果";
             var expected = targetRecords.ToDictionary(x => x.Id,
                 KnowledgeEngineV2Repository.EditorRecordFingerprint, StringComparer.Ordinal);
             var dialog = new Window
@@ -1587,7 +1700,7 @@ namespace Bot.Knowledge
                 Owner = _owner,
                 Title = "批量修改知识",
                 Width = 500,
-                Height = 450,
+                Height = Math.Min(720, SystemParameters.WorkArea.Height - 40),
                 MinWidth = 460,
                 MinHeight = 420,
                 ResizeMode = ResizeMode.NoResize,
@@ -1606,6 +1719,7 @@ namespace Bot.Knowledge
             panel.Children.Add(new TextBlock { Text = "批量操作", FontWeight = FontWeights.SemiBold });
             var operation = new ComboBox { Height = 32, Margin = new Thickness(0, 4, 0, 12) };
             AddBulkOption(operation, "修改分类、风险和状态", "edit");
+            AddBulkOption(operation, "替换适用范围与知识策略", "policy");
             AddBulkOption(operation, "启用所选知识", "enable");
             AddBulkOption(operation, "停用所选知识", "disable");
             AddBulkOption(operation, "删除所选知识", "delete");
@@ -1654,12 +1768,69 @@ namespace Bot.Knowledge
                 Margin = new Thickness(0, 0, 0, 12)
             });
 
+            var policyPanel = new StackPanel { Visibility = Visibility.Collapsed };
+            policyPanel.Children.Add(new TextBlock
+            {
+                Text = "以下设置将完整替换本批知识的单条覆盖策略；横线表示继承上级策略，勾选表示启用限制，未勾选表示明确关闭限制。已有商品ID、条件、风险和证据关联不变。",
+                TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 8)
+            });
+            var bulkPolicy = new RecordPolicyEditor(policyPanel, delegate { });
+            bulkPolicy.Load(null);
+            panel.Children.Add(policyPanel);
+
             operation.SelectionChanged += delegate
             {
+                policyPanel.Visibility = GetBulkOptionValue(operation) == "policy" ? Visibility.Visible : Visibility.Collapsed;
                 var editing = string.Equals(GetBulkOptionValue(operation), "edit", StringComparison.Ordinal);
                 type.IsEnabled = editing;
                 risk.IsEnabled = editing;
                 recordStatus.IsEnabled = editing;
+            };
+
+            var previewBulkPolicy = Btn("预览批量影响", 112);
+            previewBulkPolicy.Visibility = Visibility.Collapsed;
+            previewBulkPolicy.Click += delegate
+            {
+                string previewError;
+                if (!bulkPolicy.ValidateInputs(true, out previewError))
+                {
+                    MessageBox.Show(dialog, previewError, "批量策略预览", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    return;
+                }
+                KnowledgeV2RecordPolicy previewPolicy;
+                try { previewPolicy = bulkPolicy.Read(true); }
+                catch (Exception ex)
+                {
+                    MessageBox.Show(dialog, "无法生成预览：" + ex.Message, "批量策略预览", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    return;
+                }
+                var previewWarnings = targetRecords.Select(record => new
+                {
+                    Record = record,
+                    Warnings = KnowledgeV2RecordPolicy.GetConfigurationWarnings(record, previewPolicy)
+                }).ToList();
+                var affected = previewWarnings.Count(x => x.Warnings.Count > 0);
+                var warningSummary = previewWarnings.SelectMany(x => x.Warnings)
+                    .GroupBy(x => x, StringComparer.Ordinal)
+                    .OrderByDescending(x => x.Count())
+                    .Select(x => x.Key + "：" + x.Count() + " 条");
+                var examples = previewWarnings.Where(x => x.Warnings.Count > 0).Take(12)
+                    .Select(x => "• " + (string.IsNullOrWhiteSpace(x.Record.Title) ? x.Record.Id : x.Record.Title)
+                        + "：" + string.Join("；", x.Warnings));
+                var report = "只读预览（未保存、未修改任何知识）\n"
+                    + "操作范围：" + scopeLabel + "\n"
+                    + "本批知识：" + targetRecords.Count + " 条\n"
+                    + "配置后可能无法通过相应自动适用范围校验：" + affected + " 条\n"
+                    + "预计无上述配置缺口：" + (targetRecords.Count - affected) + " 条\n\n"
+                    + (warningSummary.Any() ? "配置缺口统计：\n" + string.Join("\n", warningSummary)
+                        : "配置检查：未发现适用范围配置缺口")
+                    + (examples.Any() ? "\n\n需要重点检查的知识（最多显示 12 条）：\n" + string.Join("\n", examples) : string.Empty);
+                MessageBox.Show(dialog, report, "批量策略影响预览", MessageBoxButton.OK, MessageBoxImage.Information);
+            };
+
+            operation.SelectionChanged += delegate
+            {
+                previewBulkPolicy.Visibility = GetBulkOptionValue(operation) == "policy" ? Visibility.Visible : Visibility.Collapsed;
             };
 
             var buttons = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right };
@@ -1678,9 +1849,26 @@ namespace Bot.Knowledge
                     MessageBox.Show(dialog, "至少选择一个需要修改的字段。", "批量修改", MessageBoxButton.OK, MessageBoxImage.Information);
                     return;
                 }
+                string policyError;
+                if (action == "policy" && !bulkPolicy.ValidateInputs(true, out policyError))
+                {
+                    MessageBox.Show(dialog, policyError, "批量知识策略", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    return;
+                }
+                var nextPolicy = action == "policy" ? bulkPolicy.Read(true) : null;
+                var confirmation = string.Empty;
+                if (action == "policy")
+                {
+                    var warningsByRecord = targetRecords.Select(x => KnowledgeV2RecordPolicy.GetConfigurationWarnings(x, nextPolicy))
+                        .Where(x => x.Count > 0).ToList();
+                    if (warningsByRecord.Count > 0)
+                        confirmation = "\n\n注意：" + warningsByRecord.Count + " 条知识缺少所选策略的必要配置，将不能通过相应的自动适用范围校验。\n"
+                            + string.Join("\n", warningsByRecord.SelectMany(x => x).GroupBy(x => x, StringComparer.Ordinal)
+                                .OrderByDescending(x => x.Count()).Select(x => x.Key + "：" + x.Count() + " 条"));
+                }
                 var actionLabel = action == "enable" ? "启用" : action == "disable" ? "停用"
-                    : action == "delete" ? "删除" : "修改";
-                if (MessageBox.Show(dialog, "确认对" + scopeLabel + "中的 " + expected.Count + " 条知识执行“" + actionLabel + "”？",
+                    : action == "delete" ? "删除" : action == "policy" ? "替换策略" : "修改";
+                if (MessageBox.Show(dialog, "确认对" + scopeLabel + "中的 " + expected.Count + " 条知识执行“" + actionLabel + "”？" + confirmation,
                     "批量操作确认", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
 
                 // Do not discard the editor until the final batch confirmation.
@@ -1698,6 +1886,8 @@ namespace Bot.Knowledge
                             return KnowledgeEngineV2Repository.TrySetEditorRecordsEnabled(_seller, expected, false);
                         if (action == "delete")
                             return KnowledgeEngineV2Repository.TryDeleteEditorRecords(_seller, expected);
+                        if (action == "policy")
+                            return KnowledgeEngineV2Repository.TryUpdateEditorRecordPolicies(_seller, expected, nextPolicy);
                         return KnowledgeEngineV2Repository.TryUpdateEditorRecords(_seller, expected, nextType, nextRisk, nextStatus);
                     }));
                     _recordSaving = false;
@@ -1723,11 +1913,660 @@ namespace Bot.Knowledge
                     MessageBox.Show(dialog, "批量操作失败：" + ex.Message, "批量修改", MessageBoxButton.OK, MessageBoxImage.Error);
                 }
             };
+            buttons.Children.Add(previewBulkPolicy);
             buttons.Children.Add(cancel);
             buttons.Children.Add(apply);
             panel.Children.Add(buttons);
-            dialog.Content = panel;
+            dialog.Content = new ScrollViewer { Content = panel, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
             dialog.ShowDialog();
+        }
+
+        private static string FlagText(bool? value)
+        {
+            return !value.HasValue ? "继承/未设置" : value.Value ? "允许/是" : "禁止/否";
+        }
+
+        private void OpenShopStrategyEditor()
+        {
+            if (!ConfirmDiscardBeforeAction("编辑店铺策略")) return;
+            List<KnowledgeV2StrategyRule> rules;
+            try { rules = InShop(() => KnowledgeEngineV2Repository.LoadStrategyRulesForManagement(_seller)); }
+            catch (Exception ex)
+            {
+                MessageBox.Show(_owner, "读取店铺策略失败，未修改任何配置：" + ex.Message,
+                    "店铺策略", MessageBoxButton.OK, MessageBoxImage.Error);
+                return;
+            }
+
+            var dialog = new Window
+            {
+                Owner = _owner, Title = "店铺策略管理", Width = 540, Height = 680,
+                WindowStartupLocation = WindowStartupLocation.CenterOwner,
+                ResizeMode = ResizeMode.CanResize
+            };
+            System.Windows.Automation.AutomationProperties.SetAutomationId(dialog, "KnowledgeV2.Strategy.Window");
+            var panel = new StackPanel { Margin = new Thickness(18) };
+            panel.Children.Add(new TextBlock
+            {
+                Text = "策略按 店铺默认 → 分类 → 商品 继承。单项选择“继承”时沿用上一级；保存时使用版本号防止覆盖他人更新。",
+                TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 12)
+            });
+            var syncStatus = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 3) };
+            System.Windows.Automation.AutomationProperties.SetAutomationId(syncStatus, "KnowledgeV2.Strategy.SyncStatus");
+            Action refreshSyncStatus = () =>
+            {
+                try
+                {
+                    var status = KnowledgeV2CloudSyncService.GetStrategySyncStatus(RequireShop());
+                    switch (status)
+                    {
+                        case "disabled": syncStatus.Text = "策略云同步：未启用"; break;
+                        case "syncing": syncStatus.Text = "策略云同步：正在同步"; break;
+                        case "pending": syncStatus.Text = "策略云同步：尚有待同步版本，将继续处理"; break;
+                        case "synced": syncStatus.Text = "策略云同步：最近一次已完成"; break;
+                        case "conflict": syncStatus.Text = "策略云同步：同版本冲突，已保留本地版本；请勿继续覆盖修改，等待冲突处理"; break;
+                        case "credentials_missing": syncStatus.Text = "策略云同步：店铺连接配置缺失"; break;
+                        case "failed": syncStatus.Text = "策略云同步：最近一次失败"; break;
+                        default: syncStatus.Text = "策略云同步：本进程暂无同步结果"; break;
+                    }
+                }
+                catch { syncStatus.Text = "策略云同步：状态暂不可用"; }
+                System.Windows.Automation.AutomationProperties.SetName(syncStatus, syncStatus.Text);
+            };
+            var refreshStatus = new Button { Content = "刷新同步状态", VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(8, 0, 0, 0) };
+            System.Windows.Automation.AutomationProperties.SetAutomationId(refreshStatus, "KnowledgeV2.Strategy.RefreshSyncStatus");
+            refreshStatus.Click += delegate { refreshSyncStatus(); };
+            var syncRow = new DockPanel { Margin = new Thickness(0, 0, 0, 8) };
+            DockPanel.SetDock(refreshStatus, Dock.Right);
+            syncRow.Children.Add(refreshStatus);
+            syncRow.Children.Add(syncStatus);
+            panel.Children.Add(syncRow);
+            refreshSyncStatus();
+
+            panel.Children.Add(new TextBlock { Text = "已有策略（包含已停用规则）" });
+            var existing = new ComboBox { MinHeight = 30, Margin = new Thickness(0, 3, 0, 8) };
+            existing.Items.Add(new ComboBoxItem { Content = "新建策略", Tag = null });
+            foreach (var rule in rules.OrderBy(x => x.Scope, StringComparer.Ordinal).ThenBy(x => x.TargetId, StringComparer.Ordinal))
+                existing.Items.Add(new ComboBoxItem
+                {
+                    Content = (rule.Scope == "shop_default" ? "店铺默认" : rule.Scope == "category" ? "分类" : "商品")
+                        + " · " + (string.IsNullOrWhiteSpace(rule.TargetId) ? "全部" : rule.TargetId)
+                        + " · revision " + rule.Revision + (rule.Enabled ? " · 已启用" : " · 已停用"),
+                    Tag = rule
+                });
+            existing.SelectedIndex = 0;
+            panel.Children.Add(existing);
+
+            var bulkStrategyButton = Btn("批量启用/停用策略", 142);
+            System.Windows.Automation.AutomationProperties.SetAutomationId(bulkStrategyButton, "KnowledgeV2.Strategy.BulkToggle");
+            bulkStrategyButton.ToolTip = "跨店铺默认、商品和分类规则批量启用或停用；整批使用版本校验和单事务保存。";
+            bulkStrategyButton.Click += delegate
+            {
+                var bulkDialog = new Window
+                {
+                    Owner = dialog, Title = "批量启用/停用策略", Width = 560, Height = 560,
+                    MinWidth = 480, MinHeight = 420,
+                    WindowStartupLocation = WindowStartupLocation.CenterOwner,
+                    ResizeMode = ResizeMode.CanResize
+                };
+                KnowledgeV2ControlStyle.ApplyWorkspaceWindow(bulkDialog);
+                var bulkPanel = new StackPanel { Margin = new Thickness(16) };
+                bulkPanel.Children.Add(new TextBlock
+                {
+                    Text = "按住 Ctrl/Shift 多选策略，可跨店铺默认、商品和分类范围。执行前会校验每条策略的 ShopId、当前 revision 和快照完整性；任意一条冲突都会整批拒绝。",
+                    TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 10)
+                });
+                var bulkList = new ListBox { SelectionMode = SelectionMode.Extended, MinHeight = 240 };
+                System.Windows.Automation.AutomationProperties.SetAutomationId(bulkList, "KnowledgeV2.Strategy.BulkList");
+                foreach (var rule in rules.OrderBy(x => x.Scope, StringComparer.Ordinal).ThenBy(x => x.TargetId, StringComparer.Ordinal))
+                {
+                    var scopeLabel = rule.Scope == "shop_default" ? "店铺默认" : rule.Scope == "category" ? "分类" : "商品";
+                    bulkList.Items.Add(new ListBoxItem
+                    {
+                        Tag = rule,
+                        Content = scopeLabel + " · " + (string.IsNullOrWhiteSpace(rule.TargetId) ? "全部" : rule.TargetId)
+                            + " · revision " + rule.Revision + (rule.Enabled ? " · 已启用" : " · 已停用")
+                    });
+                }
+                bulkPanel.Children.Add(bulkList);
+                bulkPanel.Children.Add(new TextBlock { Text = "操作审计标识（必填）", Margin = new Thickness(0, 10, 0, 3) });
+                var bulkOperator = new TextBox { MinHeight = 30, MaxLength = 160 };
+                bulkPanel.Children.Add(bulkOperator);
+                var bulkButtons = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 14, 0, 0) };
+                Action<bool> applyBulkToggle = turnOn =>
+                {
+                    var selectedRules = bulkList.SelectedItems.Cast<ListBoxItem>()
+                        .Select(x => x.Tag as KnowledgeV2StrategyRule).Where(x => x != null).ToList();
+                    if (selectedRules.Count == 0)
+                    {
+                        MessageBox.Show(bulkDialog, "请至少选择一条策略。", "批量策略", MessageBoxButton.OK, MessageBoxImage.Information);
+                        return;
+                    }
+                    if (string.IsNullOrWhiteSpace(bulkOperator.Text))
+                    {
+                        MessageBox.Show(bulkDialog, "请填写操作审计标识。", "批量策略", MessageBoxButton.OK, MessageBoxImage.Warning);
+                        return;
+                    }
+                    var actionLabel = turnOn ? "启用" : "停用";
+                    if (MessageBox.Show(bulkDialog,
+                        "确认" + actionLabel + "选中的 " + selectedRules.Count + " 条策略？所有策略及历史快照将作为一个事务提交。",
+                        "确认批量策略操作", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
+                    int updatedCount = 0; string reason = string.Empty; bool ok;
+                    try
+                    {
+                        ok = InShop(() => KnowledgeEngineV2Repository.TrySetStrategyRulesEnabledBatch(
+                            _seller, selectedRules, turnOn, bulkOperator.Text.Trim(), out updatedCount, out reason));
+                    }
+                    catch (Exception ex) { ok = false; reason = ex.Message; }
+                    if (!ok)
+                    {
+                        MessageBox.Show(bulkDialog, "批量操作失败，未修改任何策略：" + reason,
+                            "批量策略", MessageBoxButton.OK, MessageBoxImage.Error);
+                        return;
+                    }
+                    MessageBox.Show(bulkDialog, updatedCount == 0
+                        ? "所选策略已全部处于目标状态，没有产生新版本。"
+                        : "批量操作成功，更新 " + updatedCount + " 条策略；每条均创建了新的历史 revision。",
+                        "批量策略", MessageBoxButton.OK, MessageBoxImage.Information);
+                    bulkDialog.DialogResult = true;
+                };
+                var enableBulk = Btn("批量启用", 96);
+                System.Windows.Automation.AutomationProperties.SetAutomationId(enableBulk, "KnowledgeV2.Strategy.BulkEnable");
+                enableBulk.Click += delegate { applyBulkToggle(true); };
+                var disableBulk = Btn("批量停用", 96);
+                System.Windows.Automation.AutomationProperties.SetAutomationId(disableBulk, "KnowledgeV2.Strategy.BulkDisable");
+                disableBulk.Click += delegate { applyBulkToggle(false); };
+                var closeBulk = Btn("取消", 76);
+                closeBulk.Click += delegate { bulkDialog.Close(); };
+                bulkButtons.Children.Add(enableBulk);
+                bulkButtons.Children.Add(disableBulk);
+                bulkButtons.Children.Add(closeBulk);
+                bulkPanel.Children.Add(bulkButtons);
+                bulkDialog.Content = bulkPanel;
+                bulkDialog.ShowDialog();
+                if (bulkDialog.DialogResult == true) dialog.DialogResult = true;
+            };
+            panel.Children.Add(bulkStrategyButton);
+
+            panel.Children.Add(new TextBlock { Text = "策略范围" });
+            var scope = new ComboBox { MinHeight = 30, Margin = new Thickness(0, 3, 0, 8) };
+            scope.Items.Add(new ComboBoxItem { Content = "店铺默认", Tag = "shop_default" });
+            scope.Items.Add(new ComboBoxItem { Content = "商品", Tag = "product" });
+            scope.Items.Add(new ComboBoxItem { Content = "分类", Tag = "category" });
+            scope.SelectedIndex = 0;
+            panel.Children.Add(scope);
+            panel.Children.Add(new TextBlock { Text = "目标 ID（店铺默认留空；商品/分类填写精确 ID）" });
+            var target = new TextBox { MinHeight = 30, Margin = new Thickness(0, 3, 0, 8), IsEnabled = false };
+            panel.Children.Add(target);
+            var current = new TextBlock { Text = "当前版本：新建（revision 0）", Margin = new Thickness(0, 0, 0, 10) };
+            panel.Children.Add(current);
+
+            Func<string, CheckBox> addFlag = label =>
+            {
+                var box = new CheckBox { Content = label, IsThreeState = true, Margin = new Thickness(0, 5, 0, 5) };
+                panel.Children.Add(box);
+                return box;
+            };
+            var semantic = addFlag("允许语义相似匹配（未设置则继承）");
+            var context = addFlag("允许继承对话上下文（未设置则继承）");
+            var autoReply = addFlag("允许自动回复（未设置则继承）");
+            var manual = addFlag("必须人工处理（未设置则继承）");
+            Func<string, TextBox> addScore = label =>
+            {
+                panel.Children.Add(new TextBlock { Text = label, Margin = new Thickness(0, 7, 0, 2) });
+                var box = new TextBox { MinHeight = 28 };
+                panel.Children.Add(box);
+                return box;
+            };
+            var minSemantic = addScore("最低语义匹配分数（0～1，留空继承）");
+            var minConfidence = addScore("最低候选置信度（0～1，留空继承）");
+            panel.Children.Add(new TextBlock { Text = "操作审计标识（必填）", Margin = new Thickness(0, 8, 0, 2) });
+            var operatorRef = new TextBox { MinHeight = 28, MaxLength = 160 };
+            panel.Children.Add(operatorRef);
+            var enabled = new CheckBox { Content = "启用此策略（取消勾选将创建停用版本）", IsChecked = true, Margin = new Thickness(0, 10, 0, 8) };
+            panel.Children.Add(enabled);
+
+            long expectedRevision = 0;
+            bool loading = false;
+            bool creatingNew = true;
+            Action load = () =>
+            {
+                loading = true;
+                var selectedScope = (scope.SelectedItem as ComboBoxItem).Tag as string;
+                var selectedTarget = selectedScope == "shop_default" ? string.Empty : target.Text.Trim();
+                var rule = creatingNew ? null : rules.FirstOrDefault(x => x != null
+                    && string.Equals(x.Scope, selectedScope, StringComparison.Ordinal)
+                    && string.Equals(x.TargetId ?? string.Empty, selectedTarget, StringComparison.Ordinal));
+                var policy = rule == null ? null : rule.Policy;
+                expectedRevision = rule == null ? 0 : rule.Revision;
+                current.Text = rule == null ? "当前版本：新建（revision 0）"
+                    : "当前版本：revision " + rule.Revision;
+                semantic.IsChecked = policy == null ? (bool?)null : policy.AllowSemanticMatch;
+                context.IsChecked = policy == null ? (bool?)null : policy.AllowContextInheritance;
+                autoReply.IsChecked = policy == null ? (bool?)null : policy.AllowAutoDirectReply;
+                manual.IsChecked = policy == null ? (bool?)null : policy.RequireManualReview;
+                minSemantic.Text = policy == null || !policy.MinSemanticScore.HasValue ? string.Empty
+                    : policy.MinSemanticScore.Value.ToString("0.###", CultureInfo.InvariantCulture);
+                minConfidence.Text = policy == null || !policy.MinConfidence.HasValue ? string.Empty
+                    : policy.MinConfidence.Value.ToString("0.###", CultureInfo.InvariantCulture);
+                enabled.IsChecked = rule == null || rule.Enabled;
+                loading = false;
+            };
+            scope.SelectionChanged += delegate
+            {
+                if (loading) return;
+                creatingNew = true;
+                var selectedScope = (scope.SelectedItem as ComboBoxItem).Tag as string;
+                target.IsEnabled = selectedScope != "shop_default";
+                if (!target.IsEnabled) target.Text = string.Empty;
+                load();
+            };
+            target.TextChanged += delegate
+            {
+                if (loading || !target.IsEnabled) return;
+                creatingNew = true;
+                load();
+            };
+            existing.SelectionChanged += delegate
+            {
+                if (loading) return;
+                var item = existing.SelectedItem as ComboBoxItem;
+                var selectedRule = item == null ? null : item.Tag as KnowledgeV2StrategyRule;
+                creatingNew = selectedRule == null;
+                loading = true;
+                if (selectedRule == null)
+                {
+                    scope.SelectedIndex = 0;
+                    target.IsEnabled = false;
+                    target.Text = string.Empty;
+                }
+                else
+                {
+                    scope.SelectedItem = scope.Items.Cast<ComboBoxItem>()
+                        .FirstOrDefault(x => string.Equals(x.Tag as string, selectedRule.Scope, StringComparison.Ordinal));
+                    target.IsEnabled = selectedRule.Scope != "shop_default";
+                    target.Text = selectedRule.TargetId ?? string.Empty;
+                }
+                loading = false;
+                load();
+            };
+            load();
+
+            var buttons = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 16, 0, 0) };
+            var historyButton = new Button { Content = "历史版本/回滚", MinWidth = 112, MinHeight = 32, Margin = new Thickness(4) };
+            System.Windows.Automation.AutomationProperties.SetAutomationId(historyButton, "KnowledgeV2.Strategy.History");
+            historyButton.Click += delegate
+            {
+                var historyScope = (scope.SelectedItem as ComboBoxItem).Tag as string;
+                var historyTarget = historyScope == "shop_default" ? string.Empty : target.Text.Trim();
+                if (historyScope != "shop_default" && historyTarget.Length == 0)
+                {
+                    MessageBox.Show(dialog, "商品或分类策略必须填写精确目标 ID。", "策略历史", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    return;
+                }
+                List<KnowledgeV2StrategyRuleHistoryRow> history;
+                try { history = InShop(() => KnowledgeEngineV2Repository.LoadStrategyRuleHistory(_seller, historyScope, historyTarget)); }
+                catch (Exception ex)
+                {
+                    MessageBox.Show(dialog, "读取策略历史失败：" + ex.Message, "策略历史", MessageBoxButton.OK, MessageBoxImage.Error);
+                    return;
+                }
+                var historyWindow = new Window
+                {
+                    Owner = dialog, Title = "策略历史版本 · " + historyScope,
+                    Width = 660, Height = 440, MinWidth = 560, MinHeight = 320,
+                    WindowStartupLocation = WindowStartupLocation.CenterOwner
+                };
+                System.Windows.Automation.AutomationProperties.SetAutomationId(historyWindow, "KnowledgeV2.Strategy.HistoryWindow");
+                KnowledgeV2ControlStyle.ApplyWorkspaceWindow(historyWindow);
+                var historyPanel = new DockPanel { Margin = new Thickness(14) };
+                var historyList = new ListBox { MinHeight = 220 };
+                System.Windows.Automation.AutomationProperties.SetAutomationId(historyList, "KnowledgeV2.Strategy.HistoryList");
+                foreach (var entry in history)
+                {
+                    var when = string.Empty;
+                    try { when = new DateTime(entry.UpdatedAtTicks, DateTimeKind.Utc).ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss"); }
+                    catch { when = "时间不可用"; }
+                    var stateLabel = entry.Enabled ? "启用" : "停用";
+                    historyList.Items.Add(new ListBoxItem
+                    {
+                        Tag = entry,
+                        Content = "revision " + entry.Revision + " · " + stateLabel + " · " + when
+                            + " · 操作人：" + (entry.UpdatedBy ?? "(未记录)")
+                    });
+                }
+                if (historyList.Items.Count > 0) historyList.SelectedIndex = 0;
+                DockPanel.SetDock(historyList, Dock.Top);
+                historyPanel.Children.Add(historyList);
+                var note = new TextBlock
+                {
+                    Text = "历史快照只读。回滚不会删除历史，而是以当前版本号为 CAS 基准创建一个新的 revision；并发版本变化时会拒绝回滚。",
+                    TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 10, 0, 10)
+                };
+                DockPanel.SetDock(note, Dock.Top);
+                historyPanel.Children.Add(note);
+                var historyButtons = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right };
+                var restore = Btn("恢复所选版本", 112);
+                System.Windows.Automation.AutomationProperties.SetAutomationId(restore, "KnowledgeV2.Strategy.Restore");
+                restore.IsEnabled = historyList.Items.Count > 0;
+                restore.Click += delegate
+                {
+                    var selectedItem = historyList.SelectedItem as ListBoxItem;
+                    var selectedHistory = selectedItem == null ? null : selectedItem.Tag as KnowledgeV2StrategyRuleHistoryRow;
+                    if (selectedHistory == null) return;
+                    if (string.IsNullOrWhiteSpace(operatorRef.Text))
+                    {
+                        MessageBox.Show(historyWindow, "请先填写操作审计标识，再执行回滚。", "策略回滚", MessageBoxButton.OK, MessageBoxImage.Warning);
+                        return;
+                    }
+                    if (MessageBox.Show(historyWindow,
+                        "确认将历史 revision " + selectedHistory.Revision + " 恢复为新版本？\n当前预期版本：revision " + expectedRevision
+                        + "\n回滚会保留全部历史，并创建新的 revision。",
+                        "确认策略回滚", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
+                    long restoredRevision = 0; string restoreReason = string.Empty; bool restored;
+                    try
+                    {
+                        restored = InShop(() => KnowledgeEngineV2Repository.TryRestoreStrategyRuleRevision(
+                            _seller, historyScope, historyTarget, selectedHistory.Revision, expectedRevision,
+                            operatorRef.Text.Trim(), out restoredRevision, out restoreReason));
+                    }
+                    catch (Exception ex) { restored = false; restoreReason = ex.Message; }
+                    if (!restored)
+                    {
+                        MessageBox.Show(historyWindow, "回滚失败：" + restoreReason, "策略回滚", MessageBoxButton.OK, MessageBoxImage.Error);
+                        return;
+                    }
+                    MessageBox.Show(historyWindow, "已恢复历史配置，新 revision：" + restoredRevision, "策略回滚", MessageBoxButton.OK, MessageBoxImage.Information);
+                    historyWindow.DialogResult = true;
+                    dialog.DialogResult = true;
+                };
+                var closeHistory = Btn("关闭", 76);
+                closeHistory.Click += delegate { historyWindow.Close(); };
+                historyButtons.Children.Add(restore); historyButtons.Children.Add(closeHistory);
+                DockPanel.SetDock(historyButtons, Dock.Bottom);
+                historyPanel.Children.Add(historyButtons);
+                historyWindow.Content = historyPanel;
+                historyWindow.ShowDialog();
+            };
+            buttons.Children.Add(historyButton);
+
+            var preview = new Button { Content = "预览生效策略", MinWidth = 112, MinHeight = 32, Margin = new Thickness(4) };
+            preview.Click += delegate
+            {
+                var previewScope = (scope.SelectedItem as ComboBoxItem).Tag as string;
+                var previewTarget = previewScope == "shop_default" ? string.Empty : target.Text.Trim();
+                if (previewScope != "shop_default" && previewTarget.Length == 0)
+                {
+                    MessageBox.Show(dialog, "商品或分类策略必须填写精确目标 ID 后才能预览。", "策略预览", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    return;
+                }
+                double? semanticValue = null, confidenceValue = null;
+                double parsedValue;
+                var semanticInput = minSemantic.Text.Trim();
+                var confidenceInput = minConfidence.Text.Trim();
+                if ((semanticInput.Length > 0 && (!double.TryParse(semanticInput, NumberStyles.Float, CultureInfo.InvariantCulture, out parsedValue) || double.IsNaN(parsedValue) || parsedValue < 0 || parsedValue > 1))
+                    || (confidenceInput.Length > 0 && (!double.TryParse(confidenceInput, NumberStyles.Float, CultureInfo.InvariantCulture, out parsedValue) || double.IsNaN(parsedValue) || parsedValue < 0 || parsedValue > 1)))
+                {
+                    MessageBox.Show(dialog, "分数必须是 0～1 的数字，或留空继承。", "策略预览", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    return;
+                }
+                if (semanticInput.Length > 0) semanticValue = double.Parse(semanticInput, CultureInfo.InvariantCulture);
+                if (confidenceInput.Length > 0) confidenceValue = double.Parse(confidenceInput, CultureInfo.InvariantCulture);
+                var draft = new KnowledgeV2RecordPolicy
+                {
+                    Version = 1, Scope = "general", StrategyScope = previewScope, StrategyTargetId = previewTarget,
+                    AllowSemanticMatch = semantic.IsChecked, AllowContextInheritance = context.IsChecked,
+                    AllowAutoDirectReply = autoReply.IsChecked, RequireManualReview = manual.IsChecked,
+                    MinSemanticScore = semanticValue, MinConfidence = confidenceValue
+                };
+                try
+                {
+                    var resolved = InShop(() => KnowledgeEngineV2Repository.PreviewStrategyRule(
+                        _seller, previewScope, previewTarget, draft, enabled.IsChecked == true));
+                    if (resolved == null || !resolved.IsValid)
+                    {
+                        MessageBox.Show(dialog, "当前配置无法安全解析：\n" + (resolved == null ? "无预览结果" : resolved.RejectionReason),
+                            "策略预览", MessageBoxButton.OK, MessageBoxImage.Warning);
+                        return;
+                    }
+                    var effective = resolved.Policy ?? KnowledgeV2RecordPolicy.GeneralDefault();
+                    var source = (resolved.SourceScope ?? "general") + (string.IsNullOrWhiteSpace(resolved.SourceTargetId) ? string.Empty : " · " + resolved.SourceTargetId);
+                    MessageBox.Show(dialog,
+                        "只读预览（未保存、未改变运行时策略）\n生效来源：" + source + "\n来源版本：" + resolved.Revision
+                        + "\n允许语义匹配：" + FlagText(effective.AllowSemanticMatch)
+                        + "\n允许上下文继承：" + FlagText(effective.AllowContextInheritance)
+                        + "\n允许自动回复：" + FlagText(effective.AllowAutoDirectReply)
+                        + "\n必须人工处理：" + FlagText(effective.RequireManualReview)
+                        + "\n最低语义分数：" + (effective.MinSemanticScore.HasValue ? effective.MinSemanticScore.Value.ToString("0.###", CultureInfo.InvariantCulture) : "未限制")
+                        + "\n最低置信度：" + (effective.MinConfidence.HasValue ? effective.MinConfidence.Value.ToString("0.###", CultureInfo.InvariantCulture) : "未限制"),
+                        "策略生效预览", MessageBoxButton.OK, MessageBoxImage.Information);
+                }
+                catch (Exception ex)
+                {
+                    MessageBox.Show(dialog, "预览失败，未修改任何策略：" + ex.Message, "策略预览", MessageBoxButton.OK, MessageBoxImage.Error);
+                }
+            };
+            buttons.Children.Add(preview);
+
+            var save = new Button { Content = "保存策略", MinWidth = 96, MinHeight = 32, Margin = new Thickness(4) };
+            save.Click += delegate
+            {
+                if (target.IsEnabled && string.IsNullOrWhiteSpace(target.Text))
+                {
+                    MessageBox.Show(dialog, "商品或分类策略必须填写精确目标 ID。", "店铺策略", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    return;
+                }
+                if (string.IsNullOrWhiteSpace(operatorRef.Text))
+                {
+                    MessageBox.Show(dialog, "请填写操作审计标识。", "店铺策略", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    return;
+                }
+                if (enabled.IsChecked != true && expectedRevision == 0)
+                {
+                    MessageBox.Show(dialog, "新建策略不能直接创建停用记录；请先保存启用版本，再停用。", "店铺策略", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    return;
+                }
+                double? semanticFloor, confidenceFloor;
+                double parsed;
+                var semanticText = minSemantic.Text.Trim();
+                var confidenceText = minConfidence.Text.Trim();
+                if ((semanticText.Length > 0 && (!double.TryParse(semanticText, NumberStyles.Float, CultureInfo.InvariantCulture, out parsed) || double.IsNaN(parsed) || parsed < 0 || parsed > 1))
+                    || (confidenceText.Length > 0 && (!double.TryParse(confidenceText, NumberStyles.Float, CultureInfo.InvariantCulture, out parsed) || double.IsNaN(parsed) || parsed < 0 || parsed > 1)))
+                {
+                    MessageBox.Show(dialog, "分数必须是 0～1 的数字，或留空继承。", "店铺策略", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    return;
+                }
+                semanticFloor = semanticText.Length == 0 ? (double?)null : double.Parse(semanticText, CultureInfo.InvariantCulture);
+                confidenceFloor = confidenceText.Length == 0 ? (double?)null : double.Parse(confidenceText, CultureInfo.InvariantCulture);
+                var selectedScope = (scope.SelectedItem as ComboBoxItem).Tag as string;
+                var selectedTarget = selectedScope == "shop_default" ? string.Empty : target.Text.Trim();
+                var policy = new KnowledgeV2RecordPolicy
+                {
+                    Version = 1, Scope = "general", StrategyScope = selectedScope,
+                    StrategyTargetId = selectedTarget,
+                    AllowSemanticMatch = semantic.IsChecked,
+                    AllowContextInheritance = context.IsChecked,
+                    AllowAutoDirectReply = autoReply.IsChecked,
+                    RequireManualReview = manual.IsChecked,
+                    MinSemanticScore = semanticFloor, MinConfidence = confidenceFloor
+                };
+                long nextRevision = 0; string reason = string.Empty;
+                bool ok;
+                try
+                {
+                    ok = InShop(() => KnowledgeEngineV2Repository.TrySaveStrategyRule(
+                        _seller, selectedScope, selectedTarget, policy, expectedRevision,
+                        operatorRef.Text.Trim(), enabled.IsChecked == true, out nextRevision, out reason));
+                }
+                catch (Exception ex) { ok = false; nextRevision = 0; reason = ex.Message; }
+                if (!ok)
+                {
+                    MessageBox.Show(dialog, "保存失败：" + reason, "店铺策略", MessageBoxButton.OK, MessageBoxImage.Error);
+                    return;
+                }
+                MessageBox.Show(dialog, "策略已保存，revision " + nextRevision + "。新消息决策将加载新策略快照。", "店铺策略",
+                    MessageBoxButton.OK, MessageBoxImage.Information);
+                dialog.DialogResult = true;
+            };
+            var cancel = new Button { Content = "关闭", MinWidth = 76, MinHeight = 32, Margin = new Thickness(4) };
+            System.Windows.Automation.AutomationProperties.SetAutomationId(cancel, "KnowledgeV2.Strategy.Close");
+            cancel.Click += delegate { dialog.Close(); };
+            buttons.Children.Add(save); buttons.Children.Add(cancel);
+            panel.Children.Add(buttons);
+            dialog.Content = new ScrollViewer { Content = panel, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+            dialog.ShowDialog();
+            if (dialog.DialogResult == true) RefreshView();
+        }
+
+        private sealed class RecordPolicyEditor
+        {
+            private readonly CheckBox _manual, _exact, _noContext, _product, _conditions, _order, _image;
+            private readonly TextBox _imageIds, _minSemantic, _minConfidence;
+            private KnowledgeV2RecordPolicy _original;
+            private bool _changed, _loading;
+            private readonly Action _onChange;
+
+            internal RecordPolicyEditor(Panel panel, Action onChange)
+            {
+                _onChange = onChange;
+                panel.Children.Add(new TextBlock
+                {
+                    Text = "三态设置：横线 = 继承店铺/商品/分类策略；勾选 = 启用该限制；未勾选 = 明确关闭该限制。新知识默认继承，不会意外覆盖上级策略。",
+                    TextWrapping = TextWrapping.Wrap,
+                    Margin = new Thickness(0, 2, 0, 8),
+                    Foreground = new SolidColorBrush(Color.FromRgb(111, 123, 140)),
+                    FontSize = 11
+                });
+                _manual = Add(panel, "必须人工处理（不参与自动回答）");
+                _exact = Add(panel, "只匹配已保存的原问法，不使用相似问法");
+                _noContext = Add(panel, "不继承对话上下文");
+                _product = Add(panel, "必须匹配绑定商品ID");
+                _conditions = Add(panel, "必须配置并满足适用条件或必要上下文");
+                _order = Add(panel, "必须核验当前订单（唯一订单、商品或SKU编号）");
+                _image = Add(panel, "必须匹配已核验图片知识");
+                panel.Children.Add(new TextBlock { Text = "适用图片知识ID（每行一个；留空使用本条已关联的图片知识）", TextWrapping = TextWrapping.Wrap });
+                _imageIds = new TextBox { AcceptsReturn = true, MinHeight = 44, MaxHeight = 100,
+                    VerticalScrollBarVisibility = ScrollBarVisibility.Auto, TextWrapping = TextWrapping.Wrap };
+                _imageIds.TextChanged += delegate { if (!_loading) { _changed = true; _onChange(); } };
+                panel.Children.Add(_imageIds);
+                _minSemantic = AddScore(panel, "最低语义匹配分数（0～1，留空使用默认策略）", "KnowledgeV2.Policy.MinSemanticScore");
+                _minConfidence = AddScore(panel, "最低候选置信度（0～1，留空使用默认策略）", "KnowledgeV2.Policy.MinConfidence");
+            }
+
+            private TextBox AddScore(Panel panel, string label, string automationId)
+            {
+                panel.Children.Add(new TextBlock { Text = label, TextWrapping = TextWrapping.Wrap });
+                var box = new TextBox { MinHeight = 28, Margin = new Thickness(0, 2, 0, 5) };
+                System.Windows.Automation.AutomationProperties.SetAutomationId(box, automationId);
+                box.TextChanged += delegate { if (!_loading) { _changed = true; _onChange(); } };
+                panel.Children.Add(box);
+                return box;
+            }
+
+            private static bool TryScore(TextBox box, out double? value)
+            {
+                value = null;
+                var text = (box.Text ?? string.Empty).Trim();
+                if (text.Length == 0) return true;
+                double score;
+                if ((!double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out score)
+                    && !double.TryParse(text, NumberStyles.Float, CultureInfo.CurrentCulture, out score))
+                    || double.IsNaN(score) || score < 0 || score > 1) return false;
+                value = score;
+                return true;
+            }
+
+            internal bool ValidateInputs(bool replace, out string reason)
+            {
+                reason = string.Empty;
+                if (!replace && !_changed) return true;
+                double? score;
+                if (!TryScore(_minSemantic, out score) || !TryScore(_minConfidence, out score))
+                { reason = "最低语义匹配分数与最低候选置信度必须为 0～1 的数字，或者留空。"; return false; }
+                var ids = ReadImageIds();
+                if (ids.Count > 32 || ids.Any(x => x.Length > 160))
+                { reason = "适用图片知识ID最多可设置32个，每个ID最多160个字符。"; return false; }
+                return true;
+            }
+
+            private List<string> ReadImageIds()
+            {
+                return (_imageIds.Text ?? "").Split(new[] { '\r', '\n', ',', '，', ';', '；' }, StringSplitOptions.RemoveEmptyEntries)
+                    .Select(x => x.Trim()).Where(x => x.Length > 0).Distinct(StringComparer.Ordinal).ToList();
+            }
+
+            private CheckBox Add(Panel panel, string label)
+            {
+                var box = new CheckBox
+                {
+                    Content = label,
+                    Margin = new Thickness(0, 4, 0, 4),
+                    IsThreeState = true,
+                    ToolTip = "勾选=启用限制；未勾选=明确关闭限制；横线=继承店铺/商品/分类策略。"
+                };
+                RoutedEventHandler changed = delegate
+                {
+                    if (_loading) return;
+                    _changed = true;
+                    _onChange();
+                };
+                box.Checked += changed; box.Unchecked += changed; box.Indeterminate += changed;
+                panel.Children.Add(box);
+                return box;
+            }
+
+            internal void Load(KnowledgeV2RecordPolicy policy)
+            {
+                _loading = true;
+                try
+                {
+                    _original = policy;
+                    var value = policy ?? KnowledgeV2RecordPolicy.GeneralDefault();
+                    _manual.IsChecked = !value.IsValid() ? true
+                        : value.RequireManualReview == true || value.AllowAutoDirectReply == false ? true
+                        : value.RequireManualReview == false || value.AllowAutoDirectReply == true ? false
+                        : (bool?)null;
+                    _exact.IsChecked = value.AllowSemanticMatch.HasValue
+                        ? !value.AllowSemanticMatch.Value : (bool?)null;
+                    _noContext.IsChecked = value.AllowContextInheritance.HasValue
+                        ? !value.AllowContextInheritance.Value : (bool?)null;
+                    _product.IsChecked = value.RequireProductMatch;
+                    _conditions.IsChecked = value.RequireConditions;
+                    _order.IsChecked = value.RequireOrderMatch;
+                    _image.IsChecked = value.RequireImageEvidence;
+                    _imageIds.Text = string.Join(Environment.NewLine, value.RequiredImageKnowledgeIds ?? new List<string>());
+                    _minSemantic.Text = value.MinSemanticScore.HasValue ? value.MinSemanticScore.Value.ToString("R", CultureInfo.InvariantCulture) : string.Empty;
+                    _minConfidence.Text = value.MinConfidence.HasValue ? value.MinConfidence.Value.ToString("R", CultureInfo.InvariantCulture) : string.Empty;
+                    _changed = false;
+                }
+                finally { _loading = false; }
+            }
+
+            internal KnowledgeV2RecordPolicy Read(bool replace)
+            {
+                if (!replace && !_changed) return _original;
+                var value = !replace && _original != null && _original.IsValid()
+                    ? KnowledgeV2RecordPolicy.Copy(_original) : KnowledgeV2RecordPolicy.GeneralDefault();
+                value.RequireManualReview = _manual.IsChecked;
+                value.AllowAutoDirectReply = _manual.IsChecked.HasValue
+                    ? !_manual.IsChecked.Value : (bool?)null;
+                value.AllowSemanticMatch = _exact.IsChecked.HasValue
+                    ? !_exact.IsChecked.Value : (bool?)null;
+                value.AllowContextInheritance = _noContext.IsChecked.HasValue
+                    ? !_noContext.IsChecked.Value : (bool?)null;
+                value.RequireProductMatch = _product.IsChecked;
+                value.RequireConditions = _conditions.IsChecked;
+                value.RequireOrderMatch = _order.IsChecked;
+                value.RequireImageEvidence = _image.IsChecked;
+                var imageIds = ReadImageIds();
+                value.RequiredImageKnowledgeIds = imageIds.Count == 0 ? null : imageIds;
+                double? score;
+                if (!TryScore(_minSemantic, out score)) throw new InvalidOperationException("Invalid semantic score");
+                value.MinSemanticScore = score;
+                if (!TryScore(_minConfidence, out score)) throw new InvalidOperationException("Invalid confidence score");
+                value.MinConfidence = score;
+                return value;
+            }
         }
 
         private static void AddBulkOption(ComboBox combo, string label, string value)

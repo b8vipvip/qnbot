@@ -52,3 +52,18 @@ def test_working_memory_resets_on_standalone_or_expired_turn_and_never_shares_em
     assert "current.Entities = (query.Entities ?? new List<string>()).OrderByDescending(KnowledgeEngineV2Semantics.IsProductEntity).Take(10).ToList()" in index
     assert "if (string.IsNullOrWhiteSpace(buyer)) return null;" in index
     assert "if (!sandbox && message.Length > 0)" in public
+
+def test_exact_overflow_prioritizes_compatible_numbers_before_record_id():
+    index = read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Index.cs")
+    exact = index.split("var applicableExact =", 1)[1].split("var exactIds =", 1)[0]
+    assert "HasCompatibleQuestionNumbers(snapshot.Records[i], query)" in exact
+    assert exact.index("HasCompatibleQuestionNumbers") < exact.index("ThenBy(i => snapshot.Records[i].Id")
+    assert "applicableExact.Take(exactReserve)" in index
+
+
+def test_equal_score_ranking_has_stable_record_id_tiebreak():
+    public = read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Public.cs")
+    rank = public.split("rankedMatches = candidates.Select", 1)[1].split(".ToList();", 1)[0]
+    assert "ThenByDescending(x => x.ConfidenceScore)" in rank
+    assert "ThenBy(x => x.Record.Id, StringComparer.Ordinal)" in rank
+    assert public.count("ThenBy(x => x.Record.Id, StringComparer.Ordinal)") >= 5

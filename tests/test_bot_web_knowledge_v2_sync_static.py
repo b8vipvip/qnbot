@@ -1,6 +1,8 @@
 from pathlib import Path
 
 import importlib.util
+import hashlib
+import json
 import sqlite3
 import threading
 from concurrent.futures import ThreadPoolExecutor
@@ -1601,3 +1603,114 @@ def test_knowledge_v2_uses_canonical_shop_id_helpers_with_legacy_sql_columns():
     assert 'INSERT INTO bot_knowledge_v2_tenants(shop_key,created_at,updated_at)' in source
     assert 'def _feedback_binding(conn, client_id, requested=None):' in source
     assert 'def _tenant_id_for_shop(conn, shop_key):' in source
+
+
+@pytest.mark.skipif(importlib.util.find_spec("fastapi") is None, reason="server dependencies are not installed")
+def test_strategy_history_sync_is_tenant_scoped_idempotent_and_cursor_paged(tmp_path):
+    module = _load_v2_cas_module(tmp_path)
+    device = "a" * 32
+    policy_json = json.dumps({"Version": 1, "Scope": "general", "StrategyScope": "shop_default", "StrategyTargetId": "", "MinConfidence": 0.7}, separators=(",", ":"))
+    row = {
+        "Id": "strategy-rule:1",
+        "RuleId": "strategy-rule",
+        "Scope": "shop_default",
+        "TargetId": "",
+        "Revision": 1,
+        "PolicyJson": policy_json,
+        "PolicyHash": hashlib.sha256(policy_json.encode("utf-8")).hexdigest(),
+        "Enabled": True,
+        "UpdatedBy": "ui-acceptance",
+        "UpdatedAtTicks": 638000000000000000,
+    }
+    model = module.KnowledgeV2StrategySyncInput
+    first = module.runtime_strategy_sync(model(device_id=device, rows=[row]), None, "shop-a")
+    assert first["rows"] == [row]
+    assert first["ack_ids"] == [row["Id"]]
+    assert first["cursor"] > 0
+
+    replay = module.runtime_strategy_sync(
+        model(epoch=first["epoch"], cursor=first["cursor"], device_id=device, rows=[row]),
+        None, "shop-a",
+    )
+    assert replay["rows"] == []
+    assert replay["ack_ids"] == [row["Id"]]
+
+    # A second client bound to the same ShopId must receive the first device's immutable history.
+    with module._cp.db() as conn:
+        conn.execute("INSERT OR IGNORE INTO client_tokens(id) VALUES(3)")
+        conn.execute("UPDATE bot_client_shop_binding SET shop_key='shop-a' WHERE client_id=2")
+        conn.execute("INSERT OR REPLACE INTO bot_client_shop_binding(client_id,shop_key) VALUES(3,'shop-b')")
+    module.bot_web_console._runtime_client = lambda request=None: {"id": 2}
+    second_device = module.runtime_strategy_sync(model(device_id="b" * 32), None, "shop-a")
+    assert second_device["rows"] == [row]
+    assert second_device["cursor"] == first["cursor"]
+
+    # A separately authorized tenant must not see another ShopId's strategy history.
+    module.bot_web_console._runtime_client = lambda request=None: {"id": 3}
+    other_shop = module.runtime_strategy_sync(model(device_id="d" * 32), None, "shop-b")
+    assert other_shop["rows"] == []
+
+
+@pytest.mark.skipif(importlib.util.find_spec("fastapi") is None, reason="server dependencies are not installed")
+def test_strategy_history_sync_rejects_hash_tampering_and_event_id_reuse(tmp_path):
+    from fastapi import HTTPException
+    module = _load_v2_cas_module(tmp_path)
+    device = "c" * 32
+    policy_json = '{"Version":1,"Scope":"general","StrategyScope":"shop_default","StrategyTargetId":"","MinConfidence":0.7}'
+    row = {
+        "Id": "strategy-rule:1", "RuleId": "strategy-rule", "Scope": "shop_default",
+        "TargetId": "", "Revision": 1, "PolicyJson": policy_json,
+        "PolicyHash": "0" * 64, "Enabled": True, "UpdatedBy": "ui-acceptance",
+        "UpdatedAtTicks": 638000000000000000,
+    }
+    model = module.KnowledgeV2StrategySyncInput
+    with pytest.raises(HTTPException) as invalid:
+        module.runtime_strategy_sync(model(device_id=device, rows=[row]), None, "shop-a")
+    assert invalid.value.status_code == 400
+
+    row["PolicyHash"] = hashlib.sha256(policy_json.encode("utf-8")).hexdigest()
+    module.runtime_strategy_sync(model(device_id=device, rows=[row]), None, "shop-a")
+    mismatched_scope = dict(row, PolicyJson='{"Version":1,"Scope":"general","StrategyScope":"product","StrategyTargetId":"123"}')
+    mismatched_scope["PolicyHash"] = hashlib.sha256(mismatched_scope["PolicyJson"].encode("utf-8")).hexdigest()
+    with pytest.raises(HTTPException) as scope_error:
+        module.runtime_strategy_sync(model(device_id=device, rows=[mismatched_scope]), None, "shop-a")
+    assert scope_error.value.status_code == 400
+    conflicting = dict(row, PolicyJson='{"Version":1,"Scope":"general","StrategyScope":"shop_default","StrategyTargetId":"","MinConfidence":0.8}')
+    conflicting["PolicyHash"] = hashlib.sha256(conflicting["PolicyJson"].encode("utf-8")).hexdigest()
+    with pytest.raises(HTTPException) as conflict:
+        module.runtime_strategy_sync(model(device_id=device, rows=[conflicting]), None, "shop-a")
+    assert conflict.value.status_code == 409
+
+
+def test_strategy_history_sync_contract_is_registered_and_shop_scoped():
+    source = read(SERVER)
+    assert "class KnowledgeV2StrategySyncInput(BaseModel):" in source
+    assert 'CREATE TABLE IF NOT EXISTS bot_knowledge_v2_tenant_strategy_history' in source
+    assert 'CREATE TABLE IF NOT EXISTS bot_knowledge_v2_tenant_strategy_receipts' in source
+    assert '@router.post("/api/runtime/v1/bot-web/knowledge-v2-strategy-sync")' in source
+    assert 'uuid.uuid5(uuid.UUID(hex=seed),f"strategy:{tenant_id}:{shop_key}")' in source
+    assert "hashlib.sha256(policy_json.encode(\"utf-8\")).hexdigest()!=policy_hash" in source
+
+
+def test_windows_strategy_history_sync_uses_tenant_endpoint_and_revision_conflict_guards():
+    repository = read(ROOT / "src/Bot/Knowledge/KnowledgeEngineV2.Repository.cs")
+    cloud = read(WINDOWS)
+    assert "BuildStrategySyncRequest" in repository
+    assert "ApplyStrategySyncResponse" in repository
+    assert "projectedRules" in repository
+    assert "row.Revision > current.Revision" in repository
+    assert "两个设备修改了同一策略版本，需先解决版本冲突" in repository
+    assert "KnowledgeV2StrategyRuleHistoryRow" in repository
+    assert '"/api/runtime/v1/bot-web/knowledge-v2-strategy-sync"' in cloud
+    assert "SyncStrategyHistoryOnce(shop, url, token, state)" in cloud
+    assert "KnowledgeEngineV2Repository.ApplyStrategySyncResponse" in cloud
+
+
+def test_strategy_sync_validates_policy_schema_and_reads_only_current_shop_history():
+    repository = read(ROOT / "src/Bot/Knowledge/KnowledgeEngineV2.Repository.cs")
+    assert "where ShopId = ?" in repository
+    assert "shop.ShopId, ackPrefix, epoch" in repository
+    assert "where ShopId = ? and not exists" in repository
+    assert "StrategyPolicySnapshotValid(row.PolicyJson, row.Scope, row.TargetId)" in repository
+    assert "policy.IsValid()" in repository
+    assert "policy.StrategyTargetId ?? string.Empty" in repository

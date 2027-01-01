@@ -313,7 +313,8 @@ namespace Bot.ChromeNs
                         imageEvidenceText,
                         conditionalAdviceEvidence.ImageDescription,
                         commerceAuthority.CommerceContext, conditionalAdviceEvidence.ImageOcrText,
-                        sourceObservedAt, originalBuyerMessage);
+                        sourceObservedAt, originalBuyerMessage, conditionalAdviceEvidence.ImageMessageKey,
+                        conditionalAdviceEvidence.ImageKnowledgeId);
                     string conditionalReason;
                     if (!ConditionalBusinessAdviceService.TryAuthorizeRefundSuggestion(
                         decision, conditionalAdviceEvidence, out conditionalReason))
@@ -322,7 +323,17 @@ namespace Bot.ChromeNs
                             + CommerceContextService.BuildPromptAddon(commerceAuthority.CommerceContext);
                         Log.Info("Knowledge Engine V2条件性售后建议未通过业务证据门禁，交给上下文AI处理: buyer="
                             + burst.BuyerNick + ", reason=" + conditionalReason);
-                        return KnowledgeV2RuntimeResult.Continue(conditionalPrompt);
+                        // Even when terminal order advice is not authorized, retain applicable V2 facts for the AI route.
+                        if (decision != null)
+                        {
+                            decision.CanDirectReply = false;
+                            decision.Answer = string.Empty;
+                            decision.SelectedMatch = null;
+                            decision.DirectReplyDecision = "blocked";
+                            decision.SafetyGateReason = conditionalReason;
+                        }
+                        conditionalPrompt += BuildContextPromptAddon(decision);
+                        return KnowledgeV2RuntimeResult.Continue(conditionalPrompt).WithContextDecision(decision);
                     }
                 }
                 else
@@ -421,6 +432,15 @@ namespace Bot.ChromeNs
                 + ", topAlias=" + (diagnosticTopMatch == null ? "0.00" : diagnosticTopMatch.AliasScore.ToString("0.00"))
                 + ", topEntity=" + (diagnosticTopMatch == null ? "0.00" : diagnosticTopMatch.EntityScore.ToString("0.00"))
                 + ", topConfidence=" + (diagnosticTopMatch == null ? "0.00" : diagnosticTopMatch.ConfidenceScore.ToString("0.00"))
+                + ", rawRecallCandidates=" + (decision == null ? -1 : decision.RawCandidateCount)
+                + ", budgetCandidates=" + (decision == null || decision.RawCandidateCount < 0 ? -1 : decision.CandidateCount)
+                + ", rankedCandidates=" + (decision == null ? -1 : decision.RankedCandidateCount)
+                + ", productionCandidates=" + (decision == null ? -1 : decision.ProductionCandidateCount)
+                + ", policyScopeRejected=" + (decision == null ? 0 : decision.PolicyScopeRejectedCount)
+                + ", policyScoreRejected=" + (decision == null ? 0 : decision.PolicyScoreRejectedCount)
+                + ", policyRejections=" + (decision == null ? string.Empty : decision.PolicyRejectionSummary ?? string.Empty)
+                + ", effectiveRecordPolicy=" + (decision == null ? string.Empty : decision.EffectiveRecordPolicy ?? string.Empty)
+                + ", riskGateSource=" + (decision == null ? string.Empty : decision.RiskGateSource ?? string.Empty)
                 + ", contextDependent=" + (decision == null ? "unknown" : decision.ContextDependent.ToString().ToLowerInvariant())
                 + ", workingMemoryReason=" + (decision == null ? string.Empty : decision.WorkingMemoryReason ?? string.Empty)
                 + ", handoffRuleHit=" + (decision == null || !decision.HandoffRuleHit.HasValue
@@ -1048,7 +1068,7 @@ namespace Bot.ChromeNs
             if (!KnowledgeEngineV2Service.IsEligibleContextMatch(match, query)
                 && !KnowledgeEngineV2Service.IsEligibleAiContextMatch(match, query))
                 return "typed_semantic_scope_gate";
-            if (match.ConfidenceScore < 0.68) return "confidence_below_0.68";
+            if (match.ConfidenceScore < KnowledgeV2RecordPolicy.EffectiveMinConfidence(match.Record.Policy, 0.68)) return "confidence_below_0.68";
             if (!KnowledgeEngineV2Service.IsRelatedPrerequisiteContextMatch(match, query))
             {
                 if (match.Score < 0.40) return "score_below_0.40";
@@ -1076,7 +1096,7 @@ namespace Bot.ChromeNs
                     && Bot.Knowledge.KnowledgeV2AuthorityPolicy.IsProductionApproved(match.Record)
                     && (KnowledgeEngineV2Service.IsEligibleContextMatch(match, decision.Query)
                         || KnowledgeEngineV2Service.IsEligibleAiContextMatch(match, decision.Query))
-                    && match.ConfidenceScore >= 0.68
+                    && match.ConfidenceScore >= KnowledgeV2RecordPolicy.EffectiveMinConfidence(match.Record.Policy, 0.68)
                     && (KnowledgeEngineV2Service.IsRelatedPrerequisiteContextMatch(match, decision.Query)
                         || (match.Score >= 0.40
                             && (match.Score >= 0.52
@@ -1174,6 +1194,25 @@ namespace Bot.ChromeNs
                     || string.Equals(committed.Status, "disabled", StringComparison.OrdinalIgnoreCase))
                     return false;
                 committed = KnowledgeV2AuthorityPolicy.NormalizeForRead(committed);
+                var policy = committed.Policy;
+                if (policy != null && (policy.RequireOrderMatch == true || policy.RequireImageEvidence == true))
+                {
+                    var query = decision.Query;
+                    if (query == null) return false;
+                    if (policy.RequireOrderMatch == true)
+                    {
+                        string itemId;
+                        if (!CommerceContextService.TryConfirmKnowledgePolicyOrder(shopKey, seller,
+                            query.PolicyEvidenceBuyer, query.PolicyCommerce, query.UserOriginal, out itemId)
+                            || !string.Equals(itemId, query.PolicyOrderItemId, StringComparison.Ordinal)) return false;
+                    }
+                    if (policy.RequireImageEvidence == true
+                        && !ConditionalBusinessAdviceService.TryConfirmKnowledgePolicyImage(shopKey, seller,
+                            query.PolicyEvidenceBuyer, query.PolicyImageMessageKey, query.PolicyVerifiedImageId))
+                        return false;
+                    string reason;
+                    if (!KnowledgeV2RecordPolicy.AllowsAutomaticUse(committed, query, out reason)) return false;
+                }
                 return KnowledgeV2AuthorityPolicy.IsProductionApproved(committed)
                     && !ShopReceptionPolicy.IsQuarantined(seller, committed.Id, committed.Title, committed.Answer)
                     && string.Equals(KnowledgeEngineV2Repository.EditorRecordFingerprint(record),

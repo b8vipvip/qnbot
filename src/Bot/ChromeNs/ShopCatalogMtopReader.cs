@@ -306,8 +306,20 @@ namespace Bot.ChromeNs
                 ItemId = id,
                 Title = Short(title, 260),
                 Url = Short(Value(Read(value, "itemUrl", "auctionUrl", "url", "link")), 800),
+                CategoryId = NormalizeCategoryId(Value(Read(value,
+                    "categoryId", "category_id", "leafCategoryId", "leaf_category_id", "catId", "cat_id"))),
                 Status = Short(Value(Read(value, "approveStatus", "itemStatus", "status")), 80)
             };
+        }
+
+        private static string NormalizeCategoryId(string value)
+        {
+            value = (value ?? string.Empty).Trim();
+            // Category IDs are opaque catalog identifiers, but this seller API
+            // currently exposes them as decimal IDs. Reject labels and composite
+            // values rather than guessing from a category path or display name.
+            return value.Length > 0 && value.Length <= 20 && value.All(char.IsDigit)
+                && value.Any(x => x != '0') ? value : string.Empty;
         }
 
         private static string Value(JToken token)

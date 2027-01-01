@@ -18,6 +18,12 @@ namespace Bot.Knowledge
 {
     internal static class KnowledgeEngineV2Repository
     {
+        // Distinguish a genuine divergent immutable revision from transport/data errors.
+        internal sealed class StrategySyncConflictException : InvalidOperationException
+        {
+            internal StrategySyncConflictException(string message) : base(message) { }
+        }
+
         private sealed class RepositoryState
         {
             public readonly object Sync = new object();
@@ -521,7 +527,7 @@ namespace Bot.Knowledge
         internal static string AtomicApplicabilitySignature(KnowledgeV2Record record)
         {
             if (record == null) return "";
-            return AtomicHash(JsonConvert.SerializeObject(new
+            var signature = JsonConvert.SerializeObject(new
             {
                 record.Id, record.Title, record.Type, record.Subject, record.Intent, record.Predicate,
                 record.Entities, record.Aliases, record.Conditions, record.RequiredContext, record.Exclusions,
@@ -529,7 +535,10 @@ namespace Bot.Knowledge
                 record.EvidenceOrderRefs, record.RiskLevel, record.SourceId, record.SourceType,
                 record.Authority, record.Confidence,
                 record.Enabled, record.Status
-            }, Formatting.None));
+            }, Formatting.None);
+            if (record.Policy != null)
+                signature += "|policy=" + KnowledgeV2PolicyJson.Serialize(record.Policy);
+            return AtomicHash(signature);
         }
 
         // Explicitly restoring a historical value is a new operator correction,
@@ -986,6 +995,18 @@ namespace Bot.Knowledge
         internal static bool TryUpdateEditorRecords(string seller, IDictionary<string, string> expected,
             string type, string riskLevel, string status = null)
         {
+            return TryUpdateEditorRecordsCore(seller, expected, type, riskLevel, status, null);
+        }
+
+        internal static bool TryUpdateEditorRecordPolicies(string seller, IDictionary<string, string> expected,
+            KnowledgeV2RecordPolicy policy)
+        {
+            return policy != null && TryUpdateEditorRecordsCore(seller, expected, "", "", null, policy);
+        }
+
+        private static bool TryUpdateEditorRecordsCore(string seller, IDictionary<string, string> expected,
+            string type, string riskLevel, string status, KnowledgeV2RecordPolicy policy)
+        {
             if (expected == null || expected.Count == 0) return false;
             type = (type ?? string.Empty).Trim();
             riskLevel = (riskLevel ?? string.Empty).Trim().ToLowerInvariant();
@@ -997,7 +1018,8 @@ namespace Bot.Knowledge
             }, StringComparer.Ordinal);
             var allowedRisks = new HashSet<string>(new[] { "normal", "low", "medium", "high", "critical" }, StringComparer.Ordinal);
             var allowedStatuses = new HashSet<string>(new[] { "active", "disabled" }, StringComparer.Ordinal);
-            if (type.Length == 0 && riskLevel.Length == 0 && status.Length == 0) return false;
+            if (type.Length == 0 && riskLevel.Length == 0 && status.Length == 0 && policy == null) return false;
+            if (policy != null && !policy.IsValid()) return false;
             if (type.Length > 0 && !allowedTypes.Contains(type)) return false;
             if (riskLevel.Length > 0 && !allowedRisks.Contains(riskLevel)) return false;
             if (status.Length > 0 && !allowedStatuses.Contains(status)) return false;
@@ -1041,6 +1063,7 @@ namespace Bot.Knowledge
                         record.Type = "business_fact";
                     if (type.Length > 0) record.Type = type;
                     if (riskLevel.Length > 0) record.RiskLevel = riskLevel;
+                    if (policy != null) record.Policy = KnowledgeV2RecordPolicy.Copy(policy);
                     if (status == "active")
                     {
                         record.Enabled = true;
@@ -2497,7 +2520,6 @@ namespace Bot.Knowledge
                     || string.Equals(snapshot.Status, "disabled", StringComparison.OrdinalIgnoreCase)
                     || string.Equals(snapshot.Status, "deleted", StringComparison.OrdinalIgnoreCase)))
                     continue;
-
                 if (!string.IsNullOrWhiteSpace(snapshot.SourceId))
                     index.SourceIds.Add(snapshot.SourceId);
                 foreach (var variant in new[] { snapshot.Title }
@@ -3421,6 +3443,145 @@ namespace Bot.Knowledge
         // A received revision can supply provenance to a current projection
         // only if its committed snapshot exactly matches the local parent.
         // Do not replay it onto the active corpus or revive compacted history.
+        private static bool StrategyPolicySnapshotValid(string json, string scope, string targetId)
+        {
+            var policy = KnowledgeV2PolicyJson.Deserialize(json);
+            return policy != null && policy.IsValid()
+                && string.Equals(string.IsNullOrEmpty(policy.StrategyScope) ? "shop_default" : policy.StrategyScope,
+                    scope, StringComparison.Ordinal)
+                && string.Equals(policy.StrategyTargetId ?? string.Empty, targetId ?? string.Empty, StringComparison.Ordinal);
+        }
+
+        private static string StrategySyncCheckpointKey(string scope)
+        {
+            return "strategy_sync:" + AtomicHash(scope ?? string.Empty);
+        }
+
+        internal static JObject BuildStrategySyncRequest(string seller, string scope)
+        {
+            var shop = ResolveShopRequired(seller);
+            var state = GetState(shop);
+            EnsureSchemaInitialized(state);
+            lock (state.Sync)
+            {
+                var key = StrategySyncCheckpointKey(scope);
+                var meta = state.Db.ReadOneRecordStrict<KnowledgeV2MetaRow>(x => x.Key == key);
+                var checkpoint = meta == null ? new JObject() : JObject.Parse(meta.Value);
+                var epoch = (string)checkpoint["epoch"] ?? string.Empty;
+                var ackPrefix = key + ":ack:";
+                var rows = state.Db.Select(typeof(KnowledgeV2StrategyRuleHistoryRow),
+                    "where ShopId = ? and not exists (select 1 from KnowledgeV2MetaRow m where m.Key = ? || KnowledgeV2StrategyRuleHistoryRow.Id and m.Value = ?) order by Id limit 20",
+                    shop.ShopId, ackPrefix, epoch).OfType<KnowledgeV2StrategyRuleHistoryRow>().ToList();
+                return new JObject
+                {
+                    ["epoch"] = epoch,
+                    ["cursor"] = Math.Max(0L, checkpoint.Value<long?>("cursor") ?? 0L),
+                    ["rows"] = JArray.FromObject(rows.Select(row => new
+                    {
+                        row.Id, row.RuleId, row.Scope, row.TargetId, row.Revision,
+                        row.PolicyJson, row.PolicyHash, row.Enabled, row.UpdatedBy, row.UpdatedAtTicks
+                    }))
+                };
+            }
+        }
+
+        internal static bool ApplyStrategySyncResponse(string seller, string scope, JObject request, JObject response)
+        {
+            var shop = ResolveShopRequired(seller);
+            var state = GetState(shop);
+            EnsureSchemaInitialized(state);
+            lock (state.Sync)
+            {
+                var epoch = (string)response["epoch"];
+                var cursor = response.Value<long?>("cursor");
+                var incoming = response["rows"] as JArray;
+                var ack = response["ack_ids"] as JArray;
+                var uploaded = request["rows"] as JArray;
+                var resetRequired = response.Value<bool?>("reset_required") == true;
+                if (string.IsNullOrWhiteSpace(epoch) || !cursor.HasValue || cursor.Value < 0
+                    || incoming == null || incoming.Count > 20 || ack == null || uploaded == null
+                    || !new HashSet<string>(ack.Values<string>(), StringComparer.Ordinal)
+                        .SetEquals(uploaded.Select(x => (string)x["Id"])))
+                    throw new InvalidDataException("策略同步响应或确认凭证无效");
+
+                var key = StrategySyncCheckpointKey(scope);
+                var meta = state.Db.ReadOneRecordStrict<KnowledgeV2MetaRow>(x => x.Key == key);
+                var currentCheckpoint = meta == null ? new JObject() : JObject.Parse(meta.Value);
+                if (!string.Equals((string)currentCheckpoint["epoch"] ?? "", (string)request["epoch"] ?? "", StringComparison.Ordinal)
+                    || (currentCheckpoint.Value<long?>("cursor") ?? 0L) != (request.Value<long?>("cursor") ?? 0L))
+                    throw new InvalidDataException("策略同步请求已过期，请重新获取检查点");
+                if (resetRequired && ((string)request["epoch"] != epoch
+                    || (request.Value<long?>("cursor") ?? 0L) <= 0L))
+                    throw new InvalidDataException("策略同步重置凭证无效");
+                if (!resetRequired && (string)request["epoch"] == epoch
+                    && cursor.Value < (request.Value<long?>("cursor") ?? 0L))
+                    throw new InvalidDataException("策略同步游标不能倒退");
+
+                var writes = new List<object>();
+                var confirmedIds = new HashSet<string>(ack.Values<string>(), StringComparer.Ordinal);
+                var receivedIds = new HashSet<string>(StringComparer.Ordinal);
+                var projectedRules = new Dictionary<string, KnowledgeV2StrategyRuleRow>(StringComparer.Ordinal);
+                foreach (var token in incoming)
+                {
+                    var row = token.ToObject<KnowledgeV2StrategyRuleHistoryRow>();
+                    if (row == null || string.IsNullOrWhiteSpace(row.Id) || string.IsNullOrWhiteSpace(row.RuleId)
+                        || row.Revision <= 0 || row.UpdatedAtTicks <= 0 || row.UpdatedAtTicks > DateTime.MaxValue.Ticks
+                        || row.PolicyJson == null || !string.Equals(row.PolicyHash, AtomicHash(row.PolicyJson), StringComparison.Ordinal)
+                        || !StrategyPolicySnapshotValid(row.PolicyJson, row.Scope, row.TargetId)
+                        || (row.Scope != "shop_default" && row.Scope != "product" && row.Scope != "category")
+                        || (row.Scope == "shop_default" ? !string.IsNullOrEmpty(row.TargetId)
+                            : string.IsNullOrWhiteSpace(row.TargetId) || row.TargetId.Length > 160)
+                        || !string.Equals(row.Id, row.RuleId + ":" + row.Revision.ToString(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal))
+                        throw new InvalidDataException("远端策略历史记录无效");
+                    if (!receivedIds.Add(row.Id))
+                        throw new InvalidDataException("远端策略历史ID重复");
+                    row.ShopId = shop.ShopId;
+                    var prior = state.Db.ReadOneRecordStrict<KnowledgeV2StrategyRuleHistoryRow>(x => x.Id == row.Id);
+                    if (prior != null && !JToken.DeepEquals(JObject.FromObject(prior), JObject.FromObject(row)))
+                        throw new StrategySyncConflictException("同一策略历史ID内容冲突");
+                    if (prior == null) writes.Add(row);
+
+                    KnowledgeV2StrategyRuleRow current;
+                    if (!projectedRules.TryGetValue(row.RuleId, out current))
+                        current = state.Db.ReadOneRecordStrict<KnowledgeV2StrategyRuleRow>(x => x.Id == row.RuleId);
+                    if (current != null && !string.Equals(current.ShopId, shop.ShopId, StringComparison.Ordinal))
+                        throw new InvalidDataException("远端策略主键与当前店铺不一致");
+                    if (current != null && current.Revision == row.Revision
+                        && !string.Equals(current.PolicyHash, row.PolicyHash, StringComparison.Ordinal))
+                        throw new StrategySyncConflictException("两个设备修改了同一策略版本，需先解决版本冲突");
+                    if (current == null || row.Revision > current.Revision)
+                    {
+                        projectedRules[row.RuleId] = new KnowledgeV2StrategyRuleRow
+                        {
+                            Id = row.RuleId, ShopId = shop.ShopId, Scope = row.Scope, TargetId = row.TargetId,
+                            Revision = row.Revision, PolicyJson = row.PolicyJson, PolicyHash = row.PolicyHash,
+                            Enabled = row.Enabled, UpdatedBy = row.UpdatedBy, UpdatedAtTicks = row.UpdatedAtTicks
+                        };
+                    }
+                    confirmedIds.Add(row.Id);
+                }
+                foreach (var projected in projectedRules.Values) writes.Add(projected);
+                foreach (var id in confirmedIds)
+                    writes.Add(new KnowledgeV2MetaRow { Key = key + ":ack:" + id, Value = epoch });
+                writes.Add(new KnowledgeV2MetaRow
+                {
+                    Key = key,
+                    Value = new JObject { ["epoch"] = epoch, ["cursor"] = cursor.Value }.ToString(Formatting.None)
+                });
+                if (resetRequired)
+                {
+                    var prefix = key + ":ack:";
+                    state.Db.RunInTransaction(conn =>
+                    {
+                        conn.Execute("delete from KnowledgeV2MetaRow where substr(Key,1,?) = ?", prefix.Length, prefix);
+                        foreach (var item in writes) conn.InsertOrReplace(item);
+                    });
+                }
+                else state.Db.SaveRecordsInTransaction(writes);
+                return resetRequired || response.Value<bool?>("has_more") == true || uploaded.Count > 0 || incoming.Count > 0;
+            }
+        }
+
         private static void AppendRevisionAtomicProjection(SQLiteHelper db, KnowledgeV2ManualEditRevisionRow revision,
             List<object> writes, HashSet<string> projected)
         {
@@ -4149,7 +4310,7 @@ internal static int DisableKnowledgeByWithdrawnImageEvidence(
                 replacementRows.Add(new KnowledgeV2MetaRow
                 {
                     Key = "schema_version",
-                    Value = KnowledgeEngineV2Constants.SchemaVersion.ToString()
+                    Value = KnowledgeEngineV2Constants.DatabaseSchemaVersion.ToString()
                 });
                 // Full-package imports are destructive replacements too. Keep the old
                 // corpus visible until every imported row and its schema marker commit.
@@ -4163,8 +4324,8 @@ internal static int DisableKnowledgeByWithdrawnImageEvidence(
 
         internal static string ComputeCloudSyncFingerprint(IEnumerable<KnowledgeV2Record> records)
         {
-            var projection=(records??Enumerable.Empty<KnowledgeV2Record>())
-                .Where(x=>x!=null)
+            var source=(records??Enumerable.Empty<KnowledgeV2Record>()).Where(x=>x!=null).ToList();
+            var projection=source
                 .Select(x=>new
                 {
                     Id=x.Id??string.Empty,
@@ -4200,6 +4361,13 @@ internal static int DisableKnowledgeByWithdrawnImageEvidence(
             // The FAQ content hash intentionally removes punctuation, whitespace and case.
             // CAS must compare lossless persisted data, including IDs, conditions and exact answers.
             var json = JsonConvert.SerializeObject(projection, Formatting.None);
+            // Preserve the exact legacy hash for records without a configured
+            // policy. Include a deterministic, ID-bound sidecar only when needed.
+            var policies = source.Where(x => x.Policy != null)
+                .OrderBy(x => x.Id ?? string.Empty, StringComparer.Ordinal)
+                .Select(x => new { Id = x.Id ?? string.Empty, Policy = x.Policy }).ToList();
+            if (policies.Count != 0)
+                json += "\n" + JsonConvert.SerializeObject(policies, Formatting.None);
             using (var sha = SHA256.Create())
             {
                 return BitConverter.ToString(sha.ComputeHash(Encoding.UTF8.GetBytes(json)))
@@ -4318,7 +4486,7 @@ internal static int DisableKnowledgeByWithdrawnImageEvidence(
                 replacementRows.Add(new KnowledgeV2MetaRow
                 {
                     Key = "schema_version",
-                    Value = KnowledgeEngineV2Constants.SchemaVersion.ToString()
+                    Value = KnowledgeEngineV2Constants.DatabaseSchemaVersion.ToString()
                 });
                 var receipt = RemoteMutationReceipt(operationReceipt, "conflict_resolve");
                 if (receipt != null) replacementRows.Add(receipt);
@@ -4466,7 +4634,9 @@ internal static int DisableKnowledgeByWithdrawnImageEvidence(
                     typeof(KnowledgeV2RecordRow),
                     typeof(KnowledgeV2MetaRow),
                     typeof(KnowledgeV2ManualEditRevisionRow),
-                    typeof(KnowledgeV2AtomicFactRow)
+                    typeof(KnowledgeV2AtomicFactRow),
+                    typeof(KnowledgeV2StrategyRuleRow),
+                    typeof(KnowledgeV2StrategyRuleHistoryRow)
                 })
                 {
                     ExternalOperationLock = state.Sync
@@ -4481,29 +4651,31 @@ internal static int DisableKnowledgeByWithdrawnImageEvidence(
             lock (state.Sync)
             {
                 EnsureEvidenceColumns(state);
+                EnsurePolicyColumn(state);
                 state.Db.Execute("create index if not exists IX_KnowledgeV2ManualEditRevision_KnowledgeOrder on KnowledgeV2ManualEditRevisionRow(KnowledgeId,CreatedAtTicks,Id)");
+                state.Db.Execute("create index if not exists IX_KnowledgeV2StrategyRule_ShopScope on KnowledgeV2StrategyRuleRow(ShopId,Scope,TargetId,Enabled)");
+                state.Db.Execute("create index if not exists IX_KnowledgeV2StrategyRuleHistory_ShopRuleRevision on KnowledgeV2StrategyRuleHistoryRow(ShopId,RuleId,Revision)");
                 var schema = state.Db.ReadOneRecordStrict<KnowledgeV2MetaRow>(x => x.Key == "schema_version");
                 if (schema != null)
                 {
                     int currentVersion;
                     if (!int.TryParse(schema.Value, out currentVersion) || currentVersion < 1)
                         throw new InvalidOperationException("Knowledge V2 schema_version 损坏，已停止写入以避免覆盖未知数据。");
-                    if (currentVersion > KnowledgeEngineV2Constants.SchemaVersion)
+                    if (currentVersion > KnowledgeEngineV2Constants.DatabaseSchemaVersion)
                         throw new InvalidOperationException("当前客户端不支持更高版本的 Knowledge V2 数据库，请先升级客户端。");
-                    if (currentVersion == KnowledgeEngineV2Constants.SchemaVersion)
+                    if (currentVersion == KnowledgeEngineV2Constants.DatabaseSchemaVersion)
                     {
                         EnsureV2CandidateStatesNormalized(state);
                         return;
                     }
                 }
-
                 // Knowledge Engine V2 is the only knowledge store. A new or older V2
                 // database is initialized/upgraded in place; no external FAQ store,
                 // legacy DTO, migration, mirror or fallback is read here.
                 state.Db.SaveOneRecord(new KnowledgeV2MetaRow
                 {
                     Key = "schema_version",
-                    Value = KnowledgeEngineV2Constants.SchemaVersion.ToString()
+                    Value = KnowledgeEngineV2Constants.DatabaseSchemaVersion.ToString()
                 });
                 EnsureV2CandidateStatesNormalized(state);
             }
@@ -4528,6 +4700,390 @@ internal static int DisableKnowledgeByWithdrawnImageEvidence(
                         throw;
                 }
             }
+        }
+
+
+        private static void EnsurePolicyColumn(RepositoryState state)
+        {
+            try { state.Db.Execute("alter table KnowledgeV2RecordRow add column PolicyJson text"); }
+            catch (Exception ex)
+            {
+                if ((ex.Message ?? string.Empty).IndexOf("duplicate column name", StringComparison.OrdinalIgnoreCase) < 0)
+                    throw;
+            }
+        }
+
+        internal static KnowledgeV2ResolvedStrategy ResolveStrategyForRecord(
+            string seller, KnowledgeV2Record record, KnowledgeV2Query query)
+        {
+            if (record == null) throw new ArgumentNullException("record");
+            var shop = ResolveShopRequired(seller);
+            if (shop == null || !shop.HasStableSellerId || string.IsNullOrWhiteSpace(shop.ShopId))
+                return new KnowledgeV2ResolvedStrategy
+                {
+                    IsValid = false, RejectionReason = "策略解析缺少稳定 ShopId"
+                };
+
+            if (query != null && !string.IsNullOrWhiteSpace(query.StrategyRulesLoadError))
+                return new KnowledgeV2ResolvedStrategy
+                {
+                    IsValid = false, RejectionReason = "店铺策略读取失败，拒绝使用默认策略"
+                };
+            var productIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var categoryIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var id in record.ProductIds ?? new List<string>())
+                if (!string.IsNullOrWhiteSpace(id)) productIds.Add(id.Trim());
+            foreach (var entity in (record.Entities ?? new List<string>())
+                .Concat(query == null ? Enumerable.Empty<string>() : (query.Entities ?? new List<string>())))
+            {
+                if (string.IsNullOrWhiteSpace(entity)) continue;
+                if (entity.StartsWith("product:", StringComparison.OrdinalIgnoreCase))
+                    productIds.Add(entity.Substring("product:".Length).Trim());
+                else if (entity.StartsWith("category:", StringComparison.OrdinalIgnoreCase))
+                    categoryIds.Add(entity.Substring("category:".Length).Trim());
+            }
+
+            var rules = query == null ? null : query.StrategyRules;
+            if (rules == null)
+                return new KnowledgeV2ResolvedStrategy
+                {
+                    IsValid = false, RejectionReason = "当前决策未加载店铺策略快照"
+                };
+
+            var resolved = KnowledgeV2StrategyResolver.Resolve(
+                shop.ShopId, record.Policy, productIds, categoryIds, rules);
+            return resolved;
+        }
+
+        // Strategy rules are stored in the same ShopId-scoped database as the
+        // corpus, but in their own table so rule edits never rewrite knowledge rows.
+        internal static List<KnowledgeV2StrategyRule> LoadStrategyRules(string seller)
+        {
+            var shop = ResolveShopRequired(seller);
+            if (shop == null || !shop.HasStableSellerId || string.IsNullOrWhiteSpace(shop.ShopId))
+                throw new InvalidOperationException("策略读取缺少稳定 ShopId，已拒绝跨店访问。");
+            var state = GetState(shop);
+            EnsureSchemaInitialized(state);
+            lock (state.Sync)
+            {
+                return state.Db.ReadTableStrict<KnowledgeV2StrategyRuleRow>()
+                    .Where(x => x != null && x.Enabled
+                        && string.Equals(x.ShopId, shop.ShopId, StringComparison.Ordinal))
+                    .Select(x =>
+                    {
+                        var policy = KnowledgeV2PolicyJson.Deserialize(x.PolicyJson);
+                        if (string.IsNullOrWhiteSpace(x.PolicyHash)
+                            || !string.Equals(x.PolicyHash, AtomicHash(x.PolicyJson ?? string.Empty), StringComparison.Ordinal))
+                            policy = new KnowledgeV2RecordPolicy { Version = -1, RequireManualReview = true };
+                        return new KnowledgeV2StrategyRule
+                        {
+                            ShopId = x.ShopId, Scope = x.Scope, TargetId = x.TargetId,
+                            Revision = x.Revision, Enabled = true, Policy = policy
+                        };
+                    }).ToList();
+            }
+        }
+
+
+        // Management-only view includes disabled tombstones so operators can
+        // inspect and re-enable them. Runtime decisions must use LoadStrategyRules.
+        internal static List<KnowledgeV2StrategyRule> LoadStrategyRulesForManagement(string seller)
+        {
+            var shop = ResolveShopRequired(seller);
+            if (shop == null || !shop.HasStableSellerId || string.IsNullOrWhiteSpace(shop.ShopId))
+                throw new InvalidOperationException("策略管理读取缺少稳定 ShopId，已拒绝跨店访问。");
+            var state = GetState(shop);
+            EnsureSchemaInitialized(state);
+            lock (state.Sync)
+            {
+                return state.Db.ReadTableStrict<KnowledgeV2StrategyRuleRow>()
+                    .Where(x => x != null && string.Equals(x.ShopId, shop.ShopId, StringComparison.Ordinal))
+                    .Select(x =>
+                    {
+                        var policy = KnowledgeV2PolicyJson.Deserialize(x.PolicyJson);
+                        if (string.IsNullOrWhiteSpace(x.PolicyHash)
+                            || !string.Equals(x.PolicyHash, AtomicHash(x.PolicyJson ?? string.Empty), StringComparison.Ordinal))
+                            policy = new KnowledgeV2RecordPolicy { Version = -1, RequireManualReview = true };
+                        return new KnowledgeV2StrategyRule
+                        {
+                            ShopId = x.ShopId, Scope = x.Scope, TargetId = x.TargetId,
+                            Revision = x.Revision, Enabled = x.Enabled, Policy = policy
+                        };
+                    }).ToList();
+            }
+        }
+
+        // Immutable, shop-isolated strategy history. Runtime reads never consult this table.
+        internal static List<KnowledgeV2StrategyRuleHistoryRow> LoadStrategyRuleHistory(string seller, string scope, string targetId)
+        {
+            var shop = ResolveShopRequired(seller);
+            if (shop == null || !shop.HasStableSellerId || string.IsNullOrWhiteSpace(shop.ShopId))
+                throw new InvalidOperationException("策略历史读取缺少稳定 ShopId，已拒绝跨店访问。");
+            scope = (scope ?? string.Empty).Trim();
+            targetId = (targetId ?? string.Empty).Trim();
+            var ruleId = AtomicHash(shop.ShopId + "|" + scope + "|" + targetId);
+            var state = GetState(shop);
+            EnsureSchemaInitialized(state);
+            lock (state.Sync)
+            {
+                return state.Db.ReadTableStrict<KnowledgeV2StrategyRuleHistoryRow>()
+                    .Where(x => x != null && string.Equals(x.ShopId, shop.ShopId, StringComparison.Ordinal)
+                        && string.Equals(x.RuleId, ruleId, StringComparison.Ordinal))
+                    .OrderByDescending(x => x.Revision)
+                    .Take(100)
+                    .ToList();
+            }
+        }
+
+        internal static bool TryRestoreStrategyRuleRevision(
+            string seller, string scope, string targetId, long sourceRevision, long expectedCurrentRevision,
+            string operatorReference, out long newRevision, out string reason)
+        {
+            newRevision = 0;
+            reason = string.Empty;
+            var shop = ResolveShopRequired(seller);
+            if (shop == null || !shop.HasStableSellerId || string.IsNullOrWhiteSpace(shop.ShopId))
+            { reason = "缺少稳定 ShopId"; return false; }
+            var ruleId = AtomicHash(shop.ShopId + "|" + (scope ?? string.Empty).Trim() + "|" + (targetId ?? string.Empty).Trim());
+            var state = GetState(shop);
+            EnsureSchemaInitialized(state);
+            KnowledgeV2StrategyRuleHistoryRow snapshot;
+            lock (state.Sync)
+            {
+                snapshot = state.Db.ReadTableStrict<KnowledgeV2StrategyRuleHistoryRow>()
+                    .FirstOrDefault(x => x != null && string.Equals(x.ShopId, shop.ShopId, StringComparison.Ordinal)
+                        && string.Equals(x.RuleId, ruleId, StringComparison.Ordinal) && x.Revision == sourceRevision);
+            }
+            if (snapshot == null || string.IsNullOrWhiteSpace(snapshot.PolicyJson)
+                || string.IsNullOrWhiteSpace(snapshot.PolicyHash)
+                || !string.Equals(snapshot.PolicyHash, AtomicHash(snapshot.PolicyJson), StringComparison.Ordinal))
+            { reason = "历史策略快照不存在或完整性校验失败"; return false; }
+            var policy = KnowledgeV2PolicyJson.Deserialize(snapshot.PolicyJson);
+            if (policy == null || !policy.IsValid())
+            { reason = "历史策略内容无效，拒绝回滚"; return false; }
+            return TrySaveStrategyRule(seller, snapshot.Scope, snapshot.TargetId, policy,
+                expectedCurrentRevision, operatorReference, snapshot.Enabled, out newRevision, out reason);
+        }
+
+        // Resolve an unsaved editor draft against the current enabled shop rules.
+        // This is read-only: it never writes a revision or changes the runtime snapshot.
+        internal static KnowledgeV2ResolvedStrategy PreviewStrategyRule(
+            string seller, string scope, string targetId, KnowledgeV2RecordPolicy draft, bool enabled)
+        {
+            var shop = ResolveShopRequired(seller);
+            if (shop == null || !shop.HasStableSellerId || string.IsNullOrWhiteSpace(shop.ShopId))
+                return new KnowledgeV2ResolvedStrategy { IsValid = false, RejectionReason = "预览缺少稳定 ShopId" };
+            scope = (scope ?? string.Empty).Trim();
+            targetId = (targetId ?? string.Empty).Trim();
+            if (scope != "shop_default" && scope != "product" && scope != "category")
+                return new KnowledgeV2ResolvedStrategy { IsValid = false, RejectionReason = "不支持的策略范围" };
+            if ((scope == "shop_default" && targetId.Length != 0)
+                || (scope != "shop_default" && targetId.Length == 0))
+                return new KnowledgeV2ResolvedStrategy { IsValid = false, RejectionReason = "策略目标 ID 无效" };
+
+            var rules = LoadStrategyRules(seller);
+            rules.RemoveAll(x => x != null && string.Equals(x.Scope, scope, StringComparison.Ordinal)
+                && string.Equals(x.TargetId ?? string.Empty, targetId, StringComparison.Ordinal));
+            if (enabled)
+            {
+                if (draft == null || !draft.IsValid())
+                    return new KnowledgeV2ResolvedStrategy { IsValid = false, RejectionReason = "当前编辑的策略内容无效" };
+                rules.Add(new KnowledgeV2StrategyRule
+                {
+                    ShopId = shop.ShopId, Scope = scope, TargetId = targetId,
+                    Revision = 1, Enabled = true, Policy = draft
+                });
+            }
+            var productIds = scope == "product" && enabled ? new[] { targetId } : Enumerable.Empty<string>();
+            var categoryIds = scope == "category" && enabled ? new[] { targetId } : Enumerable.Empty<string>();
+            return KnowledgeV2StrategyResolver.Resolve(shop.ShopId, null, productIds, categoryIds, rules);
+        }
+
+        // expectedRevision is the caller's last observed revision (zero for create).
+        // A stale editor cannot overwrite a newer policy; disabling is a revisioned
+        // tombstone so history and rollback remain possible.
+        internal static bool TrySaveStrategyRule(
+            string seller, string scope, string targetId, KnowledgeV2RecordPolicy policy,
+            long expectedRevision, string operatorReference, bool enabled,
+            out long newRevision, out string reason)
+        {
+            newRevision = 0;
+            reason = string.Empty;
+            var shop = ResolveShopRequired(seller);
+            if (shop == null || !shop.HasStableSellerId || string.IsNullOrWhiteSpace(shop.ShopId))
+            { reason = "缺少稳定 ShopId"; return false; }
+            scope = (scope ?? string.Empty).Trim();
+            targetId = (targetId ?? string.Empty).Trim();
+            if (scope != "shop_default" && scope != "product" && scope != "category")
+            { reason = "不支持的策略范围"; return false; }
+            if ((scope == "shop_default" && targetId.Length != 0)
+                || (scope != "shop_default" && (targetId.Length == 0 || targetId.Length > 160)))
+            { reason = "策略目标标识无效"; return false; }
+            if (expectedRevision < 0 || string.IsNullOrWhiteSpace(operatorReference)
+                || operatorReference.Length > 160)
+            { reason = "缺少有效的版本号或操作审计标识"; return false; }
+            if (policy != null && (!policy.IsValid()
+                || !string.Equals(string.IsNullOrEmpty(policy.StrategyScope) ? "shop_default" : policy.StrategyScope,
+                    scope, StringComparison.Ordinal)
+                || !string.Equals(policy.StrategyTargetId ?? string.Empty, targetId, StringComparison.Ordinal)))
+            { reason = "策略内容无效或范围标识不一致"; return false; }
+            if (enabled && policy == null)
+            { reason = "启用策略必须提供有效策略内容"; return false; }
+
+            var id = AtomicHash(shop.ShopId + "|" + scope + "|" + targetId);
+            var state = GetState(shop);
+            EnsureSchemaInitialized(state);
+            lock (state.Sync)
+            {
+                var current = state.Db.ReadOneRecordStrict<KnowledgeV2StrategyRuleRow>(x => x.Id == id);
+                if (current != null)
+                {
+                    if (!string.Equals(current.ShopId, shop.ShopId, StringComparison.Ordinal)
+                        || !string.Equals(current.Scope, scope, StringComparison.Ordinal)
+                        || !string.Equals(current.TargetId ?? string.Empty, targetId, StringComparison.Ordinal))
+                    { reason = "策略主键与店铺/范围不一致"; return false; }
+                    if (current.Revision <= 0 || string.IsNullOrWhiteSpace(current.PolicyHash)
+                        || !string.Equals(current.PolicyHash, AtomicHash(current.PolicyJson ?? string.Empty), StringComparison.Ordinal))
+                    { reason = "现有策略版本或完整性校验失败，拒绝覆盖"; return false; }
+                }
+                var actualRevision = current == null ? 0 : current.Revision;
+                if (actualRevision != expectedRevision)
+                { reason = "策略版本已变化，请重新加载后再保存"; return false; }
+
+                var json = policy != null ? KnowledgeV2PolicyJson.Serialize(policy) : current == null ? null : current.PolicyJson;
+                if (string.IsNullOrWhiteSpace(json))
+                { reason = "策略序列化失败或缺少可保留的策略快照"; return false; }
+                var next = new KnowledgeV2StrategyRuleRow
+                {
+                    Id = id, ShopId = shop.ShopId, Scope = scope, TargetId = targetId,
+                    Revision = actualRevision + 1, PolicyJson = json,
+                    PolicyHash = AtomicHash(json ?? string.Empty), Enabled = enabled,
+                    UpdatedBy = operatorReference, UpdatedAtTicks = DateTime.UtcNow.Ticks
+                };
+                var history = new KnowledgeV2StrategyRuleHistoryRow
+                {
+                    Id = id + ":" + next.Revision.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    ShopId = shop.ShopId, RuleId = id, Scope = scope, TargetId = targetId,
+                    Revision = next.Revision, PolicyJson = next.PolicyJson,
+                    PolicyHash = next.PolicyHash, Enabled = next.Enabled,
+                    UpdatedBy = next.UpdatedBy, UpdatedAtTicks = next.UpdatedAtTicks
+                };
+                // Current state and immutable audit snapshot commit atomically. A
+                // history write failure must never leave an unaudited live policy.
+                state.Db.SaveRecordsInTransaction(new List<object> { next, history });
+                newRevision = next.Revision;
+                return true;
+            }
+        }
+
+        // Batch enable/disable strategy rules as one shop-scoped transaction.
+        // Every selected row is checked against the revision observed by the UI;
+        // one stale, malformed, or cross-shop item rejects the entire batch.
+        internal static bool TrySetStrategyRulesEnabledBatch(
+            string seller, IList<KnowledgeV2StrategyRule> selectedRules, bool enabled,
+            string operatorReference, out int updatedCount, out string reason)
+        {
+            updatedCount = 0;
+            reason = string.Empty;
+            if (selectedRules == null || selectedRules.Count == 0)
+            { reason = "请至少选择一条策略"; return false; }
+            operatorReference = (operatorReference ?? string.Empty).Trim();
+            if (operatorReference.Length == 0 || operatorReference.Length > 160)
+            { reason = "缺少有效的操作审计标识"; return false; }
+
+            // Reject malformed caller input before touching shop state. Besides
+            // keeping validation deterministic for the UI, this avoids resolving
+            // seller identity for requests that can never be accepted.
+            var validatedKeys = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var rule in selectedRules)
+            {
+                if (rule == null)
+                { reason = "所选策略为空，已拒绝整批操作"; return false; }
+                var scope = (rule.Scope ?? string.Empty).Trim();
+                var targetId = (rule.TargetId ?? string.Empty).Trim();
+                if ((scope != "shop_default" && scope != "product" && scope != "category")
+                    || (scope == "shop_default" && targetId.Length != 0)
+                    || (scope != "shop_default" && (targetId.Length == 0 || targetId.Length > 160))
+                    || rule.Revision <= 0)
+                { reason = "所选策略范围、目标或版本无效"; return false; }
+                if (!validatedKeys.Add(scope + "\n" + targetId))
+                { reason = "所选策略存在重复项，已拒绝整批操作"; return false; }
+            }
+
+            var shop = ResolveShopRequired(seller);
+            if (shop == null || !shop.HasStableSellerId || string.IsNullOrWhiteSpace(shop.ShopId))
+            { reason = "缺少稳定 ShopId"; return false; }
+
+            var selected = new Dictionary<string, KnowledgeV2StrategyRule>(StringComparer.Ordinal);
+            foreach (var rule in selectedRules)
+            {
+                if (rule == null || !string.Equals(rule.ShopId, shop.ShopId, StringComparison.Ordinal))
+                { reason = "所选策略不属于当前店铺，已拒绝整批操作"; return false; }
+                var scope = (rule.Scope ?? string.Empty).Trim();
+                var targetId = (rule.TargetId ?? string.Empty).Trim();
+                if ((scope != "shop_default" && scope != "product" && scope != "category")
+                    || (scope == "shop_default" && targetId.Length != 0)
+                    || (scope != "shop_default" && (targetId.Length == 0 || targetId.Length > 160))
+                    || rule.Revision <= 0)
+                { reason = "所选策略范围、目标或版本无效"; return false; }
+                var id = AtomicHash(shop.ShopId + "|" + scope + "|" + targetId);
+                if (selected.ContainsKey(id))
+                { reason = "所选策略存在重复项，已拒绝整批操作"; return false; }
+                selected.Add(id, rule);
+            }
+
+            var state = GetState(shop);
+            EnsureSchemaInitialized(state);
+            lock (state.Sync)
+            {
+                var writes = new List<object>();
+                foreach (var pair in selected)
+                {
+                    var rule = pair.Value;
+                    var current = state.Db.ReadOneRecordStrict<KnowledgeV2StrategyRuleRow>(x => x.Id == pair.Key);
+                    if (current == null
+                        || !string.Equals(current.ShopId, shop.ShopId, StringComparison.Ordinal)
+                        || !string.Equals(current.Scope, rule.Scope, StringComparison.Ordinal)
+                        || !string.Equals(current.TargetId ?? string.Empty, rule.TargetId ?? string.Empty, StringComparison.Ordinal))
+                    { reason = "策略记录不存在或归属不一致；整批未修改"; return false; }
+                    if (current.Revision != rule.Revision)
+                    { reason = "至少一条策略版本已变化，请刷新列表后重试；整批未修改"; return false; }
+                    if (current.Revision <= 0 || string.IsNullOrWhiteSpace(current.PolicyJson)
+                        || string.IsNullOrWhiteSpace(current.PolicyHash)
+                        || !string.Equals(current.PolicyHash, AtomicHash(current.PolicyJson), StringComparison.Ordinal))
+                    { reason = "至少一条策略快照完整性校验失败；整批未修改"; return false; }
+                    var policy = KnowledgeV2PolicyJson.Deserialize(current.PolicyJson);
+                    if (policy == null || !policy.IsValid())
+                    { reason = "至少一条策略内容无效；整批未修改"; return false; }
+                    if (current.Enabled == enabled) continue;
+
+                    var next = new KnowledgeV2StrategyRuleRow
+                    {
+                        Id = current.Id, ShopId = current.ShopId, Scope = current.Scope,
+                        TargetId = current.TargetId, Revision = current.Revision + 1,
+                        PolicyJson = current.PolicyJson, PolicyHash = current.PolicyHash,
+                        Enabled = enabled, UpdatedBy = operatorReference, UpdatedAtTicks = DateTime.UtcNow.Ticks
+                    };
+                    var history = new KnowledgeV2StrategyRuleHistoryRow
+                    {
+                        Id = next.Id + ":" + next.Revision.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                        ShopId = next.ShopId, RuleId = next.Id, Scope = next.Scope, TargetId = next.TargetId,
+                        Revision = next.Revision, PolicyJson = next.PolicyJson, PolicyHash = next.PolicyHash,
+                        Enabled = next.Enabled, UpdatedBy = next.UpdatedBy, UpdatedAtTicks = next.UpdatedAtTicks
+                    };
+                    writes.Add(next);
+                    writes.Add(history);
+                }
+
+                if (writes.Count > 0)
+                {
+                    // All selected rules and their immutable history snapshots move
+                    // together. A single stale rule can never leave a partial batch.
+                    state.Db.SaveRecordsInTransaction(writes);
+                    updatedCount = writes.Count / 2;
+                }
+            }
+            return true;
         }
 
         private static void EnsureV2CandidateStatesNormalized(RepositoryState state)
@@ -4607,6 +5163,8 @@ internal static int DisableKnowledgeByWithdrawnImageEvidence(
 
         private static void NormalizeForSave(KnowledgeV2Record record)
         {
+            if (record.Policy != null && !record.Policy.IsValid())
+                throw new InvalidOperationException("知识策略无效，请在知识中心重新配置。");
             if (string.IsNullOrWhiteSpace(record.Id)) record.Id = Guid.NewGuid().ToString("N");
             record.Type = KnowledgeEngineV2Semantics.NormalizeType(record.Type);
             record.Intent = KnowledgeEngineV2Semantics.NormalizeIntent(record.Intent);
@@ -4678,6 +5236,7 @@ internal static int DisableKnowledgeByWithdrawnImageEvidence(
                 EvidenceImageKnowledgeIdsJson = JsonConvert.SerializeObject(record.EvidenceImageKnowledgeIds ?? new List<string>()),
                 EvidenceImageMessageRefsJson = JsonConvert.SerializeObject(record.EvidenceImageMessageRefs ?? new List<string>()),
                 EvidenceOrderRefsJson = JsonConvert.SerializeObject(record.EvidenceOrderRefs ?? new List<string>()),
+                PolicyJson = KnowledgeV2PolicyJson.Serialize(record.Policy),
                 RiskLevel = record.RiskLevel,
                 SourceType = record.SourceType,
                 SourceId = record.SourceId,
@@ -4733,6 +5292,7 @@ internal static int DisableKnowledgeByWithdrawnImageEvidence(
                 EvidenceImageKnowledgeIds = ParseList(row.EvidenceImageKnowledgeIdsJson),
                 EvidenceImageMessageRefs = ParseList(row.EvidenceImageMessageRefsJson),
                 EvidenceOrderRefs = ParseList(row.EvidenceOrderRefsJson),
+                Policy = KnowledgeV2PolicyJson.Deserialize(row.PolicyJson),
                 RiskLevel = row.RiskLevel,
                 SourceType = row.SourceType,
                 SourceId = row.SourceId,

@@ -10,6 +10,7 @@ namespace Bot.AssistWindow.Widget.Robot
         private readonly TextBox _question;
         public string EditedQuestion { get { return (_question.Text ?? string.Empty).Trim(); } }
         public string EditedAnswer { get { return (_answer.Text ?? string.Empty).Trim(); } }
+        public bool RequiresKnowledgeEditor { get; private set; }
 
         public ConversationEditWindow(string question, string answer, bool addDirectAnswer = false)
         {
@@ -40,13 +41,21 @@ namespace Bot.AssistWindow.Widget.Robot
                 // An isolated image placeholder or short dependent question is never
                 // a valid global override. Operator must define a standalone scope.
                 var parsed = Bot.Knowledge.KnowledgeEngineV2Semantics.Parse(EditedQuestion, null);
+                if (Bot.Knowledge.KnowledgeEngineV2Semantics.IsHighRisk(EditedQuestion)
+                    || Bot.Knowledge.KnowledgeEngineV2Semantics.IsHighRisk(EditedAnswer))
+                {
+                    MessageBox.Show("该问题或答案涉及高风险业务，不能设置为自动直答。请通过人工安全流程处理。",
+                        "禁止设置自动直答", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    return;
+                }
                 if (EditedQuestion == "[图片]" || parsed.ContextDependent
                     || string.IsNullOrWhiteSpace(parsed.Subject))
                 {
-                    MessageBox.Show("请在“适用问题”中补充明确业务主体与场景。"
-                        + "\n例如：某品牌会员支持电视端使用吗？"
-                        + "\n[图片]或“是电视用的吗？”不能对所有买家无条件优先回复。",
-                        "人工最高优先直答范围", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    // Do not strand the operator on a warning. Hand the draft to the
+                    // full Knowledge V2 editor so product, conditions, required
+                    // context and per-record policy can be completed before saving.
+                    RequiresKnowledgeEditor = true;
+                    DialogResult = false;
                     return;
                 }
                 DialogResult = true;

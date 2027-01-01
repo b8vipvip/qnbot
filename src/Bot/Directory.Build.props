@@ -62,6 +62,7 @@
   <!-- Knowledge Center V2 is explicitly included for the normal Bot project and WPF *_wpftmp projects. -->
   <ItemGroup Condition="Exists('$(MSBuildThisFileDirectory)Knowledge\KnowledgeEngineV2.Models.cs')">
     <Compile Include="$(MSBuildThisFileDirectory)Knowledge\KnowledgeEngineV2.Models.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Knowledge\KnowledgeV2RecordPolicy.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Knowledge\KnowledgeEngineV2.Repository.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Knowledge\KnowledgeEngineV2.Semantics.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Knowledge\KnowledgeEngineV2.Service.Index.cs" />

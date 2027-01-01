@@ -46,6 +46,22 @@ namespace Bot.Knowledge
             }
         }
 
+        // Read-only, process-local last attempt status for the explicitly selected shop.
+        internal static string GetStrategySyncStatus(ShopContext shop)
+        {
+            if (shop == null || !IsEnabledForShop(shop)) return "disabled";
+            State state;
+            if (!States.TryGetValue(shop.ShopKey, out state)) return "not_started";
+            lock (state.SyncRoot)
+            {
+                State current;
+                if (Volatile.Read(ref state.EvictWhenIdle) != 0
+                    || !States.TryGetValue(shop.ShopKey, out current) || !ReferenceEquals(current, state))
+                    return "not_started";
+                return state.StrategySyncStatus;
+            }
+        }
+
         internal static void SetEnabledForShop(ShopContext shop, bool enabled, bool queueSync)
         {
             if (shop == null) return;
@@ -126,6 +142,7 @@ namespace Bot.Knowledge
             public string LastCloudFingerprintPrefix = string.Empty;
             public bool LastConverged;
             public string FeedbackStatus = "not_started";
+            public string StrategySyncStatus = "not_started";
         }
         private static readonly ShopScopedPathProvider Paths = new ShopScopedPathProvider();
         private static readonly ShopProfileStore Profiles = new ShopProfileStore(Paths);
@@ -423,7 +440,11 @@ namespace Bot.Knowledge
                 var url=connection.GetServerUrl();
                 if(!connection.TryGetToken(out token,out error)||string.IsNullOrWhiteSpace(url)||string.IsNullOrWhiteSpace(token))
                 {
-                    lock(state.SyncRoot) state.LastStatus="credentials_missing";
+                    lock(state.SyncRoot)
+                    {
+                        state.LastStatus="credentials_missing";
+                        state.StrategySyncStatus="credentials_missing";
+                    }
                     return;
                 }
 
@@ -447,6 +468,31 @@ namespace Bot.Knowledge
                 catch (Exception ex)
                 {
                     Log.ErrorWithMaxCount("Knowledge V2修订历史同步失败：" + Safe(ex.Message, 180), 10);
+                }
+
+                // Shop policy snapshots are append-only and synced independently
+                // from record edits. A stale/equal-revision conflict is rejected by
+                // the repository instead of silently replacing a local policy.
+                if (!KeepCurrentCorpusSyncState(shop.ShopKey, state)) return;
+                lock (state.SyncRoot) state.StrategySyncStatus = "syncing";
+                try
+                {
+                    var strategyStatus = await SyncStrategyHistoryOnce(shop, url, token, state).ConfigureAwait(false);
+                    if (!KeepCurrentCorpusSyncState(shop.ShopKey, state)) return;
+                    lock (state.SyncRoot) state.StrategySyncStatus = strategyStatus;
+                }
+                catch (KnowledgeEngineV2Repository.StrategySyncConflictException)
+                {
+                    if (!KeepCurrentCorpusSyncState(shop.ShopKey, state)) return;
+                    lock (state.SyncRoot) state.StrategySyncStatus = "conflict";
+                    Log.ErrorWithMaxCount("Knowledge V2策略历史同步冲突，保留本地版本待处理", 10);
+                }
+                catch (Exception)
+                {
+                    if (!KeepCurrentCorpusSyncState(shop.ShopKey, state)) return;
+                    lock (state.SyncRoot) state.StrategySyncStatus = "failed";
+                    // Exception messages can contain policy text or a remote response body.
+                    Log.ErrorWithMaxCount("Knowledge V2策略历史同步失败", 10);
                 }
 
                 if (!KeepCurrentCorpusSyncState(shop.ShopKey, state)) return;
@@ -1008,6 +1054,55 @@ namespace Bot.Knowledge
                     }
                 }
             }
+        }
+
+        private static async Task<string> SyncStrategyHistoryOnce(ShopContext shop, string url, string token, State state)
+        {
+            var scope = url.TrimEnd('/').ToLowerInvariant() + "|" + shop.ShopKey;
+            using (var handler = new HttpClientHandler { UseProxy = true, Proxy = WebRequest.DefaultWebProxy })
+            using (var http = new HttpClient(handler))
+            {
+                http.Timeout = TimeSpan.FromSeconds(15);
+                for (var i = 0; i < 4; i++)
+                {
+                    if (!KeepCurrentCorpusSyncState(shop.ShopKey, state)) return "retired";
+                    var payload = KnowledgeEngineV2Repository.BuildStrategySyncRequest(shop.DisplayName, scope);
+                    payload["device_id"] = BotWebConsoleSyncService.LocalKnowledgeDeviceId;
+                    using (var response = await ShopRuntimeCredentialAuthority.SendWithUnauthorizedRecoveryAsync(
+                        shop, token, async requestToken =>
+                        {
+                            using (var request = new HttpRequestMessage(HttpMethod.Post,
+                                url.TrimEnd('/') + "/api/runtime/v1/bot-web/knowledge-v2-strategy-sync"))
+                            {
+                                request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", requestToken);
+                                request.Headers.TryAddWithoutValidation("X-Shop-Id", shop.ShopId);
+                                request.Headers.TryAddWithoutValidation("X-Shop-Key", shop.ShopId);
+                                request.Content = new StringContent(payload.ToString(Formatting.None), Encoding.UTF8, "application/json");
+                                if (!KeepCurrentCorpusSyncState(shop.ShopKey, state))
+                                    throw new OperationCanceledException("Strategy sync state retired");
+                                return await http.SendAsync(request).ConfigureAwait(false);
+                            }
+                        }))
+                    {
+                        if (!response.IsSuccessStatusCode)
+                        {
+                            if (response.StatusCode == HttpStatusCode.Conflict)
+                            {
+                                Log.ErrorWithMaxCount("Knowledge V2策略历史同步冲突，保留本地版本待处理", 10);
+                                return "conflict";
+                            }
+                            Log.ErrorWithMaxCount("Knowledge V2策略历史同步 HTTP " + (int)response.StatusCode, 10);
+                            return "failed";
+                        }
+                        var contents = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+                        if (!KeepCurrentCorpusSyncState(shop.ShopKey, state)) return "retired";
+                        var body = JObject.Parse(contents);
+                        if (!KnowledgeEngineV2Repository.ApplyStrategySyncResponse(shop.DisplayName, scope, payload, body)) return "synced";
+                    }
+                }
+            }
+            // The page budget is exhausted, but more work may remain.
+            return "pending";
         }
 
         private static async Task SyncFeedbackOnce(ShopContext shop, string url, string token, State state)
@@ -2077,7 +2172,8 @@ namespace Bot.Knowledge
 
         private static bool SameBusinessClaims(KnowledgeV2Record left, KnowledgeV2Record right)
         {
-            return string.Equals(left.Title, right.Title, StringComparison.Ordinal)
+            return string.Equals(KnowledgeV2PolicyJson.Serialize(left.Policy), KnowledgeV2PolicyJson.Serialize(right.Policy), StringComparison.Ordinal)
+                && string.Equals(left.Title, right.Title, StringComparison.Ordinal)
                 && string.Equals(left.Answer, right.Answer, StringComparison.Ordinal)
                 && string.Equals(left.ShortAnswer, right.ShortAnswer, StringComparison.Ordinal)
                 && string.Equals(left.Subject, right.Subject, StringComparison.Ordinal)
@@ -2105,7 +2201,8 @@ namespace Bot.Knowledge
         private static bool SameRecordContent(KnowledgeV2Record left,KnowledgeV2Record right)
         {
             if(left==null||right==null) return false;
-            return string.Equals(left.Title??string.Empty,right.Title??string.Empty,StringComparison.Ordinal)
+            return string.Equals(KnowledgeV2PolicyJson.Serialize(left.Policy), KnowledgeV2PolicyJson.Serialize(right.Policy), StringComparison.Ordinal)
+                && string.Equals(left.Title??string.Empty,right.Title??string.Empty,StringComparison.Ordinal)
                 && string.Equals(left.Answer??string.Empty,right.Answer??string.Empty,StringComparison.Ordinal)
                 && string.Equals(left.ShortAnswer??string.Empty,right.ShortAnswer??string.Empty,StringComparison.Ordinal)
                 && string.Equals(left.Subject??string.Empty,right.Subject??string.Empty,StringComparison.Ordinal)
@@ -2238,6 +2335,7 @@ namespace Bot.Knowledge
                                 ["baselineCacheSkipped"]=state.BaselineCacheSkipped,
                                 ["cloudRevision"]=state.Revision,
                                  ["feedbackStatus"]=state.FeedbackStatus,
+                                ["strategySyncStatus"]=state.StrategySyncStatus,
                                 ["localRecordCount"]=state.LastLocalRecordCount,
                                 ["cloudRecordCount"]=state.LastCloudRecordCount,
                                 ["localFingerprintPrefix"]=state.LastLocalFingerprintPrefix??string.Empty,

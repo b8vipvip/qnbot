@@ -28,7 +28,38 @@ Assert-Equal ($scope.Invoke($null, @('会员未开通', '会员'))) $false 'suff
 Assert-Equal ($scope.Invoke($null, @('如果有会员', '会员'))) $false 'hypothetical condition'
 Assert-Equal ($scope.Invoke($null, @('版本1.50', '版本1.5'))) $false 'numeric prefix'
 
+# Seller catalog parsing must retain only explicit numeric category IDs.
+# Category labels and arbitrary descriptive fields are never promoted to IDs.
+$catalogReader = $assembly.GetType('Bot.ChromeNs.ShopCatalogMtopReader', $true)
+$parseCatalog = $catalogReader.GetMethod('ParseSampleForTest', $flags)
+$catalogJson = '{"data":{"items":[{"itemId":"12345678","title":"商品A","categoryId":"98765"},{"itemId":"87654321","title":"商品B","categoryName":"测试类目"},{"itemId":"11223344","title":"商品C","categoryId":"电子产品"},{"itemId":"22334455","title":"商品D","categoryId":"0"}]}}'
+$catalogResult = $parseCatalog.Invoke($null, @($catalogJson))
+Assert-Equal $catalogResult.Products.Count 4 'catalog parser product count'
+Assert-Equal $catalogResult.Products[0].CategoryId '98765' 'explicit numeric category id'
+Assert-Equal $catalogResult.Products[1].CategoryId '' 'category display label is not an id'
+Assert-Equal $catalogResult.Products[2].CategoryId '' 'non-numeric category value is rejected'
+Assert-Equal $catalogResult.Products[3].CategoryId '' 'zero placeholder category id is rejected'
+
 $recordType = $assembly.GetType('Bot.Knowledge.KnowledgeV2Record', $true)
+$serviceType = $assembly.GetType('Bot.Knowledge.KnowledgeEngineV2Service', $true)
+$aliasScoreMethod = $serviceType.GetMethod('CalculateAliasSimilarity', $flags)
+$aliasRecord = [Activator]::CreateInstance($recordType)
+$aliasRecord.Title = '账号绑定'
+$aliasRecord.Aliases = [System.Collections.Generic.List[string]]@('账号绑定')
+$aliasQuery = $parse.Invoke($null,@('账号绑定',$null))
+Assert-Equal $aliasScoreMethod.Invoke($null,@($aliasRecord,$aliasQuery)) 0.9 'bare topic alias is capped below exact-match boost'
+$aliasRecord.Title = '怎么绑定账号'
+$aliasRecord.Aliases = [System.Collections.Generic.List[string]]@('怎么绑定账号')
+$aliasQuery = $parse.Invoke($null,@('怎么绑定账号',$null))
+Assert-Equal $aliasScoreMethod.Invoke($null,@($aliasRecord,$aliasQuery)) 1.0 'explicit how-to question retains exact alias score'
+$aliasRecord.Title = '多少钱'
+$aliasRecord.Aliases = [System.Collections.Generic.List[string]]@('多少钱')
+$aliasQuery = $parse.Invoke($null,@('多少钱',$null))
+Assert-Equal $aliasScoreMethod.Invoke($null,@($aliasRecord,$aliasQuery)) 1.0 'short price question retains exact alias score'
+$exactQuestionMethod = $serviceType.GetMethod('ExactQuestionMatches', $flags)
+Assert-Equal $exactQuestionMethod.Invoke($null,@('账号绑定','账号绑定')) $false 'bare topic alias is not an exact conflict question'
+Assert-Equal $exactQuestionMethod.Invoke($null,@('怎么绑定账号','怎么绑定账号')) $true 'explicit how-to alias can anchor exact conflict'
+Assert-Equal $exactQuestionMethod.Invoke($null,@('多少钱','多少钱')) $true 'short price question can anchor exact conflict'
 $repositoryType = $assembly.GetType('Bot.Knowledge.KnowledgeEngineV2Repository', $true)
 $importIdentity = $repositoryType.GetMethod('HistoryImportIdentityHash', $flags)
 $importA = [Activator]::CreateInstance($recordType)
@@ -47,6 +78,19 @@ Assert-Equal ($importIdentity.Invoke($null,@($importA))) ($importIdentity.Invoke
 $importB.Conditions = [System.Collections.Generic.List[string]]@('续费')
 Assert-Equal ($importIdentity.Invoke($null,@($importA)) -ne $importIdentity.Invoke($null,@($importB))) $true 'same answer remains distinct across condition scopes'
 $queryType = $assembly.GetType('Bot.Knowledge.KnowledgeV2Query', $true)
+$strategyRuleType = $assembly.GetType('Bot.Knowledge.KnowledgeV2StrategyRule', $true)
+$strategyListType = [System.Collections.Generic.List``1].MakeGenericType($strategyRuleType)
+function Set-TestStrategySnapshot($query) {
+    if ($null -eq $query) { return }
+    $shopProperty = $query.GetType().GetProperty('StrategyShopId', [Reflection.BindingFlags]'Instance,Public,NonPublic')
+    $rulesProperty = $query.GetType().GetProperty('StrategyRules', [Reflection.BindingFlags]'Instance,Public,NonPublic')
+    if ([string]::IsNullOrWhiteSpace([string]$shopProperty.GetValue($query, $null))) {
+        $shopProperty.SetValue($query, 'test-shop-fixture', $null)
+    }
+    if ($null -eq $rulesProperty.GetValue($query, $null)) {
+        $rulesProperty.SetValue($query, [Activator]::CreateInstance($strategyListType), $null)
+    }
+}
 $matchType = $assembly.GetType('Bot.Knowledge.KnowledgeV2Match', $true)
 $learningType = $assembly.GetType('Bot.ChromeNs.ConversationSessionLearningService', $true)
 $questionSemanticsEquivalent = $learningType.GetMethod('AreQuestionSemanticsEquivalent', $flags)
@@ -62,6 +106,7 @@ Assert-Equal ($questionSemanticsEquivalent.Invoke($null,@('会员价格','会员
 Assert-Equal ($questionSemanticsEquivalent.Invoke($null,@('这个会员支持吗','会员能用吗',$generalQuestionA,$generalQuestionB))) $true 'bounded capability synonyms may share general parser labels'
 $record = [Activator]::CreateInstance($recordType)
 $query = [Activator]::CreateInstance($queryType, $true)
+Set-TestStrategySnapshot $query
 $query.Original = '商品ID:12345678 商品ID:87654321'
 $query.Entities = [System.Collections.Generic.List[string]]@('product:12345678', 'product:87654321')
 $record.ProductIds = [System.Collections.Generic.List[string]]@('12345678')
@@ -340,6 +385,7 @@ $unscopedRecord.Enabled = $true
 $unscopedRecord.Authority = 0.99
 $unscopedRecord.Confidence = 0.99
 $unscopedQuery = [Activator]::CreateInstance($queryType, $true)
+Set-TestStrategySnapshot $unscopedQuery
 $unscopedQuery.Original = '多少钱'
 $unscopedQuery.UserOriginal = '多少钱'
 $unscopedQuery.Intent = 'price'
@@ -352,6 +398,46 @@ Assert-Equal ($safeUnscoped.Invoke($null,@($unscopedQuery,'多少钱',$unscopedR
 $safeDirect = $service.GetMethod('IsSafeStandaloneLocalDirect', $flags)
 $strongAutoSimilar = $service.GetMethod('IsStrongAutoPublishedHumanEvidenceSimilarMatch', $flags)
 $strongExplicitHumanSimilar = $service.GetMethod('IsStrongExplicitHumanConfirmationSimilarMatch', $flags)
+
+# An attempted but unresolved working-memory expansion must not suppress
+# independently grounded semantic FAQ paraphrases.
+$independentSimilar = $service.GetMethod('HasSafeIndependentQuestionForSimilarDirect', $flags)
+$unscopedRecord.Entities = [System.Collections.Generic.List[string]]@('会员')
+$unscopedQuery.Entities.Clear()
+$unscopedQuery.WorkingMemoryReason = 'synthetic unresolved memory'
+$unscopedQuery.ContextDependent = $true
+Assert-Equal ($independentSimilar.Invoke($null,@($unscopedQuery,$unscopedRecord))) $true 'unresolved memory does not block standalone semantic FAQ'
+
+$manualSemanticMatch = [Activator]::CreateInstance($matchType, $true)
+$manualSemanticMatch.Record = $unscopedRecord
+$manualSemanticMatch.Score = 0.90
+$manualSemanticMatch.AliasScore = 0.85
+$manualSemanticMatch.PredicateScore = 1.0
+$manualSemanticMatch.IntentScore = 1.0
+$manualSemanticMatch.EntityScore = 0.85
+$manualSemanticMatch.ConfidenceScore = 0.99
+$strongManualSimilar = $service.GetMethod('IsStrongManualReviewedSimilarMatch', $flags)
+Assert-Equal ($strongManualSimilar.Invoke($null,@($manualSemanticMatch,$unscopedQuery))) $true 'strong reviewed paraphrase survives unsuccessful memory expansion'
+$manualSemanticMatch.AliasScore = 0.4
+Assert-Equal ($strongManualSimilar.Invoke($null,@($manualSemanticMatch,$unscopedQuery))) $false 'independent fallback does not lower semantic score floors'
+$manualSemanticMatch.AliasScore = 0.85
+
+$unscopedQuery.UserOriginal = '这个呢'
+Assert-Equal ($independentSimilar.Invoke($null,@($unscopedQuery,$unscopedRecord))) $false 'ambiguous pronoun cannot masquerade as standalone FAQ'
+$unscopedQuery.UserOriginal = '多少钱'
+$independentProductConflict = $queryType.GetProperty('ProductEvidenceConflict', [Reflection.BindingFlags]'Instance,Public,NonPublic')
+$independentProductConflict.SetValue($unscopedQuery, $true, $null)
+Assert-Equal ($independentSimilar.Invoke($null,@($unscopedQuery,$unscopedRecord))) $false 'conflicting product scope never gets independent fallback'
+$independentProductConflict.SetValue($unscopedQuery, $false, $null)
+$unscopedRecord.ProductIds.Add('12345678')
+Assert-Equal ($independentSimilar.Invoke($null,@($unscopedQuery,$unscopedRecord))) $false 'product-bound FAQ cannot borrow an independent unscoped question'
+$unscopedRecord.ProductIds.Clear()
+$unscopedRecord.Entities = [System.Collections.Generic.List[string]]@('电视','会员')
+Assert-Equal ($independentSimilar.Invoke($null,@($unscopedQuery,$unscopedRecord))) $false 'device-specific fact cannot answer a generic standalone question'
+$unscopedRecord.Entities = [System.Collections.Generic.List[string]]@('会员')
+$unscopedQuery.UserOriginal = ''
+Assert-Equal ($independentSimilar.Invoke($null,@($unscopedQuery,$unscopedRecord))) $false 'missing buyer-authored question does not use expanded history'
+
 
 # The exact active history-scanned price FAQ from the 2026-12-07 export must
 # remain eligible for a standalone "多少钱" question, even if retrieval text
@@ -372,6 +458,7 @@ $historyPriceRecord.Enabled = $true
 $historyPriceRecord.Authority = 0.90
 $historyPriceRecord.Confidence = 0.926
 $historyPriceQuery = [Activator]::CreateInstance($queryType, $true)
+Set-TestStrategySnapshot $historyPriceQuery
 $historyPriceQuery.Original = '历史订单退款话题包含3个月；买家当前追问：多少钱'
 $historyPriceQuery.UserOriginal = '多少钱'
 $historyPriceQuery.Intent = 'price'
@@ -559,6 +646,34 @@ $p95 = $sorted[[Math]::Ceiling($sorted.Count * 0.95) - 1]
 $deltaBytes = [GC]::GetTotalMemory($true) - $beforeBytes
 Write-Host ("Synthetic V2 recall: records={0}; build_ms={1}; recall_p95_ms={2:N2}; retained_bytes_delta={3}" -f $records.Count, $buildMs, $p95, $deltaBytes)
 
+# Execute the read-only export audit against a synthetic local file. Never
+# attach real exports, questions or identifiers to the CI job.
+$auditTemp = Join-Path ([IO.Path]::GetTempPath()) ('qnbot-export-audit-' + [Guid]::NewGuid().ToString('N') + '.json')
+try {
+    $auditFixture = @{ Records = @(
+        @{ Id='fixture-active'; Enabled=$true; Status='active'; Title='怎么付款'; Aliases=@('如何付款'); Answer='支持线上付款'; RiskLevel='normal'; Type='business_fact'; SourceType='manual_confirmed'; Confidence=0.99; Authority=0.99 },
+        @{ Id='fixture-inactive'; Enabled=$false; Status='disabled'; Title='如何取消'; Aliases=@(); Answer='请查看说明' }
+    ) }
+    $auditFixture | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $auditTemp -Encoding UTF8
+    $auditScript = Join-Path $PSScriptRoot '..\..\scripts\test-knowledge-v2-export-recall.ps1'
+    $auditResult = (& $auditScript -ExportFile $auditTemp -BotAssembly $BotAssembly | ConvertFrom-Json)
+    Assert-Equal $auditResult.total_records 2 'offline audit reads export'
+    Assert-Equal $auditResult.active_records 1 'offline audit excludes disabled records'
+    Assert-Equal $auditResult.title_questions 1 'offline audit counts titles'
+    Assert-Equal $auditResult.alias_questions 1 'offline audit counts aliases'
+    Assert-Equal $auditResult.reference_in_recall 2 'offline audit uses compiled reference recall'
+    Assert-Equal $auditResult.reference_recalled_and_applicable 2 'offline audit distinguishes scoped applicability'
+    Assert-Equal $auditResult.scored_questions 2 'offline audit scores each title/alias query'
+    Assert-Equal $auditResult.reference_scored 2 'offline audit ranks the source record'
+    Assert-Equal $auditResult.reference_top1 2 'offline audit top-1 self retrieval'
+    Assert-Equal $auditResult.reference_top5 2 'offline audit top-5 self retrieval'
+    Assert-Equal $auditResult.reference_top10 2 'offline audit top-10 self retrieval'
+    Assert-Equal $auditResult.mean_reciprocal_rank 1.0 'offline audit reciprocal rank'
+} finally {
+    Remove-Item -LiteralPath $auditTemp -Force -ErrorAction SilentlyContinue
+}
+
+
 # Exercise the actual corpus generation fence before any row is published.
 $repoType = $assembly.GetType('Bot.Knowledge.KnowledgeEngineV2Repository', $true)
 $stateType = $repoType.GetNestedType('RepositoryState', [Reflection.BindingFlags]'NonPublic')
@@ -577,6 +692,7 @@ Assert-Equal ($mutation.GetValue($state)) $null 'bulk change cannot patch one ro
 # A very large exact alias bucket must remain bounded and cannot imply consensus.
 $exactRecords = [Activator]::CreateInstance($listType)
 $exactQuery = $parse.Invoke($null, [object[]]@('手机操作说明', $null))
+Set-TestStrategySnapshot $exactQuery
 for ($i = 0; $i -lt 120; $i++) {
     $entry = [Activator]::CreateInstance($recordType)
     $entry.Id = 'same-' + $i.ToString('D3')
@@ -619,9 +735,48 @@ for ($i = 0; $i -lt 120; $i++) {
 }
 $exactSameSnapshot = $buildSnapshot.Invoke($null, [object[]]@('exact-same-overflow', $exactSameRecords))
 $exactSameQuery = $parse.Invoke($null, [object[]]@('手机操作说明', $null))
+Set-TestStrategySnapshot $exactSameQuery
 $exactSameRecalled = $recall.Invoke($null, [object[]]@('', $exactSameSnapshot, $exactSameQuery))
 Assert-Equal ($exactSameRecalled.Count -le 96) $true 'same-answer exact overflow bounded'
 Assert-Equal ($ambiguous.GetValue($exactSameQuery, $null)) $false 'same-answer exact overflow remains safe'
+
+# Compact strips decimal points, but 1.2 and 12 must not compete as
+# equally exact records when the posting list exceeds the ranking budget.
+$numericExactRecords = [Activator]::CreateInstance($listType)
+$numericExactQuery = $parse.Invoke($null, [object[]]@('版本1.2怎么安装？', $null))
+Set-TestStrategySnapshot $numericExactQuery
+$numericExactQuery.ContextDependent = $false
+for ($i = 0; $i -lt 120; $i++) {
+    $entry = [Activator]::CreateInstance($recordType)
+    $entry.Id = 'numeric-other-' + $i.ToString('D3')
+    $entry.Title = '版本12怎么安装？'
+    $entry.Answer = '请使用版本12的安装说明。'
+    if ($i -eq 119) {
+        $entry.Id = 'zz-numeric-reference'
+        $entry.Title = '版本1.2怎么安装？'
+        $entry.Answer = '请使用版本1.2的安装说明。'
+    }
+    $entry.Intent = $numericExactQuery.Intent
+    $entry.Predicate = $numericExactQuery.Predicate
+    $entry.Enabled = $true
+    $entry.Status = 'active'
+    $entry.Type = 'business_fact'
+    $entry.SourceType = 'manual_reviewed_direct'
+    $entry.Confidence = 1
+    $entry.Authority = 1
+    $numericExactRecords.Add($entry)
+}
+$numericSnapshot = $buildSnapshot.Invoke($null, [object[]]@('numeric-exact-overflow', $numericExactRecords))
+$numericRecalled = $recall.Invoke($null, [object[]]@('', $numericSnapshot, $numericExactQuery))
+$numericSnapshotRecords = $numericSnapshot.GetType().GetField('Records', [Reflection.BindingFlags]'Instance,Public,NonPublic').GetValue($numericSnapshot)
+$numericReferenceIndex = -1
+for ($i = 0; $i -lt $numericSnapshotRecords.Count; $i++) {
+    if ($numericSnapshotRecords[$i].Id -eq 'zz-numeric-reference') { $numericReferenceIndex = $i; break }
+}
+Assert-Equal ($numericReferenceIndex -ge 0) $true 'numeric reference is in snapshot'
+Assert-Equal ($numericRecalled.Count -le 96) $true 'numeric exact overflow bounded'
+Assert-Equal ($numericRecalled.Contains($numericReferenceIndex)) $true 'matching decimal version survives compact exact overflow'
+Assert-Equal ($ambiguous.GetValue($numericExactQuery, $null)) $false 'different question numbers are not conflicting claims'
 
 # Generic entity aliases are frequent retrieval tokens, not exact buyer questions.
 # More than 96 unrelated facts sharing "电视" must not create a false conflict.
@@ -649,6 +804,47 @@ $genericAliasQuery = $parse.Invoke($null, [object[]]@('电视', $null))
 $genericAliasRecalled = $recall.Invoke($null, [object[]]@('', $genericAliasSnapshot, $genericAliasQuery))
 Assert-Equal ($genericAliasRecalled.Count -le 96) $true 'generic alias overflow bounded'
 Assert-Equal ($ambiguous.GetValue($genericAliasQuery, $null)) $false 'generic entity alias overflow does not invent conflict'
+
+# Regression: preserve the buyer's full semantic question while the retrieval key is context-expanded.
+# Generic alias-only buckets must leave room for independently recalled
+# production facts, even when every exact posting would fill the 96-slot cap.
+$genericBroadRecord = [Activator]::CreateInstance($recordType)
+$genericBroadRecord.Id = 'zz-generic-broad-reference'
+$genericBroadRecord.Title = '电视应用安装步骤'
+$genericBroadRecord.Answer = '请按照设备说明查看应用安装步骤。'
+$genericBroadRecord.Subject = '电视'
+$genericBroadRecord.Entities = [System.Collections.Generic.List[string]]@('电视')
+$genericBroadRecord.Intent = 'how_to'
+$genericBroadRecord.Predicate = 'installation'
+$genericBroadRecord.Enabled = $true
+$genericBroadRecord.Status = 'active'
+$genericBroadRecord.Type = 'business_fact'
+$genericBroadRecord.SourceType = 'manual_reviewed_direct'
+$genericBroadRecord.Authority = 1
+$genericBroadRecord.Confidence = 1
+$genericAliasRecords.Add($genericBroadRecord)
+$genericBroadQuery = $parse.Invoke($null, [object[]]@('电视如何安装应用', $null))
+Set-TestStrategySnapshot $genericBroadQuery
+# Simulate a context-expanded recall key while preserving the complete buyer
+# question as the semantic/applicability source. The generic alias bucket is
+# exact for the expanded key, not for the buyer-authored question.
+$genericBroadQuery.Normalized = '电视'
+$genericBroadQuery.ContextDependent = $false
+# Keep the independently recalled candidate's typed retrieval signals explicit;
+# changing only Normalized must not leave the fixture relying on parser inference.
+$genericBroadQuery.Intent = 'how_to'
+$genericBroadQuery.Predicate = 'installation'
+$genericBroadQuery.Entities = [System.Collections.Generic.List[string]]@('电视')
+$genericBroadSnapshot = $buildSnapshot.Invoke($null, [object[]]@('generic-broad-overflow', $genericAliasRecords))
+$genericBroadRecalled = $recall.Invoke($null, [object[]]@('', $genericBroadSnapshot, $genericBroadQuery))
+$genericBroadSnapshotRecords = $genericBroadSnapshot.GetType().GetField('Records', [Reflection.BindingFlags]'Instance,Public,NonPublic').GetValue($genericBroadSnapshot)
+$genericBroadIndex = -1
+for ($i = 0; $i -lt $genericBroadSnapshotRecords.Count; $i++) {
+    if ($genericBroadSnapshotRecords[$i].Id -eq 'zz-generic-broad-reference') { $genericBroadIndex = $i; break }
+}
+Assert-Equal ($genericBroadIndex -ge 0) $true 'generic broad reference is in snapshot'
+Assert-Equal $genericBroadRecalled.Count 96 'generic aliases backfill spare slots without exceeding budget'
+Assert-Equal ($genericBroadRecalled.Contains($genericBroadIndex)) $true 'generic alias-only overflow retains independently recalled approved knowledge'
 
 # A context-expanded model prompt must not hide an exact alias in the actual buyer text.
 # Unrelated conflicts in the broad price bucket must not block this exact FAQ.
@@ -714,6 +910,7 @@ for ($i = 0; $i -lt 117; $i++) {
 }
 $buyerPriceRecords.Add($unrelatedConflictB)
 $expandedPriceQuery = $parse.Invoke($null, [object[]]@('【买家当前消息是对上一条未解决问题的省略补充或催问】主问题：人工 后续片段：多少钱', $null))
+Set-TestStrategySnapshot $expandedPriceQuery
 $expandedPriceQuery.Intent = 'price'
 $expandedPriceQuery.Predicate = 'price'
 $expandedPriceQuery.UserOriginal = '多少钱'
@@ -965,18 +1162,23 @@ foreach ($variant in $atomMerged) {
 $record = [Activator]::CreateInstance($recordType)
 $record.RequiredContext = [System.Collections.Generic.List[string]]@('expr: (会员 || VIP资格) && !限时活动')
 $query = $parse.Invoke($null, [object[]]@('我有会员，没有限时活动', $null))
+Set-TestStrategySnapshot $query
 Assert-Equal ($applicable.Invoke($null, [object[]]@($record,$query,''))) $true 'AND OR explicit negative'
 $query = $parse.Invoke($null, [object[]]@('我有会员', $null))
+Set-TestStrategySnapshot $query
 Assert-Equal ($applicable.Invoke($null, [object[]]@($record,$query,''))) $false 'unknown is not negative'
 $query = $parse.Invoke($null, [object[]]@('我有VIP资格，没有限时活动', $null))
+Set-TestStrategySnapshot $query
 Assert-Equal ($applicable.Invoke($null, [object[]]@($record,$query,''))) $true 'configured synonym alternative'
 $query = $parse.Invoke($null, [object[]]@('我有会员，限时活动已开启', $null))
+Set-TestStrategySnapshot $query
 Assert-Equal ($applicable.Invoke($null, [object[]]@($record,$query,''))) $false 'positive negated condition'
 $record.RequiredContext = [System.Collections.Generic.List[string]]@('expr: 会员 && (VIP资格')
 Assert-Equal ($applicable.Invoke($null, [object[]]@($record,$query,''))) $false 'malformed expression fails closed'
 $record.RequiredContext.Clear()
 $record.Exclusions = [System.Collections.Generic.List[string]]@('expr: 限时活动')
 $query = $parse.Invoke($null, [object[]]@('我有会员', $null))
+Set-TestStrategySnapshot $query
 Assert-Equal ($applicable.Invoke($null, [object[]]@($record,$query,''))) $false 'unknown exclusion fails closed'
 
 # Exercise the actual synchronous dispatch critical section on independent threads.
@@ -1220,6 +1422,7 @@ $record = [Activator]::CreateInstance($recordType)
 $record.RequiredContext = [System.Collections.Generic.List[string]]@('会员 并且 数量不少于3件')
 function Test-Applicable([string]$text, [bool]$expected, [string]$label) {
     $parsed = $parse.Invoke($null, [object[]]@($text,$null))
+    Set-TestStrategySnapshot $parsed
     Assert-Equal ($applicable.Invoke($null,[object[]]@($record,$parsed,''))) $expected $label
 }
 Test-Applicable '我有会员，数量3件' $true 'membership and quantity threshold'
@@ -2487,6 +2690,8 @@ $conditionalRecord.Title = '商品ID:12345678 是否支持电视'
 $conditionalRecord.RequiredContext = [System.Collections.Generic.List[string]]@('expr:syn:会员/会员用户')
 $conditionalBuyer = $parse.Invoke($null,@('商品ID:12345678 我有会员',$null))
 $missingConditionBuyer = $parse.Invoke($null,@('商品ID:12345678 是否支持电视',$null))
+Set-TestStrategySnapshot $conditionalBuyer
+Set-TestStrategySnapshot $missingConditionBuyer
 Assert-Equal ($applicable.Invoke($null,@($conditionalRecord,$conditionalBuyer,''))) $true 'conditional record applies to proven buyer status'
 Assert-Equal ($applicable.Invoke($null,@($conditionalRecord,$missingConditionBuyer,''))) $false 'conditional record does not authorize unknown status'
 $conditionalRecordAtoms = $validator.GetMethod('ComparableRecordFactAtoms',$flags)
@@ -2754,4 +2959,243 @@ Assert-Equal ($objectConflictProperty.GetValue($overflowOrdinal,$null)) $true 'o
 $objectScopeValidator = $validator.GetMethod('NamedObjectScopeCompatible',$flags)
 Assert-Equal ($objectScopeValidator.Invoke($null,@('型号:A支持防水','支持防水','型号:A 颜色:红色','型号:A 颜色:红色'))) $true 'composite object attributes can ground a scoped capability claim'
 Assert-Equal ($objectScopeValidator.Invoke($null,@('型号:B支持防水','支持防水','型号:A 颜色:红色','型号:A 颜色:红色'))) $false 'a different model cannot borrow composite object evidence'
+# Opt-in record policy is independent of shop identity and legacy general knowledge.
+$policyType = $assembly.GetType('Bot.Knowledge.KnowledgeV2RecordPolicy', $true)
+$policyJsonType = $assembly.GetType('Bot.Knowledge.KnowledgeV2PolicyJson', $true)
+$policyDefault = $policyType.GetMethod('GeneralDefault', $flags)
+$generalDefaultFixture = $policyDefault.Invoke($null,@())
+Assert-Equal ($null -eq $generalDefaultFixture.AllowSemanticMatch) $true 'general default leaves semantic restriction unset for shop inheritance'
+Assert-Equal ($null -eq $generalDefaultFixture.AllowContextInheritance) $true 'general default leaves context restriction unset for shop inheritance'
+$policyDeserialize = $policyJsonType.GetMethod('Deserialize', $flags)
+$policySerialize = $policyJsonType.GetMethod('Serialize', $flags)
+$scorePolicyReject = $policyType.GetMethod('ScoreRejectionReason', $flags)
+
+$configurationWarnings = $policyType.GetMethod('GetConfigurationWarnings', $flags)
+$configurationRecord = [Activator]::CreateInstance($recordType)
+$configurationPolicy = $policyDefault.Invoke($null,@())
+Assert-Equal (($configurationWarnings.Invoke($null,@($configurationRecord,$configurationPolicy))).Count) 0 'general policy has no mandatory configuration'
+$configurationPolicy.RequireProductMatch = $true
+$configurationPolicy.RequireConditions = $true
+$configurationPolicy.RequireImageEvidence = $true
+$configurationPolicy.RequireOrderMatch = $true
+Assert-Equal (($configurationWarnings.Invoke($null,@($configurationRecord,$configurationPolicy))).Count) 3 'preflight counts each missing configuration but does not require order product binding'
+$configurationRecord.ProductIds.Add('12345678')
+$configurationRecord.Conditions.Add('synthetic condition')
+$configurationRecord.EvidenceImageKnowledgeIds.Add('synthetic-image')
+Assert-Equal (($configurationWarnings.Invoke($null,@($configurationRecord,$configurationPolicy))).Count) 0 'configured dependencies satisfy administrative preflight'
+$configurationRecord.EvidenceImageKnowledgeIds.Clear()
+$configurationPolicy.RequiredImageKnowledgeIds = [System.Collections.Generic.List[string]]@('explicit-image')
+Assert-Equal (($configurationWarnings.Invoke($null,@($configurationRecord,$configurationPolicy))).Count) 0 'explicit policy image ID satisfies administrative preflight'
+
+$scorePolicyFixture = $policyDefault.Invoke($null,@())
+Assert-Equal ($scorePolicyReject.Invoke($null,@($scorePolicyFixture, [double]0.5, [double]0.5))) '' 'default policy does not impose extra score floors'
+$scorePolicyFixture.MinSemanticScore = [double]0.8
+$scorePolicyFixture.MinConfidence = [double]0.9
+Assert-Equal ($scorePolicyReject.Invoke($null,@($scorePolicyFixture, [double]0.7, [double]0.95))) '知识策略语义匹配分数不足' 'semantic floor rejection reason'
+Assert-Equal ($scorePolicyReject.Invoke($null,@($scorePolicyFixture, [double]0.85, [double]0.89))) '知识策略候选置信度不足' 'confidence floor rejection reason'
+Assert-Equal ($scorePolicyReject.Invoke($null,@($scorePolicyFixture, [double]0.8, [double]0.9))) '' 'configured floors are inclusive'
+$effectiveSemantic = $policyType.GetMethod('EffectiveMinSemanticScore', $flags)
+$effectiveConfidence = $policyType.GetMethod('EffectiveMinConfidence', $flags)
+Assert-Equal ($effectiveSemantic.Invoke($null,@($null,[double]0.82))) ([double]0.82) 'absent record semantic floor inherits shop default'
+Assert-Equal ($effectiveConfidence.Invoke($null,@($null,[double]0.68))) ([double]0.68) 'absent record confidence floor inherits shop default'
+$scorePolicyFixture.MinSemanticScore = [double]0.73
+$scorePolicyFixture.MinConfidence = [double]0.61
+Assert-Equal ($effectiveSemantic.Invoke($null,@($scorePolicyFixture,[double]0.82))) ([double]0.73) 'explicit record semantic floor overrides shop default'
+Assert-Equal ($effectiveConfidence.Invoke($null,@($scorePolicyFixture,[double]0.68))) ([double]0.61) 'explicit record confidence floor overrides shop default'
+
+$policyFingerprint = $repositoryType.GetMethod('EditorRecordFingerprint', $flags)
+$policyRecord = [Activator]::CreateInstance($recordType)
+$policyRecord.Id = 'policy-fixture'
+$policyRecord.Title = '支持哪些付款方式'
+$policyRecord.Answer = '支持线上付款'
+$policyQuery = $parse.Invoke($null, [object[]]@('怎么付款', $null))
+$instanceFlags = [Reflection.BindingFlags]'Public,NonPublic,Instance'
+# Production decisions attach a stable shop identity and one loaded strategy snapshot.
+$strategyRuleType = $assembly.GetType('Bot.Knowledge.KnowledgeV2StrategyRule', $true)
+$strategyListType = [System.Collections.Generic.List``1].MakeGenericType($strategyRuleType)
+$strategyRules = [Activator]::CreateInstance($strategyListType)
+$policyQuery.GetType().GetProperty('StrategyShopId',$instanceFlags).SetValue($policyQuery,'shop-fixture',$null)
+$policyQuery.GetType().GetProperty('StrategyRules',$instanceFlags).SetValue($policyQuery,$strategyRules,$null)
+$policyArgs = [object[]]@($policyRecord, $policyQuery, '')
+Assert-Equal ($applicable.Invoke($null,$policyArgs)) $true 'legacy general knowledge has no extra policy gate'
+$legacyFingerprint = $policyFingerprint.Invoke($null,@($policyRecord))
+$policyRecord.Policy = $policyDefault.Invoke($null,@())
+Assert-Equal ($applicable.Invoke($null,$policyArgs)) $true 'explicit general knowledge permits paraphrases'
+$policyRecord.Policy.RequireManualReview = $true
+Assert-Equal ($applicable.Invoke($null,$policyArgs)) $false 'operator manual review excludes automatic evidence use'
+$conflictApplicable = $semantics.GetMethod('IsApplicableForConflict', $flags)
+Assert-Equal ($conflictApplicable.Invoke($null,$policyArgs)) $true 'manual-only policy preserves conflicting fact witness'
+$policyRecord.Policy.AllowAutoDirectReply = $false
+Assert-Equal ($applicable.Invoke($null,$policyArgs)) $false 'direct-reply prohibition denies automated evidence use'
+Assert-Equal ($conflictApplicable.Invoke($null,$policyArgs)) $true 'direct-reply prohibition does not erase conflict witness'
+$policyRecord.Policy.AllowAutoDirectReply = $null
+Assert-Equal ($policyFingerprint.Invoke($null,@($policyRecord)) -ne $legacyFingerprint) $true 'policy-only changes participate in CAS'
+$roundtripPolicy = $policyDeserialize.Invoke($null,@($policySerialize.Invoke($null,@($policyRecord.Policy))))
+Assert-Equal $roundtripPolicy.RequireManualReview $true 'policy survives JSON transport'
+$policyRecord.Policy.RequireManualReview = $false
+$policyRecord.Policy.AllowSemanticMatch = $false
+Assert-Equal ($applicable.Invoke($null,$policyArgs)) $false 'exact-only policy excludes paraphrases'
+$policyRecord.Aliases.Add('怎么付款')
+Assert-Equal ($applicable.Invoke($null,$policyArgs)) $true 'exact-only policy permits configured aliases'
+$policyRecord.Policy.AllowSemanticMatch = $true
+$policyRecord.Policy.RequireProductMatch = $true
+Assert-Equal ($applicable.Invoke($null,$policyArgs)) $false 'configured product requirement rejects missing binding'
+$policyRecord.ProductIds.Add('12345678')
+$policyQuery.Entities.Add('product:12345678')
+Assert-Equal ($applicable.Invoke($null,$policyArgs)) $true 'configured product requirement accepts matching product'
+$policyRecord.Policy.RequireProductMatch = $false
+$policyRecord.Policy.RequireConditions = $true
+Assert-Equal ($applicable.Invoke($null,$policyArgs)) $false 'configured condition requirement rejects absent conditions'
+$policyRecord.Policy.RequireConditions = $false
+$policyRecord.Policy.RequireImageEvidence = $true
+Assert-Equal ($applicable.Invoke($null,$policyArgs)) $false 'unverified image requirement cannot authorize automated evidence'
+$policyQueryFlags = [Reflection.BindingFlags]'Instance,Public,NonPublic'
+$verifiedImageProp = $queryType.GetProperty('PolicyVerifiedImageId', $policyQueryFlags)
+$verifiedImageProp.SetValue($policyQuery, 'image-fixture-a', $null)
+Assert-Equal ($applicable.Invoke($null,$policyArgs)) $false 'verified but unbound image is not an applicable image'
+$policyRecord.Policy.RequiredImageKnowledgeIds = [System.Collections.Generic.List[string]]@('image-fixture-b')
+Assert-Equal ($applicable.Invoke($null,$policyArgs)) $false 'different curated image cannot satisfy record scope'
+$policyRecord.Policy.RequiredImageKnowledgeIds = [System.Collections.Generic.List[string]]@('image-fixture-a')
+Assert-Equal ($applicable.Invoke($null,$policyArgs)) $true 'explicit matching verified image satisfies image-only requirement'
+$policyRecord.Policy.RequireOrderMatch = $true
+Assert-Equal ($applicable.Invoke($null,$policyArgs)) $false 'image cannot satisfy separately configured order requirement'
+$orderVerifiedProp = $queryType.GetProperty('PolicyOrderVerified', $policyQueryFlags)
+$orderProductProp = $queryType.GetProperty('PolicyOrderItemId', $policyQueryFlags)
+$orderVerifiedProp.SetValue($policyQuery, $true, $null)
+$orderProductProp.SetValue($policyQuery, '87654321', $null)
+Assert-Equal ($applicable.Invoke($null,$policyArgs)) $false 'verified order for another product cannot satisfy scope'
+$orderProductProp.SetValue($policyQuery, '12345678', $null)
+Assert-Equal ($applicable.Invoke($null,$policyArgs)) $true 'verified matching order and image satisfy combined requirements'
+$verifiedImageProp.SetValue($policyQuery, $null, $null)
+Assert-Equal ($applicable.Invoke($null,$policyArgs)) $false 'order cannot substitute missing image'
+$policyRecord.Policy = $policyDeserialize.Invoke($null,@('not-json'))
+Assert-Equal ($applicable.Invoke($null,$policyArgs)) $false 'malformed persisted policy never becomes general'
+
+
+# Strategy inheritance is deterministic and strictly ShopId-scoped.
+$strategyRuleType = $assembly.GetType('Bot.Knowledge.KnowledgeV2StrategyRule', $true)
+$strategyRepositoryType = $assembly.GetType('Bot.Knowledge.KnowledgeEngineV2Repository', $true)
+$bulkToggle = $strategyRepositoryType.GetMethod('TrySetStrategyRulesEnabledBatch', $flags)
+Assert-Equal ($null -ne $bulkToggle) $true 'atomic bulk strategy toggle entrypoint is present'
+$emptyStrategyListType = [System.Collections.Generic.List``1].MakeGenericType($strategyRuleType)
+$emptyStrategyList = [Activator]::CreateInstance($emptyStrategyListType)
+$bulkArgs = [object[]]@('shop-A',$emptyStrategyList,$true,'operator-fixture',0,'')
+$bulkOk = $bulkToggle.Invoke($null,$bulkArgs)
+Assert-Equal $bulkOk $false 'bulk strategy toggle rejects an empty selection'
+Assert-Equal $bulkArgs[4] 0 'empty bulk selection does not report writes'
+Assert-Equal $bulkArgs[5] '请至少选择一条策略' 'empty bulk selection returns actionable validation'
+$oneStrategy = [Activator]::CreateInstance($strategyRuleType, $true)
+$oneStrategy.ShopId = 'shop-A'
+$oneStrategy.Scope = 'shop_default'
+$oneStrategy.TargetId = ''
+$oneStrategy.Revision = 1
+$oneStrategyList = [Activator]::CreateInstance($emptyStrategyListType)
+$oneStrategyList.Add($oneStrategy)
+$bulkArgs = [object[]]@('shop-A',$oneStrategyList,$true,' ',0,'')
+$bulkOk = $bulkToggle.Invoke($null,$bulkArgs)
+Assert-Equal $bulkOk $false 'bulk strategy toggle rejects a missing operator audit reference'
+Assert-Equal $bulkArgs[4] 0 'missing operator does not report writes'
+Assert-Equal $bulkArgs[5] '缺少有效的操作审计标识' 'missing operator returns actionable validation'
+$bulkArgs = [object[]]@('shop-A',$oneStrategyList,$true,(('x' * 161)),0,'')
+$bulkOk = $bulkToggle.Invoke($null,$bulkArgs)
+Assert-Equal $bulkOk $false 'bulk strategy toggle rejects an oversized operator audit reference'
+Assert-Equal $bulkArgs[4] 0 'oversized operator does not report writes'
+$oneStrategy.Scope = 'unknown_scope'
+$bulkArgs = [object[]]@('shop-A',$oneStrategyList,$true,'operator-fixture',0,'')
+$bulkOk = $bulkToggle.Invoke($null,$bulkArgs)
+Assert-Equal $bulkOk $false 'bulk strategy toggle rejects an unsupported scope before resolving the shop'
+Assert-Equal $bulkArgs[4] 0 'unsupported scope does not report writes'
+$oneStrategy.Scope = 'product'
+$oneStrategy.TargetId = ''
+$bulkArgs = [object[]]@('shop-A',$oneStrategyList,$true,'operator-fixture',0,'')
+$bulkOk = $bulkToggle.Invoke($null,$bulkArgs)
+Assert-Equal $bulkOk $false 'bulk strategy toggle rejects a product rule without a target'
+Assert-Equal $bulkArgs[4] 0 'invalid product target does not report writes'
+$oneStrategy.TargetId = 'product-fixture'
+$oneStrategy.Revision = 0
+$bulkArgs = [object[]]@('shop-A',$oneStrategyList,$true,'operator-fixture',0,'')
+$bulkOk = $bulkToggle.Invoke($null,$bulkArgs)
+Assert-Equal $bulkOk $false 'bulk strategy toggle rejects a non-positive expected revision'
+Assert-Equal $bulkArgs[4] 0 'invalid expected revision does not report writes'
+$oneStrategy.Revision = 1
+$strategyResolverType = $assembly.GetType('Bot.Knowledge.KnowledgeV2StrategyResolver', $true)
+$strategyResolvedType = $assembly.GetType('Bot.Knowledge.KnowledgeV2ResolvedStrategy', $true)
+$strategyResolve = $strategyResolverType.GetMethod('Resolve', $flags)
+function New-StrategyRule([string]$shop,[string]$scope,[string]$target,[long]$revision,[bool]$allowSemantic) {
+    $rule = [Activator]::CreateInstance($strategyRuleType, $true)
+    $rule.ShopId = $shop
+    $rule.Enabled = $true
+    $rule.Scope = $scope
+    $rule.TargetId = $target
+    $rule.Revision = $revision
+    $rule.Policy = $policyDefault.Invoke($null,@())
+    $rule.Policy.StrategyScope = $scope
+    $rule.Policy.StrategyTargetId = $target
+    $rule.Policy.AllowSemanticMatch = $allowSemantic
+    return $rule
+}
+$rules = [Array]::CreateInstance($strategyRuleType, 3)
+$rules.SetValue((New-StrategyRule 'shop-A' 'shop_default' '' 1 $false),0)
+$rules.SetValue((New-StrategyRule 'shop-A' 'category' 'cat-1' 2 $true),1)
+$rules.SetValue((New-StrategyRule 'shop-A' 'product' 'prod-1' 3 $false),2)
+$productIds = [string[]]@('prod-1')
+$categoryIds = [string[]]@('cat-1')
+$resolved = $strategyResolve.Invoke($null,[object[]]@('shop-A',$null,$productIds,$categoryIds,$rules))
+Assert-Equal $resolved.IsValid $true 'valid layered strategy resolves'
+Assert-Equal $resolved.Policy.AllowSemanticMatch $false 'product policy overrides category and shop policy'
+Assert-Equal $resolved.SourceScope 'product' 'resolved strategy records winning scope'
+$resolvedOtherShop = $strategyResolve.Invoke($null,[object[]]@('shop-B',$null,$productIds,$categoryIds,$rules))
+Assert-Equal $resolvedOtherShop.IsValid $true 'other shop does not inherit foreign rules'
+Assert-Equal $resolvedOtherShop.Policy.AllowSemanticMatch $null 'foreign shop rules are ignored; general default leaves semantic restriction unset'
+# Exercise the same merged policy entrypoint used by recall and ranking.
+$resolveEffectivePolicy = $policyType.GetMethod('TryResolveEffectivePolicy', $flags)
+$runtimeRecord = [Activator]::CreateInstance($recordType)
+$runtimeRecord.Policy = $policyDefault.Invoke($null,@())
+$runtimeRecord.Entities.Add('category:cat-1')
+$runtimeQuery = $parse.Invoke($null,@('是否支持',$null))
+$runtimeQuery.GetType().GetProperty('StrategyShopId',$instanceFlags).SetValue($runtimeQuery,'shop-A',$null)
+$runtimeRulesType = [System.Collections.Generic.List``1].MakeGenericType($strategyRuleType)
+$runtimeRules = [Activator]::CreateInstance($runtimeRulesType)
+$runtimeRules.Add((New-StrategyRule 'shop-A' 'shop_default' '' 1 $false))
+$runtimeRules.Add((New-StrategyRule 'shop-A' 'category' 'cat-1' 2 $true))
+$runtimeRules.Add((New-StrategyRule 'shop-A' 'product' 'prod-1' 3 $false))
+$runtimeQuery.GetType().GetProperty('StrategyRules',$instanceFlags).SetValue($runtimeQuery,$runtimeRules,$null)
+$effectiveArgs = [object[]]@($runtimeRecord,$runtimeQuery,$null,$null)
+$effectiveOk = $resolveEffectivePolicy.Invoke($null,$effectiveArgs)
+Assert-Equal $effectiveOk $true 'effective policy resolves from loaded shop snapshot'
+Assert-Equal $effectiveArgs[2].AllowSemanticMatch $true 'category policy reaches automatic-use gate when no product identity is supplied'
+$categoryRules = [Activator]::CreateInstance($runtimeRulesType)
+$categoryRules.Add((New-StrategyRule 'shop-A' 'shop_default' '' 1 $false))
+$categoryRules.Add((New-StrategyRule 'shop-A' 'category' 'cat-1' 2 $true))
+$runtimeQuery.GetType().GetProperty('StrategyRules',$instanceFlags).SetValue($runtimeQuery,$categoryRules,$null)
+$effectiveArgs = [object[]]@($runtimeRecord,$runtimeQuery,$null,$null)
+$effectiveOk = $resolveEffectivePolicy.Invoke($null,$effectiveArgs)
+Assert-Equal $effectiveOk $true 'category policy resolves when product rule is absent'
+Assert-Equal $effectiveArgs[2].AllowSemanticMatch $true 'category policy overrides shop default'
+$runtimeRecord.ProductIds.Add('prod-1')
+$effectiveArgs = [object[]]@($runtimeRecord,$runtimeQuery,$null,$null)
+$effectiveOk = $resolveEffectivePolicy.Invoke($null,$effectiveArgs)
+Assert-Equal $effectiveOk $false 'malformed product identity fails closed when category policy exists'
+$runtimeRecord.ProductIds.Clear()
+$recordOverride = $policyDefault.Invoke($null,@())
+$recordOverride.AllowSemanticMatch = $true
+$resolvedRecord = $strategyResolve.Invoke($null,[object[]]@('shop-A',$recordOverride,$productIds,$categoryIds,$rules))
+Assert-Equal $resolvedRecord.Policy.AllowSemanticMatch $true 'record override has highest priority'
+Assert-Equal $resolvedRecord.SourceScope 'record' 'record override source is recorded'
+$ambiguousRules = [Array]::CreateInstance($strategyRuleType, 2)
+$ambiguousRules.SetValue((New-StrategyRule 'shop-A' 'product' 'prod-1' 3 $false),0)
+$ambiguousRules.SetValue((New-StrategyRule 'shop-A' 'product' 'prod-2' 4 $true),1)
+$ambiguousProducts = [string[]]@('prod-1','prod-2')
+$ambiguous = $strategyResolve.Invoke($null,[object[]]@('shop-A',$null,$ambiguousProducts,[string[]]@(),$ambiguousRules))
+Assert-Equal $ambiguous.IsValid $false 'multiple matching product policies fail closed'
+$missingShop = $strategyResolve.Invoke($null,[object[]]@('', $null, $productIds, $categoryIds, $rules))
+Assert-Equal $missingShop.IsValid $false 'strategy resolution requires stable ShopId'
+$disabledRule = New-StrategyRule 'shop-A' 'category' 'cat-1' 9 $false
+$disabledRule.Enabled = $false
+$disabledRules = [Array]::CreateInstance($strategyRuleType, 1)
+$disabledRules.SetValue($disabledRule, 0)
+$disabledResult = $strategyResolve.Invoke($null,[object[]]@('shop-A',$null,[string[]]@(),$categoryIds,$disabledRules))
+Assert-Equal $disabledResult.IsValid $true 'disabled strategy tombstone does not invalidate runtime policy'
+Assert-Equal $disabledResult.Policy.AllowSemanticMatch $null 'disabled category policy is ignored'
+
 Write-Host 'Knowledge V2 compiled fact and scope regression cases passed.'

@@ -342,11 +342,22 @@ namespace Bot.ChromeNs
         {
             if (decision == null || decision.Matches == null || decision.Matches.Count == 0)
                 return false;
-            var selected = decision.SelectedMatch ?? decision.Matches
-                .Where(x => x != null && x.Record != null
-                    && KnowledgeV2AuthorityPolicy.IsProductionApproved(x.Record))
-                .OrderByDescending(x => x.Score)
-                .FirstOrDefault();
+            // SelectedMatch is a presentation/decision hint, not an authority
+            // boundary. Validate it exactly like every fallback candidate so an
+            // ineligible debug candidate cannot suppress a required evidence gate.
+            var selected = decision.SelectedMatch;
+            if (selected == null || selected.Record == null
+                || !KnowledgeV2AuthorityPolicy.IsProductionApproved(selected.Record)
+                || !KnowledgeEngineV2Service.IsEligibleProductionMatch(selected, decision.Query))
+            {
+                selected = decision.Matches
+                    .Where(x => x != null && x.Record != null
+                        && KnowledgeV2AuthorityPolicy.IsProductionApproved(x.Record)
+                        && KnowledgeEngineV2Service.IsEligibleProductionMatch(x, decision.Query))
+                    .OrderByDescending(x => x.Score)
+                    .ThenBy(x => x.Record.Id, StringComparer.Ordinal)
+                    .FirstOrDefault();
+            }
             return selected != null && (selected.Record.RequiredContext ?? new List<string>())
                 .Any(IsEvidenceRequirement);
         }
@@ -1242,6 +1253,29 @@ namespace Bot.ChromeNs
             RecordDiagnosticEvent("evidence_rejected", reason, shopKey, seller, buyer,
                 orderId, imageMessageKey, imageKnowledgeId, string.Empty);
             return false;
+        }
+
+        // Independent image verification for opt-in knowledge scopes. No paid
+        // order is required unless the record separately requests order evidence.
+        internal static bool TryConfirmKnowledgePolicyImage(string shopKey, string seller, string buyer,
+            string expectedMessageKey, string expectedKnowledgeId)
+        {
+            if (string.IsNullOrWhiteSpace(shopKey) || string.IsNullOrWhiteSpace(seller)
+                || string.IsNullOrWhiteSpace(buyer) || string.IsNullOrWhiteSpace(expectedMessageKey)
+                || string.IsNullOrWhiteSpace(expectedKnowledgeId)) return false;
+            try
+            {
+                var image = RecentVisualContextService.GetLatestImageObservation(shopKey, seller, buyer);
+                return image != null
+                    && string.Equals(image.MessageKey, expectedMessageKey, StringComparison.Ordinal)
+                    && string.Equals(image.MatchedImageKnowledgeId, expectedKnowledgeId, StringComparison.Ordinal)
+                    && IsImageKnowledgeMatchStillValid(shopKey, seller, image);
+            }
+            catch (Exception ex)
+            {
+                Log.ErrorWithMaxCount("知识策略图片证据校验失败：" + ex.GetType().Name, 5);
+                return false;
+            }
         }
 
         private static bool IsImageKnowledgeMatchStillValid(

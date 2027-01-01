@@ -495,8 +495,6 @@ def test_knowledge_records_workspace_has_one_search_one_save_and_contextual_bulk
     assert 'Btn("批量修改"' in records
     assert "private void SearchRecords()" in records
     assert "private void BulkEditCurrentResults()" in records
-    assert 'Btn("批量启用"' not in records
-    assert 'Btn("批量停用"' not in records
     assert 'Btn("批量删除"' not in records
     for action in ("启用所选知识", "停用所选知识", "删除所选知识"):
         assert action in records

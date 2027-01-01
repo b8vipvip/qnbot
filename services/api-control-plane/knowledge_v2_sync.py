@@ -62,6 +62,13 @@ class KnowledgeV2RevisionHistoryInput(BaseModel):
     local_revision_count: int | None = None
     local_revision_digest: str = ""
 
+class KnowledgeV2StrategySyncInput(BaseModel):
+    epoch: str = ""
+    cursor: int = 0
+    rows: list[dict[str, Any]] = []
+    device_id: str = ""
+
+
 class KnowledgeV2WebInput(BaseModel):
     records: list[dict[str, Any]]
     expected_revision: int
@@ -277,6 +284,17 @@ def init_db():
             first_reported_by_device_id TEXT NOT NULL, first_reported_at TEXT NOT NULL,
             row_digest TEXT NOT NULL DEFAULT '',
             PRIMARY KEY(tenant_id,revision_id),
+            FOREIGN KEY(tenant_id) REFERENCES bot_knowledge_v2_tenants(tenant_id) ON DELETE CASCADE)""")
+        conn.execute("""CREATE TABLE IF NOT EXISTS bot_knowledge_v2_tenant_strategy_history (
+            seq INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id INTEGER NOT NULL,
+            event_id TEXT NOT NULL, row_json TEXT NOT NULL,
+            UNIQUE(tenant_id,event_id),
+            FOREIGN KEY(tenant_id) REFERENCES bot_knowledge_v2_tenants(tenant_id) ON DELETE CASCADE)""")
+        conn.execute("CREATE INDEX IF NOT EXISTS ix_v2_tenant_strategy_cursor ON bot_knowledge_v2_tenant_strategy_history(tenant_id,seq)")
+        conn.execute("""CREATE TABLE IF NOT EXISTS bot_knowledge_v2_tenant_strategy_receipts (
+            tenant_id INTEGER NOT NULL, device_id TEXT NOT NULL, row_count INTEGER NOT NULL,
+            digest TEXT NOT NULL, verified INTEGER NOT NULL, received_at TEXT NOT NULL,
+            PRIMARY KEY(tenant_id,device_id),
             FOREIGN KEY(tenant_id) REFERENCES bot_knowledge_v2_tenants(tenant_id) ON DELETE CASCADE)""")
         conn.execute("""CREATE TABLE IF NOT EXISTS bot_knowledge_v2_tenant_migration_archive (
             shop_key TEXT NOT NULL, client_id INTEGER NOT NULL, revision INTEGER NOT NULL,
@@ -657,6 +675,121 @@ def runtime_revision_sync(payload: KnowledgeV2RevisionHistoryInput, request: Req
                 "source_devices":source_devices,
                 "first_reported_by":first_reported_by}
 
+_STRATEGY_HISTORY_FIELDS = {"Id", "RuleId", "Scope", "TargetId", "Revision", "PolicyJson", "PolicyHash", "Enabled", "UpdatedBy", "UpdatedAtTicks"}
+
+
+def _strategy_history_rows(rows):
+    if len(rows) > 20:
+        raise HTTPException(status_code=413, detail="策略历史每批最多20条")
+    result=[]
+    seen=set()
+    for row in rows:
+        if set(row) != _STRATEGY_HISTORY_FIELDS:
+            raise HTTPException(status_code=400, detail="策略历史字段无效")
+        event_id=row["Id"]
+        rule_id=row["RuleId"]
+        scope=row["Scope"]
+        target=row["TargetId"]
+        revision=row["Revision"]
+        policy_json=row["PolicyJson"]
+        policy_hash=row["PolicyHash"]
+        enabled=row["Enabled"]
+        updated_by=row["UpdatedBy"]
+        ticks=row["UpdatedAtTicks"]
+        if (not isinstance(event_id,str) or not event_id.strip() or len(event_id)>256
+            or event_id in seen or not isinstance(rule_id,str) or not rule_id.strip() or len(rule_id)>160
+            or scope not in {"shop_default","category","product"}
+            or not isinstance(target,str) or len(target)>160
+            or (scope=="shop_default" and target.strip())
+            or (scope!="shop_default" and not target.strip())
+            or type(revision) is not int or not 1<=revision<=9223372036854775807
+            or not isinstance(policy_json,str) or len(policy_json.encode("utf-8"))>65536
+            or not isinstance(policy_hash,str) or not re.fullmatch(r"[0-9a-f]{64}",policy_hash)
+            or hashlib.sha256(policy_json.encode("utf-8")).hexdigest()!=policy_hash
+            or type(enabled) is not bool
+            or not isinstance(updated_by,str) or not updated_by.strip() or len(updated_by)>256
+            or type(ticks) is not int or not 0<ticks<=3155378975999999999):
+            raise HTTPException(status_code=400,detail="策略历史内容无效")
+        try:
+            policy=json.loads(policy_json)
+        except (ValueError,TypeError):
+            raise HTTPException(status_code=400,detail="策略快照JSON无效")
+        if not isinstance(policy,dict):
+            raise HTTPException(status_code=400,detail="策略快照必须是JSON对象")
+        policy_scope=policy.get("StrategyScope") or "shop_default"
+        policy_target=policy.get("StrategyTargetId") or ""
+        if (policy.get("Version") != 1 or policy.get("Scope") not in (None, "", "general")
+            or policy_scope != scope or policy_target != target):
+            raise HTTPException(status_code=400,detail="策略快照与策略范围不一致")
+        if event_id != f"{rule_id}:{revision}":
+            raise HTTPException(status_code=400,detail="策略历史ID与版本号不一致")
+        canonical={k:row[k] for k in sorted(_STRATEGY_HISTORY_FIELDS)}
+        encoded=json.dumps(canonical,ensure_ascii=False,sort_keys=True,separators=(",",":"))
+        if len(encoded.encode("utf-8"))>96*1024:
+            raise HTTPException(status_code=413,detail="单条策略历史超过96KB")
+        seen.add(event_id)
+        result.append((event_id,encoded))
+    return result
+
+
+@router.post("/api/runtime/v1/bot-web/knowledge-v2-strategy-sync")
+def runtime_strategy_sync(payload: KnowledgeV2StrategySyncInput, request: Request, x_shop_key: str | None = Header(default=None)):
+    x_shop_key=_runtime_shop_header(request,x_shop_key)
+    client_id=int(bot_web_console._runtime_client(request)["id"])
+    if not x_shop_key or not 0<=payload.cursor<=9223372036854775807:
+        raise HTTPException(status_code=400,detail="策略同步店铺或游标无效")
+    device_id=(payload.device_id or "").strip()
+    if not re.fullmatch(r"[0-9a-f]{32}",device_id):
+        raise HTTPException(status_code=400,detail="策略同步必须提供有效设备ID")
+    incoming=_strategy_history_rows(payload.rows)
+    with _cp.db() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        tenant_id,shop_key=_knowledge_tenant(conn,client_id,x_shop_key.strip())
+        prior_device=conn.execute("""SELECT registered_client_id FROM bot_knowledge_v2_tenant_devices
+            WHERE tenant_id=? AND device_id=?""",(tenant_id,device_id)).fetchone()
+        if prior_device and int(prior_device["registered_client_id"] or 0)!=client_id:
+            raise HTTPException(status_code=409,detail="设备ID已绑定本店的其他客户端，拒绝接管设备授权")
+        if not prior_device:
+            conn.execute("""DELETE FROM bot_knowledge_v2_tenant_strategy_receipts
+                WHERE tenant_id=? AND device_id=?""",(tenant_id,device_id))
+            conn.execute("""INSERT INTO bot_knowledge_v2_devices(client_id,shop_key,device_id,last_seen_at)
+                VALUES(?,?,?,?) ON CONFLICT(client_id,shop_key,device_id)
+                DO UPDATE SET last_seen_at=excluded.last_seen_at""",
+                (client_id,shop_key,device_id,_cp.iso_now()))
+            conn.execute("""INSERT INTO bot_knowledge_v2_tenant_devices
+                (tenant_id,device_id,registered_client_id,last_seen_at) VALUES(?,?,?,?)
+                ON CONFLICT(tenant_id,device_id) DO UPDATE SET last_seen_at=excluded.last_seen_at
+                WHERE registered_client_id=excluded.registered_client_id""",
+                (tenant_id,device_id,client_id,_cp.iso_now()))
+        conn.execute("""UPDATE bot_knowledge_v2_tenant_devices SET last_seen_at=?
+            WHERE tenant_id=? AND device_id=? AND registered_client_id=?""",
+            (_cp.iso_now(),tenant_id,device_id,client_id))
+        seed=conn.execute("SELECT epoch FROM bot_knowledge_v2_feedback_epoch WHERE id=1").fetchone()["epoch"]
+        epoch=uuid.uuid5(uuid.UUID(hex=seed),f"strategy:{tenant_id}:{shop_key}").hex
+        cursor=payload.cursor if payload.epoch==epoch else 0
+        highwater=int(conn.execute("""SELECT COALESCE(MAX(seq),0) AS n
+            FROM bot_knowledge_v2_tenant_strategy_history WHERE tenant_id=?""",(tenant_id,)).fetchone()["n"])
+        reset_required=payload.epoch==epoch and cursor>highwater
+        if reset_required:
+            cursor=0
+        for event_id,encoded in incoming:
+            prior=conn.execute("""SELECT row_json FROM bot_knowledge_v2_tenant_strategy_history
+                WHERE tenant_id=? AND event_id=?""",(tenant_id,event_id)).fetchone()
+            conn.execute("""INSERT OR IGNORE INTO bot_knowledge_v2_tenant_strategy_history
+                (tenant_id,event_id,row_json) VALUES(?,?,?)""",(tenant_id,event_id,encoded))
+            stored=conn.execute("""SELECT row_json FROM bot_knowledge_v2_tenant_strategy_history
+                WHERE tenant_id=? AND event_id=?""",(tenant_id,event_id)).fetchone()
+            if stored is None or stored["row_json"]!=encoded:
+                raise HTTPException(status_code=409,detail="同一策略历史ID内容冲突")
+        rows=conn.execute("""SELECT seq,event_id,row_json FROM bot_knowledge_v2_tenant_strategy_history
+            WHERE tenant_id=? AND seq>? ORDER BY seq LIMIT 21""",(tenant_id,cursor)).fetchall()
+        page=rows[:20]
+        return {"epoch":epoch,"cursor":int(page[-1]["seq"]) if page else cursor,
+            "reset_required":reset_required,"has_more":len(rows)>20,
+            "ack_ids":[event_id for event_id,_ in incoming],
+            "rows":[json.loads(row["row_json"]) for row in page]}
+
+
 @router.get("/api/bot-web/knowledge-v2/revision-sync-status")
 def web_revision_sync_status(client=Depends(bot_web_console._web_client)):
     from datetime import datetime,timezone,timedelta
@@ -721,6 +854,44 @@ def web_feedback(client=Depends(bot_web_console._web_client)):
             item["last_used_utc_ticks"]=row["last_ticks"]
     return {"items":counts,"window_days":180}
 
+def _validate_record_policy(value):
+    # Missing policy is the legacy/general default. Configured policies must
+    # survive sync exactly; reject unknown versions and fields rather than strip.
+    if value is None:
+        return None
+    bool_fields = {"RequireManualReview", "AllowAutoDirectReply", "AllowSemanticMatch",
+                   "AllowContextInheritance", "RequireProductMatch", "RequireOrderMatch",
+                   "RequireConditions", "RequireImageEvidence"}
+    scores = {"MinSemanticScore", "MinConfidence"}
+    strings = {"Scope": {"general", ""}, "StrategyScope": {"shop_default", ""},
+               "StrategyTargetId": {""}, "ConflictAction": {""}, "RiskLevel": {""}}
+    if (not isinstance(value, dict) or type(value.get("Version")) is not int
+            or value["Version"] != 1
+            or set(value) - (bool_fields | scores | set(strings) | {"Version", "RequiredImageKnowledgeIds"})):
+        raise HTTPException(status_code=400, detail="Knowledge V2 知识策略版本或格式无效")
+    image_ids = value.get("RequiredImageKnowledgeIds")
+    if image_ids is not None and (not isinstance(image_ids, list) or len(image_ids) > 32
+            or any(not isinstance(x, str) or not x or x != x.strip() or len(x) > 160 for x in image_ids)):
+        raise HTTPException(status_code=400, detail="Knowledge V2 Policy.RequiredImageKnowledgeIds 必须是有效图片知识ID数组")
+    for key in bool_fields:
+        if value.get(key) is not None and type(value[key]) is not bool:
+            raise HTTPException(status_code=400, detail=f"Knowledge V2 Policy.{key} 必须是布尔值")
+    for key in scores:
+        number = value.get(key)
+        if number is not None and (type(number) not in (int, float)
+                or not 0 <= number <= 1):
+            raise HTTPException(status_code=400, detail=f"Knowledge V2 Policy.{key} 必须在 0 到 1 之间")
+    for key, allowed_values in strings.items():
+        if value.get(key) is not None and (not isinstance(value[key], str) or value[key] not in allowed_values):
+            raise HTTPException(status_code=400, detail=f"Knowledge V2 Policy.{key} 不受支持")
+    return value
+
+
+def _require_policy_preserved(prior, incoming):
+    if prior and prior.get("Policy") is not None and (not incoming or incoming.get("Policy") is None):
+        raise HTTPException(status_code=409, detail="知识策略不能被无策略的旧客户端覆盖；请升级或显式配置通用策略")
+
+
 def _validate_records(records):
     if not isinstance(records, list):
         raise HTTPException(status_code=400, detail="records 必须是数组")
@@ -729,13 +900,17 @@ def _validate_records(records):
     encoded=json.dumps(records,ensure_ascii=False,separators=(",",":"))
     if len(encoded.encode("utf-8")) > _MAX_BODY_BYTES:
         raise HTTPException(status_code=413, detail="Knowledge V2 数据超过 64MB")
-    allowed={"Id","Type","Title","Intent","Subject","Predicate","Entities","Aliases","Answer","ShortAnswer","Conditions","Exclusions","RequiredContext","ProductIds","EvidenceImageKnowledgeIds","EvidenceImageMessageRefs","EvidenceOrderRefs","RiskLevel","SourceType","SourceId","Authority","Confidence","UseCount","AcceptedCount","CorrectionCount","WithdrawCount","Enabled","Status","CreatedAt","UpdatedAt","LastVerifiedAt"}
+    allowed={"Id","Type","Title","Intent","Subject","Predicate","Entities","Aliases","Answer","ShortAnswer","Conditions","Exclusions","RequiredContext","ProductIds","EvidenceImageKnowledgeIds","EvidenceImageMessageRefs","EvidenceOrderRefs","Policy","RiskLevel","SourceType","SourceId","Authority","Confidence","UseCount","AcceptedCount","CorrectionCount","WithdrawCount","Enabled","Status","CreatedAt","UpdatedAt","LastVerifiedAt"}
     clean=[]
     seen_ids=set()
     for item in records:
         if not isinstance(item,dict):
             raise HTTPException(status_code=400,detail="Knowledge V2 记录格式无效")
         row={k:v for k,v in item.items() if k in allowed}
+        if "Policy" in row:
+            policy = _validate_record_policy(row["Policy"])
+            if policy is None:
+                row.pop("Policy")
         text_fields=("Type","Title","Intent","Subject","Predicate","Answer","ShortAnswer",
             "RiskLevel","SourceType","SourceId","Status","CreatedAt","UpdatedAt","LastVerifiedAt")
         for field in text_fields:
@@ -846,6 +1021,9 @@ def _save(client_id, records, updated_by, expected_revision=None, raise_on_confl
                     by_id[old["Id"]]=dict(old,Enabled=False,Status="deleted",UpdatedAt=now)
             records=_validate_records(list(by_id.values()))
             encoded=json.dumps(records,ensure_ascii=False,separators=(",",":"),sort_keys=True)
+        incoming_by_id = {item["Id"]: item for item in records}
+        for prior in current["records"]:
+            _require_policy_preserved(prior, incoming_by_id.get(prior["Id"]))
         current_encoded=json.dumps(current["records"],ensure_ascii=False,separators=(",",":"),sort_keys=True)
         if encoded==current_encoded:
             return current
@@ -1866,6 +2044,7 @@ def runtime_paged_sync(payload: KnowledgeV2PagedSyncInput, request: Request,
                     return dict(manifest,committed=False,upload_id=payload.upload_id,
                                 sync_warning={"code":"cloud_delete_wins","conflict_count":1})
                 prior=merged.get(rid)
+                _require_policy_preserved(prior, row)
                 if prior is None or prior!=row:
                     if not delta_overflow:
                         changed_rows.append(row)

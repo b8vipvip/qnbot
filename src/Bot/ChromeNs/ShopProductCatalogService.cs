@@ -16,6 +16,9 @@ namespace Bot.ChromeNs
     internal sealed class ShopCatalogProduct
     {
         public string ItemId { get; set; }
+        // Only populated from an explicit category identifier in the seller-side
+        // catalog response. Display labels and manually-added products are not IDs.
+        public string CategoryId { get; set; }
         public string Title { get; set; }
         public string Url { get; set; }
         public string Status { get; set; }
@@ -73,6 +76,8 @@ namespace Bot.ChromeNs
             new ConcurrentDictionary<string, DateTime>(StringComparer.Ordinal);
         private static readonly ConcurrentDictionary<string, Timer> Pollers =
             new ConcurrentDictionary<string, Timer>(StringComparer.Ordinal);
+        private static readonly ConcurrentDictionary<string, Tuple<DateTime, Dictionary<string, List<string>>>> CategoryIndexes =
+            new ConcurrentDictionary<string, Tuple<DateTime, Dictionary<string, List<string>>>>(StringComparer.Ordinal);
 
         private static ShopContext ResolveShopForSeller(string seller)
         {
@@ -98,6 +103,71 @@ namespace Bot.ChromeNs
             return new ShopScopedSettingsStore(
                 ResolveShopForSeller(seller), Paths);
         }
+
+        internal static bool TryResolveCategoryIdsForShopId(string shopId,
+            IEnumerable<string> requestedProductIds, out List<string> categoryIds)
+        {
+            categoryIds = new List<string>();
+            var rawIds = (requestedProductIds ?? Enumerable.Empty<string>())
+                .Select(x => (x ?? string.Empty).Trim())
+                .Where(x => x.Length > 0).ToList();
+            if (rawIds.Count == 0) return true;
+            if (rawIds.Any(x => x.Length < 6 || x.Length > 20 || !x.All(char.IsDigit)))
+                return false;
+            var ids = rawIds.Distinct(StringComparer.Ordinal).ToList();
+
+            // Resolve the runtime ShopContext by stable ShopId, then enter its
+            // storage scope. Never let the current foreground shop redirect this
+            // lookup to another merchant's catalog.
+            var shop = ShopContextLocator.ResolveRuntimeByShopId((shopId ?? string.Empty).Trim());
+            if (shop == null || !shop.HasStableSellerId
+                || !string.Equals(shop.ShopId, shopId, StringComparison.Ordinal))
+                return false;
+
+            using (ShopSettingsScope.Enter(shop, false))
+            {
+                var path = CachePath(string.Empty);
+                var modified = File.Exists(path) ? File.GetLastWriteTimeUtc(path) : DateTime.MinValue;
+                Tuple<DateTime, Dictionary<string, List<string>>> cached;
+                if (!CategoryIndexes.TryGetValue(shop.ShopId, out cached) || cached.Item1 != modified)
+                {
+                    // Read the raw seller-sync snapshot, not Load()'s merged UI
+                    // overlay. A locally edited/manual row must never mint category
+                    // authority for an automatic reply.
+                    var snapshot = File.Exists(path)
+                        ? JsonConvert.DeserializeObject<ShopCatalogSnapshot>(File.ReadAllText(path))
+                        : null;
+                    // Recommendation fallback and hand-entered rows are useful for
+                    // display but are not an authoritative full seller catalog.
+                    if (snapshot == null || snapshot.Partial || !string.Equals(snapshot.Source,
+                        "mtop.tmall.sell.pc.manage.async", StringComparison.Ordinal))
+                        return false;
+                    var products = (snapshot.Products ?? new List<ShopCatalogProduct>())
+                        .Where(x => x != null && !x.ManuallyAdded
+                            && !string.IsNullOrWhiteSpace(x.ItemId)
+                            && !string.IsNullOrWhiteSpace(x.CategoryId)
+                            && x.CategoryId.Length <= 20 && x.CategoryId.All(char.IsDigit)
+                            && x.CategoryId.Any(value => value != '0'))
+                        .GroupBy(x => x.ItemId, StringComparer.Ordinal)
+                        .ToDictionary(g => g.Key, g => g.Select(x => x.CategoryId)
+                            .Distinct(StringComparer.Ordinal).ToList(), StringComparer.Ordinal);
+                    cached = CategoryIndexes.AddOrUpdate(shop.ShopId,
+                        _ => Tuple.Create(modified, products),
+                        (_, prior) => prior.Item1 == modified ? prior : Tuple.Create(modified, products));
+                }
+
+                foreach (var id in ids)
+                {
+                    List<string> mapped;
+                    if (!cached.Item2.TryGetValue(id, out mapped) || mapped.Count != 1)
+                        return false;
+                    categoryIds.Add(mapped[0]);
+                }
+            }
+            categoryIds = categoryIds.Distinct(StringComparer.Ordinal).ToList();
+            return true;
+        }
+
 
         internal static ShopCatalogSnapshot Load(string seller)
         {
@@ -162,6 +232,7 @@ namespace Bot.ChromeNs
             return new ShopCatalogProduct
             {
                 ItemId = (product.ItemId ?? "").Trim(),
+                CategoryId = (product.CategoryId ?? "").Trim(),
                 Title = (product.Title ?? "").Trim(),
                 Url = (product.Url ?? "").Trim(),
                 Status = product.Status ?? "",
@@ -301,7 +372,7 @@ namespace Bot.ChromeNs
                     throw new InvalidOperationException("手动补录商品数量已达到上限");
                 all[itemId] = new ShopCatalogProduct
                 {
-                    ItemId = itemId, Title = productTitle,
+                    ItemId = itemId, CategoryId = string.Empty, Title = productTitle,
                     Url = uri.GetLeftPart(UriPartial.Path) + "?id=" + itemId,
                     Status = "手动补录", ManuallyAdded = true
                 };

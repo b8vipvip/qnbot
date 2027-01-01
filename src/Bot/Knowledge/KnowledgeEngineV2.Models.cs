@@ -17,6 +17,7 @@ namespace Bot.Knowledge
     internal static class KnowledgeEngineV2Constants
     {
         public const int SchemaVersion = 2;
+        public const int DatabaseSchemaVersion = 4;
         public const string ModeProduction = "production";
         public const string ModeShadow = "shadow";
         public const string SettingsEnabled = "knowledge.engine_v2.enabled";
@@ -48,6 +49,7 @@ namespace Bot.Knowledge
         public string EvidenceImageKnowledgeIdsJson { get; set; }
         public string EvidenceImageMessageRefsJson { get; set; }
         public string EvidenceOrderRefsJson { get; set; }
+        public string PolicyJson { get; set; }
         public string RiskLevel { get; set; }
         public string SourceType { get; set; }
         public string SourceId { get; set; }
@@ -104,6 +106,44 @@ namespace Bot.Knowledge
         public string Value { get; set; }
     }
 
+    // Shop-scoped policy rules are stored independently from knowledge records.
+    // Revision and hash form a CAS-protected durable configuration snapshot.
+    internal sealed class KnowledgeV2StrategyRuleRow
+    {
+        [PrimaryKey]
+        public string Id { get; set; }
+        [Indexed]
+        public string ShopId { get; set; }
+        public string Scope { get; set; }
+        public string TargetId { get; set; }
+        public long Revision { get; set; }
+        public string PolicyJson { get; set; }
+        public string PolicyHash { get; set; }
+        public bool Enabled { get; set; }
+        public string UpdatedBy { get; set; }
+        public long UpdatedAtTicks { get; set; }
+    }
+
+    // Immutable append-only snapshots for shop strategy changes. The composite
+    // identity (RuleId, Revision) makes every accepted CAS update auditable.
+    internal sealed class KnowledgeV2StrategyRuleHistoryRow
+    {
+        [PrimaryKey]
+        public string Id { get; set; }
+        [Indexed]
+        public string ShopId { get; set; }
+        [Indexed]
+        public string RuleId { get; set; }
+        public string Scope { get; set; }
+        public string TargetId { get; set; }
+        public long Revision { get; set; }
+        public string PolicyJson { get; set; }
+        public string PolicyHash { get; set; }
+        public bool Enabled { get; set; }
+        public string UpdatedBy { get; set; }
+        public long UpdatedAtTicks { get; set; }
+    }
+
     public sealed class KnowledgeV2Record
     {
         private double _confidence;
@@ -127,6 +167,9 @@ namespace Bot.Knowledge
         public List<string> EvidenceImageKnowledgeIds { get; set; }
         public List<string> EvidenceImageMessageRefs { get; set; }
         public List<string> EvidenceOrderRefs { get; set; }
+        // Optional operator policy. Null/empty means general knowledge with no extra business scope gates.
+        [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
+        public KnowledgeV2RecordPolicy Policy { get; set; }
         public string RiskLevel { get; set; }
         public string SourceType { get; set; }
         public string SourceId { get; set; }
@@ -254,6 +297,19 @@ namespace Bot.Knowledge
         public string UserOriginal { get; set; }
         // Populated only from the verified order ledger, never buyer/OCR text.
         internal string VerifiedCommerceScope { get; set; }
+        // Current-turn evidence only. Never copied into working memory or built from OCR text.
+        internal bool PolicyOrderVerified { get; set; }
+        internal string PolicyOrderItemId { get; set; }
+        internal CommerceContextSnapshot PolicyCommerce { get; set; }
+        internal string PolicyEvidenceBuyer { get; set; }
+        internal string PolicyVerifiedImageId { get; set; }
+        internal string PolicyImageMessageKey { get; set; }
+        internal Action<IEnumerable<int>> PolicyEvidenceLoader { get; set; }
+        internal Action<string> PolicyScoreRejectionObserver { get; set; }
+        // One immutable, ShopId-scoped strategy snapshot per decision; never reload per candidate.
+        internal List<KnowledgeV2StrategyRule> StrategyRules { get; set; }
+        internal string StrategyShopId { get; set; }
+        internal string StrategyRulesLoadError { get; set; }
         internal bool ProductEvidenceConflict { get; set; }
         // Distinguishes truncated (>10) product scope from a resolvable
         // multi-product ambiguity. An ordinal reference may clear the latter.
@@ -333,6 +389,14 @@ namespace Bot.Knowledge
         // The selected match can differ from the score-ranked display list.
         public KnowledgeV2Match SelectedMatch { get; set; }
         public int CandidateCount { get; set; }
+        public int RawCandidateCount { get; set; }
+        public int RankedCandidateCount { get; set; }
+        public int ProductionCandidateCount { get; set; }
+        public int PolicyScopeRejectedCount { get; set; }
+        public int PolicyScoreRejectedCount { get; set; }
+        public string PolicyRejectionSummary { get; set; }
+        public string EffectiveRecordPolicy { get; set; }
+        public string RiskGateSource { get; set; }
         public long ParseMs { get; set; }
         public long RecallMs { get; set; }
         public long RankMs { get; set; }
@@ -350,6 +414,7 @@ namespace Bot.Knowledge
         {
             Matches = new List<KnowledgeV2Match>();
             ContextMatches = new List<KnowledgeV2Match>();
+            RawCandidateCount = RankedCandidateCount = ProductionCandidateCount = -1;
             Reason = string.Empty;
             Answer = string.Empty;
         }

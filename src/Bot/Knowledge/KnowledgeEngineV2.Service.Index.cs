@@ -695,7 +695,7 @@ namespace Bot.Knowledge
                     if (atoms == null || !atoms.TryGetValue(lookupKey, out values)
                         || values.All(claim.Value.Contains)) continue;
                     string reason;
-                    if (!KnowledgeEngineV2Semantics.IsApplicable(record, query, out reason)
+                    if (!KnowledgeEngineV2Semantics.IsApplicableForConflict(record, query, out reason)
                         || !UnboundTopicCompatible(claim.Key, record, selected, query)) continue;
                     if (selected != null && KnowledgeEngineV2Semantics.AreConditionScopesProvablyDisjoint(selected, record))
                         continue;
@@ -942,29 +942,45 @@ namespace Bot.Knowledge
             // Do not consume the lexical budget with wrong-product results
             // before checking applicability. Retain votes for final tie-breaking.
             foreach (var item in gramVotes) result.Add(item.Key);
+            // Hydrate only opt-in evidence before applicability pruning; otherwise
+            // valid scoped candidates disappear when the corpus exceeds the budget.
+            if (query.PolicyEvidenceLoader != null) query.PolicyEvidenceLoader(result);
             query.RecallBudgetAmbiguous = false;
             if (result.Count > 96)
             {
                 // Never prune exact aliases before applicability and conflict checks.
                 // A broad predicate/intent bucket can otherwise displace a reviewed FAQ.
+                // Compact exact keys discard punctuation, so e.g. 1.2 and 12
+                // can enter the same posting list. Prefer production records with
+                // compatible question numbers before the 96-candidate cap; the
+                // final eligibility and conflict checks still run unchanged.
+                var numberedExactQuery = NumericTokens(query.Original).Any() || NumericTokens(buyerOriginal).Any();
                 var applicableExact = (exact ?? new HashSet<int>()).Where(i =>
                     {
                         string ignored;
                         return KnowledgeEngineV2Semantics.IsApplicable(snapshot.Records[i], query, out ignored);
                     })
                     .OrderByDescending(i => KnowledgeV2AuthorityPolicy.IsProductionApproved(snapshot.Records[i]))
+                    .ThenByDescending(i => !numberedExactQuery || HasCompatibleQuestionNumbers(snapshot.Records[i], query))
                     .ThenBy(i => snapshot.Records[i].Id, StringComparer.Ordinal).ToList();
-                var exactIds = new HashSet<int>(applicableExact.Take(96));
-                // A truncated bucket is ambiguous only when an omitted production
-                // record actually conflicts with a retained production record.
-                // A popular alias such as "K歌" or "会员" is not itself evidence
-                // of conflicting business facts.
-                query.RecallBudgetAmbiguous = HasPrunedMeaningfulConflict(
-                    snapshot, exactIds, applicableExact.Skip(96));
+                // Only complete buyer questions deserve the entire exact-key
+                // reserve. Generic topic aliases can belong to hundreds of
+                // unrelated records; keep room for non-exact semantic candidates.
+                var exactQuestionPriority = buyerOriginal.IndexOfAny(new[] { '\r', '\n' }) < 0
+                    // A context-expanded retrieval key (for example, "电视") must not
+                    // inherit the full 96-slot exact reserve from the buyer's longer
+                    // question. The buyer's own exact bucket is retained separately.
+                    && string.Equals(query.Normalized, KnowledgeEngineV2Semantics.Compact(query.Original), StringComparison.Ordinal)
+                    && string.Equals(query.Normalized, KnowledgeEngineV2Semantics.Compact(buyerOriginal), StringComparison.Ordinal)
+                    && KnowledgeEngineV2Semantics.HasExplicitSemanticFrame(buyerOriginal)
+                    && IsQuestionLikeBuyerText(buyerOriginal);
+                var exactReserve = exactQuestionPriority ? 96 : 48;
+                var exactIds = new HashSet<int>(applicableExact.Take(exactReserve));
+                var applicableExactIds = new HashSet<int>(applicableExact);
                 // Filter scope-inapplicable candidates before consuming the
-                // bounded ranking budget. Otherwise thousands of same-intent or
-                // wrong-product records can hide the only valid match.
-                var ordered = result.Where(i => !exactIds.Contains(i))
+                // bounded ranking budget. Do not allow excess generic aliases
+                // back into the non-exact reserve through broad index postings.
+                var ordered = result.Where(i => !applicableExactIds.Contains(i))
                     .Where(i =>
                     {
                         string ignored;
@@ -974,16 +990,33 @@ namespace Bot.Knowledge
                     .ThenByDescending(i => PreliminaryScore(snapshot.Records[i], query))
                     .ThenByDescending(i => gramVotes.ContainsKey(i) ? gramVotes[i] : 0)
                     .ThenBy(i => snapshot.Records[i].Id, StringComparer.Ordinal).ToList();
+                var broadCount = Math.Min(ordered.Count, 96 - exactIds.Count);
+                if (!exactQuestionPriority)
+                {
+                    // Unapproved broad candidates must not crowd out approved
+                    // exact records just because they are in a reserved bucket.
+                    var approvedBroadCount = ordered.TakeWhile(i =>
+                        KnowledgeV2AuthorityPolicy.IsProductionApproved(snapshot.Records[i])).Count();
+                    broadCount = Math.Min(broadCount, Math.Max(approvedBroadCount, 96 - applicableExact.Count));
+                }
+                // Backfill spare broad slots with applicable exact records so
+                // a generic-only corpus still gets the full existing budget.
+                exactIds.UnionWith(applicableExact.Skip(exactIds.Count)
+                    .Take(96 - exactIds.Count - broadCount));
+                var omittedExact = applicableExact.Where(i => !exactIds.Contains(i)).ToList();
+                // All omitted exact records remain conflict witnesses even
+                // when the corresponding alias cannot monopolize recall.
+                query.RecallBudgetAmbiguous = HasPrunedMeaningfulConflict(
+                    snapshot, exactIds, omittedExact);
                 var selected = new HashSet<int>(exactIds);
-                selected.UnionWith(ordered.Take(Math.Max(0, 96 - exactIds.Count)));
-                var overflow = ordered.Skip(Math.Max(0, 96 - exactIds.Count));
+                selected.UnionWith(ordered.Take(broadCount));
+                var overflow = ordered.Skip(broadCount).Concat(omittedExact);
                 if (!query.RecallBudgetAmbiguous)
                 {
-                    // When an exact buyer-authored question exists, only omitted
-                    // records that conflict with that exact answer can make this
-                    // question ambiguous. Unrelated conflicts elsewhere in the broad
-                    // intent/predicate bucket must not suppress an exact FAQ.
-                    var conflictAnchors = exactIds.Count > 0 ? exactIds : selected;
+                    // Only genuine buyer-authored exact questions constrain
+                    // conflict anchors. Generic aliases do not hide conflicts
+                    // between retained semantic candidates and omitted records.
+                    var conflictAnchors = exactQuestionPriority && exactIds.Count > 0 ? exactIds : selected;
                     query.RecallBudgetAmbiguous = HasPrunedQueryRelevantConflict(
                         seller, snapshot, conflictAnchors, overflow, query);
                 }
@@ -1003,6 +1036,26 @@ namespace Bot.Knowledge
                 .Where(i => KnowledgeV2AuthorityPolicy.IsProductionApproved(snapshot.Records[i]))
                 .Distinct().ToList();
             if (retained.Count == 0) return false;
+
+            // Most large exact-question buckets are duplicate imports with the
+            // same approved answer. If every retained answer for a predicate is
+            // identical, omitted rows with that same predicate/answer cannot be
+            // a meaningful conflict. Detect this before building question/fact
+            // indexes so 50k-row cold-start recall does not perform millions of
+            // redundant pair comparisons.
+            var retainedAnswersByPredicate = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
+            foreach (var id in retained)
+            {
+                var record = snapshot.Records[id];
+                var predicate = RecordPredicateForMatching(record) ?? string.Empty;
+                HashSet<string> answers;
+                if (!retainedAnswersByPredicate.TryGetValue(predicate, out answers))
+                {
+                    answers = new HashSet<string>(StringComparer.Ordinal);
+                    retainedAnswersByPredicate[predicate] = answers;
+                }
+                answers.Add(record.Answer ?? string.Empty);
+            }
 
             var byFactKey = new Dictionary<string, List<int>>(StringComparer.Ordinal);
             var byQuestion = new Dictionary<string, List<int>>(StringComparer.Ordinal);
@@ -1026,6 +1079,11 @@ namespace Bot.Knowledge
                 if (prunedId < 0 || prunedId >= snapshot.Records.Count) continue;
                 var pruned = snapshot.Records[prunedId];
                 if (!KnowledgeV2AuthorityPolicy.IsProductionApproved(pruned)) continue;
+                HashSet<string> retainedAnswers;
+                var predicate = RecordPredicateForMatching(pruned) ?? string.Empty;
+                if (!retainedAnswersByPredicate.TryGetValue(predicate, out retainedAnswers)
+                    || (retainedAnswers.Count == 1 && retainedAnswers.Contains(pruned.Answer ?? string.Empty)))
+                    continue;
                 var possibleConflicts = new HashSet<int>();
                 List<int> matches;
                 var factKey = KnowledgeEngineV2Semantics.FactKey(pruned);
@@ -1070,6 +1128,23 @@ namespace Bot.Knowledge
             }
             if (retainedMatches.Count == 0) return false;
 
+            // Avoid scoring every member of a dense duplicate-question bucket
+            // when all retained, query-relevant answers for its predicate are
+            // identical. Such rows cannot form a meaningful conflict pair.
+            var retainedAnswersByPredicate = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
+            foreach (var id in retainedMatches)
+            {
+                var record = snapshot.Records[id];
+                var predicate = RecordPredicateForMatching(record) ?? string.Empty;
+                HashSet<string> answers;
+                if (!retainedAnswersByPredicate.TryGetValue(predicate, out answers))
+                {
+                    answers = new HashSet<string>(StringComparer.Ordinal);
+                    retainedAnswersByPredicate[predicate] = answers;
+                }
+                answers.Add(record.Answer ?? string.Empty);
+            }
+
             var byFactKey = new Dictionary<string, List<int>>(StringComparer.Ordinal);
             var byQuestion = new Dictionary<string, List<int>>(StringComparer.Ordinal);
             foreach (var id in retainedMatches)
@@ -1093,6 +1168,11 @@ namespace Bot.Knowledge
                 if (prunedId < 0 || prunedId >= snapshot.Records.Count) continue;
                 var pruned = snapshot.Records[prunedId];
                 if (!KnowledgeV2AuthorityPolicy.IsProductionApproved(pruned)) continue;
+                HashSet<string> retainedAnswers;
+                var predicate = RecordPredicateForMatching(pruned) ?? string.Empty;
+                if (!retainedAnswersByPredicate.TryGetValue(predicate, out retainedAnswers)
+                    || (retainedAnswers.Count == 1 && retainedAnswers.Contains(pruned.Answer ?? string.Empty)))
+                    continue;
 
                 var possibleConflicts = new HashSet<int>();
                 List<int> matches;
@@ -1144,6 +1224,41 @@ namespace Bot.Knowledge
             values.Add(id);
         }
 
+        private static double CalculateAliasSimilarity(
+            KnowledgeV2Record record, KnowledgeV2Query query)
+        {
+            if (record == null || query == null) return 0;
+            var buyerOriginal = GetBuyerAuthoredQuestion(query, query.Original).Trim();
+            var aliasQuestion = buyerOriginal.Length > 0
+                && buyerOriginal.IndexOfAny(new[] { '\r', '\n' }) < 0
+                && KnowledgeEngineV2Semantics.HasExplicitSemanticFrame(buyerOriginal)
+                    ? buyerOriginal
+                    : query.Original;
+            var alias = (record.Aliases ?? new List<string>()).Concat(new[] { record.Title })
+                .Where(x => !string.IsNullOrWhiteSpace(x))
+                .Select(x => SameAnswerNumbers(aliasQuestion, x)
+                    ? KnowledgeEngineV2Semantics.TextSimilarity(aliasQuestion, x) : 0)
+                .DefaultIfEmpty(0).Max();
+
+            // Bare topic/operation aliases ("账号绑定", "会员充值", "电视端")
+            // are useful recall hints, but are not exact buyer questions. Do not
+            // let them trigger the exact-alias score boost or bypass the candidate
+            // margin gate. Explicit interrogatives such as "多少钱" and "怎么绑定"
+            // retain full exact-match weight.
+            if (!IsQuestionLikeBuyerText(aliasQuestion))
+                alias = Math.Min(alias, 0.90);
+            return alias;
+        }
+
+        private static bool IsQuestionLikeBuyerText(string value)
+        {
+            if (string.IsNullOrWhiteSpace(value)) return false;
+            if (value.IndexOfAny(new[] { '?', '？' }) >= 0) return true;
+            return Regex.IsMatch(value,
+                @"吗|么|呢|怎么|如何|是否|能否|可不可以|能不能|有没有|有无|多少|多久|什么时候|为什么|什么|哪里|哪儿|哪个|哪种|怎样|可否|会不会",
+                RegexOptions.IgnoreCase);
+        }
+
         private static KnowledgeV2Match Score(string seller, KnowledgeV2Record record, KnowledgeV2Query query)
         {
             if (record == null || query == null) return null;
@@ -1158,17 +1273,7 @@ namespace Bot.Knowledge
             // prepended for AI/model understanding. This preserves exact aliases on
             // short but meaningful questions such as "多少钱" without discarding
             // the resolved conversation scope used by applicability checks.
-            var buyerOriginal = GetBuyerAuthoredQuestion(query, query.Original).Trim();
-            var aliasQuestion = buyerOriginal.Length > 0
-                && buyerOriginal.IndexOfAny(new[] { '\r', '\n' }) < 0
-                && KnowledgeEngineV2Semantics.HasExplicitSemanticFrame(buyerOriginal)
-                    ? buyerOriginal
-                    : query.Original;
-            var alias = (record.Aliases ?? new List<string>()).Concat(new[] { record.Title })
-                .Where(x => !string.IsNullOrWhiteSpace(x))
-                .Select(x => SameAnswerNumbers(aliasQuestion, x)
-                    ? KnowledgeEngineV2Semantics.TextSimilarity(aliasQuestion, x) : 0)
-                .DefaultIfEmpty(0).Max();
+            var alias = CalculateAliasSimilarity(record, query);
             var semanticPredicate = RecordPredicateForMatching(record);
             var semanticIntent = RecordIntentForMatching(record);
             var semanticEntities = RecordEntities(record).ToList();
@@ -1177,11 +1282,27 @@ namespace Bot.Knowledge
             var intent = string.Equals(query.Intent, semanticIntent, StringComparison.OrdinalIgnoreCase) ? 1.0
                 : (query.Intent == "general" || semanticIntent == "general" ? 0.35 : 0.0);
             var entity = EntitySimilarity(query.Entities, semanticEntities);
-            var feedbackAdjustment = KnowledgeEngineV2FeedbackService.GetQualityAdjustment(seller, record.Id, record.Answer);
+            // Offline export audits intentionally have no live ShopId/feedback store.
+            // Production callers supply a stable seller; without one, keep ranking deterministic.
+            var feedbackAdjustment = string.IsNullOrWhiteSpace(seller)
+                ? 0.0
+                : KnowledgeEngineV2FeedbackService.GetQualityAdjustment(seller, record.Id, record.Answer);
             var confidence = Clamp(record.Confidence * 0.72 + record.Authority * 0.28 + feedbackAdjustment);
             var score = Clamp(predicate * 0.34 + entity * 0.25 + intent * 0.17 + alias * 0.16 + confidence * 0.08);
             if (alias >= 0.98) score = Math.Max(score, 0.97);
             else if (predicate >= 0.99 && entity >= 0.66 && intent >= 0.99) score = Math.Max(score, 0.89);
+            KnowledgeV2RecordPolicy effectivePolicy;
+            string strategyReason;
+            var strategyResolved = KnowledgeV2RecordPolicy.TryResolveEffectivePolicy(
+                record, query, out effectivePolicy, out strategyReason);
+            var policyScoreReason = strategyResolved
+                ? KnowledgeV2RecordPolicy.ScoreRejectionReason(effectivePolicy, score, confidence)
+                : (strategyReason ?? "店铺策略解析失败");
+            if (policyScoreReason.Length != 0)
+            {
+                if (query.PolicyScoreRejectionObserver != null) query.PolicyScoreRejectionObserver(policyScoreReason);
+                return null;
+            }
             return new KnowledgeV2Match
             {
                 Record = record,
@@ -1233,20 +1354,12 @@ namespace Bot.Knowledge
                 && ShopReceptionPolicy.IsQuarantined(seller, record.Id, record.Title, record.Answer))
                 return false;
             string applicabilityReason;
-            if (!KnowledgeEngineV2Semantics.IsApplicable(record, query, out applicabilityReason))
+            // Conflict witnesses must remain visible even when their own record policy
+            // prohibits automatic replies; only hard scope/identity checks apply.
+            if (!KnowledgeEngineV2Semantics.IsApplicableForConflict(record, query, out applicabilityReason))
                 return false;
 
-            var buyerOriginal = GetBuyerAuthoredQuestion(query, query.Original).Trim();
-            var aliasQuestion = buyerOriginal.Length > 0
-                && buyerOriginal.IndexOfAny(new[] { '\r', '\n' }) < 0
-                && KnowledgeEngineV2Semantics.HasExplicitSemanticFrame(buyerOriginal)
-                    ? buyerOriginal
-                    : query.Original;
-            var alias = (record.Aliases ?? new List<string>()).Concat(new[] { record.Title })
-                .Where(x => !string.IsNullOrWhiteSpace(x))
-                .Select(x => SameAnswerNumbers(aliasQuestion, x)
-                    ? KnowledgeEngineV2Semantics.TextSimilarity(aliasQuestion, x) : 0)
-                .DefaultIfEmpty(0).Max();
+            var alias = CalculateAliasSimilarity(record, query);
             var semanticPredicate = RecordPredicateForMatching(record);
             var semanticIntent = RecordIntentForMatching(record);
             var semanticEntities = RecordEntities(record).ToList();
@@ -1420,7 +1533,9 @@ namespace Bot.Knowledge
             return key.Length > 0 && key == rightKey
                 && SameAnswerNumbers(left, right)
                 && KnowledgeEngineV2Semantics.HasExplicitSemanticFrame(left)
-                && KnowledgeEngineV2Semantics.HasExplicitSemanticFrame(right);
+                && KnowledgeEngineV2Semantics.HasExplicitSemanticFrame(right)
+                && IsQuestionLikeBuyerText(left)
+                && IsQuestionLikeBuyerText(right);
         }
 
         private static bool HasCompatibleQuestionNumbers(KnowledgeV2Record record, KnowledgeV2Query query)
