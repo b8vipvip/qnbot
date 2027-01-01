@@ -518,7 +518,7 @@ namespace Bot.Knowledge
             if (ValidityPeriodQuestion.IsMatch(value)) return "validity_period";
             if (DurationQuestion.IsMatch(value) || TimeQuestion.IsMatch(value)) return "time";
             if (DeliveryQuestion.IsMatch(value)) return "delivery_status";
-            if (Regex.IsMatch(value, @"退款|退货|赔偿|售后|投诉")) return "refund_policy";
+            if (Regex.IsMatch(value, @"退款|退费|退钱|退货|赔偿|售后|投诉")) return "refund_policy";
             if (TroubleshootingQuestion.IsMatch(value)) return "troubleshooting";
             if (RequirementQuestion.IsMatch(value)) return "requirements";
             if (ProcedureQuestion.IsMatch(value)) return "procedure";
