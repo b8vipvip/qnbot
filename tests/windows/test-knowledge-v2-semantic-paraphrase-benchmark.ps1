@@ -63,9 +63,11 @@ try {
         }
         $targetIndex = $records.Count
         $records.Add($record)
+        $queryNumber = 0
         foreach ($queryText in $case['Queries']) {
+            $queryNumber++
             if ([string]::IsNullOrWhiteSpace([string]$queryText)) { throw 'Empty synthetic query' }
-            $queries.Add([pscustomobject]@{ TargetIndex=$targetIndex; Text=[string]$queryText })
+            $queries.Add([pscustomobject]@{ TargetIndex=$targetIndex; Text=[string]$queryText; CaseId=[string]$case['Id']; QueryIndex=$queryNumber })
         }
     }
     $snapshot = $build.Invoke($null, [object[]]@('synthetic-paraphrase-benchmark', $records))
@@ -85,6 +87,8 @@ try {
         ambiguous_recall = 0
         score_filtered_candidates = 0
         target_not_recalled = 0
+        failed_query_ids = @()
+        top1_miss_query_ids = @()
     }
     foreach ($item in $queries) {
         $query = $parse.Invoke($null, [object[]]@($item.Text, $null))
@@ -112,9 +116,13 @@ try {
             $summary.target_recalled++
             $summary.reciprocal_rank_sum += (1.0 / $rank)
             if ($rank -eq 1) { $summary.target_top1++ }
+            else { $summary.top1_miss_query_ids += ('{0}/q{1}' -f $item.CaseId,$item.QueryIndex) }
             if ($rank -le 5) { $summary.target_top5++ }
             if ($rank -le 10) { $summary.target_top10++ }
-        } else { $summary.target_not_recalled++ }
+        } else {
+            $summary.target_not_recalled++
+            $summary.failed_query_ids += ('{0}/q{1}' -f $item.CaseId,$item.QueryIndex)
+        }
     }
     if ($summary.parsed_queries -gt 0) {
         $summary.mean_reciprocal_rank = [Math]::Round($summary.reciprocal_rank_sum / $summary.parsed_queries, 6)
