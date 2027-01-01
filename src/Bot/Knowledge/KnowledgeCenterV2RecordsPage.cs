@@ -846,7 +846,7 @@ namespace Bot.Knowledge
             _products = Field(panel, "绑定商品ID（可选，每行一条）", true, 48);
             _products.ToolTip = "留空表示不限定商品。填写后，知识只适用于对应商品范围。";
 
-            AddSectionHeading(panel, "适用范围校验与知识策略（默认通用）");
+            AddSectionHeading(panel, "适用范围校验与知识策略（默认继承上级策略）");
             _recordPolicy = new RecordPolicyEditor(panel, delegate
             {
                 if (!_loadingEditor) { _editorDirty = true; UpdateEditorActionState(); }
@@ -1771,7 +1771,7 @@ namespace Bot.Knowledge
             var policyPanel = new StackPanel { Visibility = Visibility.Collapsed };
             policyPanel.Children.Add(new TextBlock
             {
-                Text = "以下设置将完整替换本批知识的策略；全部不选表示通用。已有商品ID、条件、风险和证据关联不变。",
+                Text = "以下设置将完整替换本批知识的单条覆盖策略；横线表示继承上级策略，勾选表示启用限制，未勾选表示明确关闭限制。已有商品ID、条件、风险和证据关联不变。",
                 TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 8)
             });
             var bulkPolicy = new RecordPolicyEditor(policyPanel, delegate { });
@@ -2429,6 +2429,14 @@ namespace Bot.Knowledge
             internal RecordPolicyEditor(Panel panel, Action onChange)
             {
                 _onChange = onChange;
+                panel.Children.Add(new TextBlock
+                {
+                    Text = "三态设置：横线 = 继承店铺/商品/分类策略；勾选 = 启用该限制；未勾选 = 明确关闭该限制。新知识默认继承，不会意外覆盖上级策略。",
+                    TextWrapping = TextWrapping.Wrap,
+                    Margin = new Thickness(0, 2, 0, 8),
+                    Foreground = new SolidColorBrush(Color.FromRgb(111, 123, 140)),
+                    FontSize = 11
+                });
                 _manual = Add(panel, "必须人工处理（不参与自动回答）");
                 _exact = Add(panel, "只匹配已保存的原问法，不使用相似问法");
                 _noContext = Add(panel, "不继承对话上下文");
@@ -2489,14 +2497,20 @@ namespace Bot.Knowledge
 
             private CheckBox Add(Panel panel, string label)
             {
-                var box = new CheckBox { Content = label, Margin = new Thickness(0, 4, 0, 4) };
+                var box = new CheckBox
+                {
+                    Content = label,
+                    Margin = new Thickness(0, 4, 0, 4),
+                    IsThreeState = true,
+                    ToolTip = "勾选=启用限制；未勾选=明确关闭限制；横线=继承店铺/商品/分类策略。"
+                };
                 RoutedEventHandler changed = delegate
                 {
                     if (_loading) return;
                     _changed = true;
                     _onChange();
                 };
-                box.Checked += changed; box.Unchecked += changed;
+                box.Checked += changed; box.Unchecked += changed; box.Indeterminate += changed;
                 panel.Children.Add(box);
                 return box;
             }
@@ -2508,13 +2522,18 @@ namespace Bot.Knowledge
                 {
                     _original = policy;
                     var value = policy ?? KnowledgeV2RecordPolicy.GeneralDefault();
-                    _manual.IsChecked = !value.IsValid() || value.RequireManualReview == true || value.AllowAutoDirectReply == false;
-                    _exact.IsChecked = value.AllowSemanticMatch == false;
-                    _noContext.IsChecked = value.AllowContextInheritance == false;
-                    _product.IsChecked = value.RequireProductMatch == true;
-                    _conditions.IsChecked = value.RequireConditions == true;
-                    _order.IsChecked = value.RequireOrderMatch == true;
-                    _image.IsChecked = value.RequireImageEvidence == true;
+                    _manual.IsChecked = !value.IsValid() ? true
+                        : value.RequireManualReview == true || value.AllowAutoDirectReply == false ? true
+                        : value.RequireManualReview == false || value.AllowAutoDirectReply == true ? false
+                        : (bool?)null;
+                    _exact.IsChecked = value.AllowSemanticMatch.HasValue
+                        ? !value.AllowSemanticMatch.Value : (bool?)null;
+                    _noContext.IsChecked = value.AllowContextInheritance.HasValue
+                        ? !value.AllowContextInheritance.Value : (bool?)null;
+                    _product.IsChecked = value.RequireProductMatch;
+                    _conditions.IsChecked = value.RequireConditions;
+                    _order.IsChecked = value.RequireOrderMatch;
+                    _image.IsChecked = value.RequireImageEvidence;
                     _imageIds.Text = string.Join(Environment.NewLine, value.RequiredImageKnowledgeIds ?? new List<string>());
                     _minSemantic.Text = value.MinSemanticScore.HasValue ? value.MinSemanticScore.Value.ToString("R", CultureInfo.InvariantCulture) : string.Empty;
                     _minConfidence.Text = value.MinConfidence.HasValue ? value.MinConfidence.Value.ToString("R", CultureInfo.InvariantCulture) : string.Empty;
@@ -2528,14 +2547,17 @@ namespace Bot.Knowledge
                 if (!replace && !_changed) return _original;
                 var value = !replace && _original != null && _original.IsValid()
                     ? KnowledgeV2RecordPolicy.Copy(_original) : KnowledgeV2RecordPolicy.GeneralDefault();
-                value.RequireManualReview = _manual.IsChecked == true;
-                value.AllowAutoDirectReply = _manual.IsChecked != true;
-                value.AllowSemanticMatch = _exact.IsChecked != true;
-                value.AllowContextInheritance = _noContext.IsChecked != true;
-                value.RequireProductMatch = _product.IsChecked == true;
-                value.RequireConditions = _conditions.IsChecked == true;
-                value.RequireOrderMatch = _order.IsChecked == true;
-                value.RequireImageEvidence = _image.IsChecked == true;
+                value.RequireManualReview = _manual.IsChecked;
+                value.AllowAutoDirectReply = _manual.IsChecked.HasValue
+                    ? !_manual.IsChecked.Value : (bool?)null;
+                value.AllowSemanticMatch = _exact.IsChecked.HasValue
+                    ? !_exact.IsChecked.Value : (bool?)null;
+                value.AllowContextInheritance = _noContext.IsChecked.HasValue
+                    ? !_noContext.IsChecked.Value : (bool?)null;
+                value.RequireProductMatch = _product.IsChecked;
+                value.RequireConditions = _conditions.IsChecked;
+                value.RequireOrderMatch = _order.IsChecked;
+                value.RequireImageEvidence = _image.IsChecked;
                 var imageIds = ReadImageIds();
                 value.RequiredImageKnowledgeIds = imageIds.Count == 0 ? null : imageIds;
                 double? score;
