@@ -28,7 +28,7 @@ class TenantStateAuditTests(unittest.TestCase):
         self.assertEqual(signals["cross_predicate_groups"], 1)
         self.assertEqual(signals["cross_subject_groups"], 1)
 
-    def test_database_audit_is_read_only_and_verifies_digest(self):
+    def test_known_localized_source_labels_survive_casefold_normalization(self):\n        result = audit_records([\n            {"Title": "问题甲", "Answer": "答案甲", "SourceType": "视觉AI", "Enabled": True, "Status": "active"},\n            {"Title": "问题乙", "Answer": "答案乙", "SourceType": "AI生成", "Enabled": True, "Status": "active"},\n        ])\n        self.assertEqual(result["metadata_counts"]["source_type"], {"视觉ai": 1, "ai生成": 1})\n\n    def test_database_audit_is_read_only_and_verifies_digest(self):
         with tempfile.TemporaryDirectory() as directory:
             db = Path(directory) / "audit.db"
             conn = sqlite3.connect(db)
