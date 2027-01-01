@@ -121,11 +121,15 @@ try {
     }
     $summary | ConvertTo-Json -Depth 4
     $count = [double]$summary.queries
-    if ($count -le 0
-        -or ($summary.target_recalled / $count) -lt [double]$root['MinimumTargetRecall']
-        -or ($summary.target_top5 / $count) -lt [double]$root['MinimumTop5']
-        -or ($summary.target_top1 / $count) -lt [double]$root['MinimumTop1']
-        -or $summary.mean_reciprocal_rank -lt [double]$root['MinimumMrr']) {
+    $targetRecallRate = if ($count -gt 0) { $summary.target_recalled / $count } else { 0.0 }
+    $top5Rate = if ($count -gt 0) { $summary.target_top5 / $count } else { 0.0 }
+    $top1Rate = if ($count -gt 0) { $summary.target_top1 / $count } else { 0.0 }
+    $benchmarkFailed = ($count -le 0) -or
+        ($targetRecallRate -lt [double]$root['MinimumTargetRecall']) -or
+        ($top5Rate -lt [double]$root['MinimumTop5']) -or
+        ($top1Rate -lt [double]$root['MinimumTop1']) -or
+        ($summary.mean_reciprocal_rank -lt [double]$root['MinimumMrr'])
+    if ($benchmarkFailed) {
         throw 'Synthetic semantic paraphrase benchmark thresholds not met.'
     }
 } catch {
