@@ -250,3 +250,30 @@ The new `scripts/audit_knowledge_v2_tenant_state.py` performs this aggregate-onl
 audit locally against a SQLite tenant database in immutable read-only mode. It
 never emits record text, record IDs, device IDs, shop keys or client identifiers.
 Its unit tests verify privacy-safe output, collision metrics and non-mutation.
+
+
+## Record and bulk policy editor inheritance correction (2027-01-01)
+
+A UI review found that the record policy editor converted an unset (inherit) value
+into explicit booleans whenever the user opened the bulk policy editor and saved
+the batch. For example, an unchecked semantic/context gate was serialized as
+`true`, which could override a restrictive shop-level strategy even though the
+product requirement says unconfigured record policies must inherit their parent.
+
+The editor now uses three states consistently:
+- Indeterminate (horizontal dash): inherit shop/product/category strategy; serialize
+  as `null`.
+- Checked: explicitly enable the restriction (for example, manual review required,
+  exact-only matching, no context inheritance, or required product/order/image evidence).
+- Unchecked: explicitly disable that restriction / allow the corresponding capability.
+- The manual-review control writes both paired fields consistently; returning to
+  indeterminate clears both overrides.
+- The indeterminate event is tracked as an edit, so changing back to inheritance
+  is not silently discarded.
+- Both single-record and bulk editor help text now explain the inheritance behavior.
+
+The regression test
+`tests/test_knowledge_v2_record_policy_editor_inheritance_static.py` verifies
+that loading null preserves the indeterminate state and that saving null does not
+write explicit permissive booleans. This closes the record-level override path
+that could otherwise defeat shop-level policy inheritance.
