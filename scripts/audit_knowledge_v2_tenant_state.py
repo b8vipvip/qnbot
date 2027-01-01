@@ -16,9 +16,9 @@ import unicodedata
 from pathlib import Path
 from typing import Any
 
-SPACE = re.compile(r"\\s+")
-PUNCTUATION = re.compile(r"[\\W_]+", re.UNICODE)
-NUMERIC_TOKEN = re.compile(r"[+\\-−]?\\d+(?:[.,]\\d+)*")
+SPACE = re.compile(r"\s+")
+PUNCTUATION = re.compile(r"[\W_]+", re.UNICODE)
+NUMERIC_TOKEN = re.compile(r"[+\-−]?\d+(?:[.,]\d+)*")
 SOURCE_LABELS = frozenset({
     "manual_confirmed", "manual_reviewed_direct", "human_evidence_auto_reviewed",
     "ai_auto_learned_human_evidence", "ai_smart_import", "commerce_scenario_preserved",
