@@ -208,3 +208,45 @@ only Ubuntu; no live Windows 千牛 test device is currently reachable.
 
 PR #867 remains Draft and Issue #864 remains open. Do not merge, publish, or
 close until the remaining release gates have evidence.
+
+
+## Live cloud tenant audit (2027-01-01, aggregate-only)
+
+A read-only audit was run directly against the connected production API-control-plane
+SQLite database using `mode=ro&immutable=1`. No record-level content or identifiers
+were exported, and no database rows were modified.
+
+- The current primary tenant state is revision 24, updated at
+  `2026-12-31T02:57:05Z`; the stored JSON SHA-256 matches the persisted digest.
+- The live cloud state contains **876 records: 864 enabled/active and 12 inactive**.
+  This is newer than the retained 2026-12-29 export previously audited (874 total,
+  862 active); use revision 24 as the current corpus for subsequent offline tests.
+- The active corpus has 6,150 aliases (7.118 per active record); 86 records have
+  more than 10 aliases. All 864 active records have non-empty titles and answers.
+- Risk labels: 753 normal and 111 high. Only one active record is product-bound;
+  no active record has populated conditions, exclusions, required context, image
+  evidence or order evidence.
+- The live collision audit reports 1,980 normalized title/alias keys, 428 shared
+  keys, 421 keys with distinct normalized answers, 809 records participating in
+  conflict groups, 291 cross-intent groups, 288 cross-predicate groups, 372
+  cross-subject groups, 126 groups containing high-risk records, and 8 keys over
+  the 96-candidate budget (largest posting group: 397). These are review signals,
+  not automatic disable/delete instructions.
+- Cloud sync has 2 registered devices, 1,445 revision-history rows, 1,429 origin
+  rows and 439 feedback events. Both devices have verified revision and feedback
+  receipts. One device's last-seen timestamp is 2026-12-22; the other was active
+  on 2027-01-01. This is evidence of server-side receipt verification, but not
+  proof of simultaneous two-device Windows UI acceptance or conflict recovery.
+- The production DB does not yet contain the strategy-history/receipt tables
+  introduced by PR #867, and the current runtime log has no strategy-sync endpoint
+  activity. This is expected while PR #867 remains unmerged; strategy cloud sync
+  must be verified after deployment.
+- The live runtime log's latest 5,000-line window contains no 5xx responses in the
+  scanned request summary except one generic OperationalError line; 403s are
+  present and need separate endpoint-level investigation before they can be
+  classified as unrelated or benign.
+
+The new `scripts/audit_knowledge_v2_tenant_state.py` performs this aggregate-only
+audit locally against a SQLite tenant database in immutable read-only mode. It
+never emits record text, record IDs, device IDs, shop keys or client identifiers.
+Its unit tests verify privacy-safe output, collision metrics and non-mutation.
