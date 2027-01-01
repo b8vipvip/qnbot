@@ -228,6 +228,9 @@ jobs:
             throw 'Compiled offline export recall smoke test did not parse and recall every synthetic title/alias query.'
           }
           Write-Host ("Offline self-recall smoke passed: records={0}; questions={1}; reference_in_recall={2}; top1={3}; top5={4}; top10={5}; mrr={6}" -f $result.active_records,$result.questions,$result.reference_in_recall,$result.reference_top1,$result.reference_top5,$result.reference_top10,$result.mean_reciprocal_rank)
+      - name: Run synthetic Knowledge V2 semantic paraphrase benchmark
+        shell: powershell
+        run: ./tests/windows/test-knowledge-v2-semantic-paraphrase-benchmark.ps1 -BenchmarkFile ./tests/fixtures/knowledge-v2-semantic-paraphrase-benchmark.json
       - name: Run persisted Knowledge V2 SQLite and crash recovery regressions
         shell: powershell
         run: .\tests\windows\test-knowledge-v2-sqlite-recovery.ps1 -CorpusSize 50001 -SoakSeconds 180
