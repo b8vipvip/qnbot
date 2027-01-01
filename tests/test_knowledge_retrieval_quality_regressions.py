@@ -224,12 +224,12 @@ def test_semantic_classifier_covers_natural_buyer_phrasing():
     # Display-specific troubleshooting is intentionally checked before refund/time
     # routing; match the generic troubleshooting branch exactly to avoid matching
     # the suffix inside DisplayTroubleshootingQuestion.
-    assert intent.index("if (DisplayTroubleshootingQuestion.IsMatch(value))") < intent.index('@"退款|退货|售后|赔偿|投诉"')
-    assert intent.index("TimeQuestion.IsMatch(value)") < intent.index('@"退款|退货|售后|赔偿|投诉"')
-    assert intent.index('@"退款|退货|售后|赔偿|投诉"') < intent.index('if (TroubleshootingQuestion.IsMatch(value)) return "troubleshoot";')
+    assert intent.index("if (DisplayTroubleshootingQuestion.IsMatch(value))") < intent.index('@"退款|退费|退钱|退货|售后|赔偿|投诉"')
+    assert intent.index("TimeQuestion.IsMatch(value)") < intent.index('@"退款|退费|退钱|退货|售后|赔偿|投诉"')
+    assert intent.index('@"退款|退费|退钱|退货|售后|赔偿|投诉"') < intent.index('if (TroubleshootingQuestion.IsMatch(value)) return "troubleshoot";')
     predicate = semantics.split("public static string DetectPredicate", 1)[1]
     assert predicate.index("PaymentMethodQuestion.IsMatch(value)") < predicate.index("ProcedureQuestion.IsMatch(value)")
-    assert predicate.index('Regex.IsMatch(value, @"退款|退货|赔偿|售后|投诉")') < predicate.index("ProcedureQuestion.IsMatch(value)")
+    assert predicate.index('Regex.IsMatch(value, @"退款|退费|退钱|退货|赔偿|售后|投诉")') < predicate.index("ProcedureQuestion.IsMatch(value)")
     assert predicate.index("RequirementQuestion.IsMatch(value)") < predicate.index("ProcedureQuestion.IsMatch(value)")
     assert '投影仪|投影|投屏|投播' in semantics
     assert '汽车|车辆|车型|车载' in semantics
