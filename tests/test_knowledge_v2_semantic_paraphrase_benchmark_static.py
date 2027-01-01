@@ -1,20 +1,25 @@
-from pathlib import Path
 import json
+import unittest
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = (ROOT / "tests/windows/test-knowledge-v2-semantic-paraphrase-benchmark.ps1").read_text(encoding="utf-8-sig")
 FIXTURE = json.loads((ROOT / "tests/fixtures/knowledge-v2-semantic-paraphrase-benchmark.json").read_text(encoding="utf-8"))
 
 
-def test_synthetic_paraphrase_benchmark_is_independent_and_uses_compiled_recall_and_score():
-    assert "synthetic-paraphrase-benchmark" in SCRIPT
-    assert "$service.GetMethod('Score'" in SCRIPT
-    assert "$service.GetMethod('Recall'" in SCRIPT
-    assert "target_recalled" in SCRIPT and "mean_reciprocal_rank" in SCRIPT
-    assert "No query or answer content was printed" in SCRIPT
-    assert "no production messages" in FIXTURE["Description"].lower()
-    assert len(FIXTURE["Cases"]) >= 10
-    assert sum(len(x["Queries"]) for x in FIXTURE["Cases"]) >= 20
-    for case in FIXTURE["Cases"]:
-        assert case["Title"] not in case["Queries"]
-        assert not set(case["Aliases"]).intersection(case["Queries"])
+class SyntheticSemanticParaphraseBenchmarkTests(unittest.TestCase):
+    def test_benchmark_is_independent_and_uses_compiled_recall_and_score(self):
+        self.assertIn("synthetic-paraphrase-benchmark", SCRIPT)
+        self.assertIn("$service.GetMethod('Score'", SCRIPT)
+        self.assertIn("$service.GetMethod('Recall'", SCRIPT)
+        self.assertIn("target_recalled", SCRIPT)
+        self.assertIn("mean_reciprocal_rank", SCRIPT)
+        self.assertIn("No query or answer content was printed", SCRIPT)
+        self.assertIn("no production messages", FIXTURE["Description"].lower())
+        self.assertGreaterEqual(len(FIXTURE["Cases"]), 10)
+        self.assertGreaterEqual(sum(len(x["Queries"]) for x in FIXTURE["Cases"]), 20)
+
+    def test_benchmark_queries_are_independent_of_titles_and_aliases(self):
+        for case in FIXTURE["Cases"]:
+            self.assertNotIn(case["Title"], case["Queries"])
+            self.assertFalse(set(case["Aliases"]).intersection(case["Queries"]))
