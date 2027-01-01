@@ -73,7 +73,7 @@ namespace Bot.Knowledge
             @"豪华(?:VIP|会员)|超级(?:VIP|会员)|大屏VIP|电视端VIP|电视版VIP|TV版VIP|酷狗电视端VIP|哪种会员|哪类会员|什么类型的会员|会员类型|会员是.{0,8}(?:VIP|会员)|会员.{0,8}(?:电视端|电视版|TV版|大屏|手机端|手机会员|通用|等同|区别|计算)|电视端会员|电视版会员|手机端会员|电视端.{0,8}手机端.{0,8}会员|(?:等同于|通用吗|一样吗|有什么区别).{0,8}(?:电视|手机|影视)?会员|(?:电视|手机|影视)会员.{0,8}(?:等同|通用|一样|区别)",
             RegexOptions.Compiled | RegexOptions.IgnoreCase);
         private static readonly Regex StockQuestion = new Regex(
-            @"有货吗|还有货吗|有库存吗|库存还有|今天有货|现在有货|能买到吗|(?:店里|本店|我们这边).{0,8}有没有.{0,8}(?:音乐会员|会员|套餐|商品)|有没有.{0,8}(?:音乐会员|会员套餐)",
+            @"有货吗|还有货吗|有库存吗|库存还有|今天有货|现在有货|还能下单吗|目前可以下单吗|现在可以下单吗|能买到吗|(?:店里|本店|我们这边).{0,8}有没有.{0,8}(?:音乐会员|会员|套餐|商品)|有没有.{0,8}(?:音乐会员|会员套餐)",
             RegexOptions.Compiled | RegexOptions.IgnoreCase);
         private static readonly Regex DownloadQuotaQuestion = new Regex(
             @"下载(?:额度|数量|次数)|每月.{0,8}下载|下载.{0,8}(?:多少|几首|额度)|多少首歌曲|歌曲.{0,8}下载",
@@ -446,7 +446,7 @@ namespace Bot.Knowledge
             if (PriceValidityQuestion.IsMatch(value)) return "price";
             if (ValidityPeriodQuestion.IsMatch(value) || DurationQuestion.IsMatch(value)
                 || TimeQuestion.IsMatch(value)) return "time";
-            if (Regex.IsMatch(value, @"退款|退货|售后|赔偿|投诉")) return "after_sale";
+            if (Regex.IsMatch(value, @"退款|退费|退钱|退货|售后|赔偿|投诉")) return "after_sale";
             if (TroubleshootingQuestion.IsMatch(value)) return "troubleshoot";
             if (PaymentMethodQuestion.IsMatch(value)) return "payment_method";
             if (Regex.IsMatch(value, @"多少钱|价格|费用|收费|金额|标价|月费|按月计费")) return "price";
