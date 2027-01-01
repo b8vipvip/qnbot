@@ -23,7 +23,7 @@ SOURCE_LABELS = frozenset({
     "manual_confirmed", "manual_reviewed_direct", "human_evidence_auto_reviewed",
     "ai_auto_learned_human_evidence", "ai_smart_import", "commerce_scenario_preserved",
     "manual", "legacy_import", "history_import", "ai_candidate", "imported",
-    "历史聊天扫描", "智能导入", "视觉AI", "人工修改", "深度优化停用",
+    "历史聊天扫描", "智能导入", "视觉ai", "人工修改", "深度优化停用",
     "深度去重优化", "人工接待复盘", "阶段流程修正", "AI生成",
     "深度语义纠偏", "深度优化新增", "深度语义纠偏新增",
 })
